@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check signing secrets
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DEEPKEY_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Signing secrets are not configured; skipping the signed release build."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up JDK 25
+        if: steps.signing.outputs.configured == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Ensure required Android SDK packages
+        if: steps.signing.outputs.configured == 'true'
+        run: |
+          COMPILE_SDK=$(sed -nE 's/^[[:space:]]*compileSdk[[:space:]]*=[[:space:]]*"([0-9]+)".*/\1/p' gradle/libs.versions.toml | head -n 1)
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-${COMPILE_SDK}" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        if: steps.signing.outputs.configured == 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode signing keystore
+        if: steps.signing.outputs.configured == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DEEPKEY_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/deepkey-release.jks"
+          echo "DEEPKEY_STORE_FILE=$RUNNER_TEMP/deepkey-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build signed release APKs
+        if: steps.signing.outputs.configured == 'true'
+        env:
+          DEEPKEY_STORE_PASSWORD: ${{ secrets.DEEPKEY_STORE_PASSWORD }}
+          DEEPKEY_KEY_ALIAS: ${{ secrets.DEEPKEY_KEY_ALIAS }}
+          DEEPKEY_KEY_PASSWORD: ${{ secrets.DEEPKEY_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew tools/build-apk.sh
+          tools/build-apk.sh release
+
+      - name: Create GitHub Release
+        if: steps.signing.outputs.configured == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          generate_release_notes: true

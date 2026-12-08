@@ -1,0 +1,536 @@
+package com.copydeep.deepkey.keyboard
+
+import android.os.SystemClock
+import android.util.SparseArray
+import android.util.SparseBooleanArray
+import android.view.MotionEvent
+import com.copydeep.deepkey.keyboard.gesture.GesturePolicy
+
+/**
+ * Multi-pointer key gesture coordinator.
+ *
+ * Tracks which pointer holds which key and the character each pointer will
+ * commit, routing events to the view's Shift, temporary plane-switch,
+ * delete-repeat, space-trackpad, language-menu and popup controllers.
+ * Candidate-strip and expanded-panel touch handling lives in
+ * [CandidateTouchController].
+ */
+class KeyGestureCoordinator(
+    private val view: KeyboardView,
+    private val clock: () -> Long = SystemClock::uptimeMillis,
+) {
+
+    private val pressed = SparseArray<KeyRect>()
+    private val pressedDownAt = SparseArray<Long>()
+    private val pendingText = SparseArray<String>()
+    /** Pointers that originated on a slide-capable key (CHAR, KAOMOJI, or SPACE). */
+    private val slideCapablePointers = SparseBooleanArray()
+    private val lingeringPressed = HashMap<String, Runnable>()
+
+    /** Handles the key part of ACTION_DOWN / ACTION_POINTER_DOWN. */
+    fun onPointerDown(event: MotionEvent, index: Int) {
+        if (view.hasExclusiveModalGesture()) return
+        val pointerId = event.getPointerId(index)
+        val x = event.getX(index)
+        val y = event.getY(index)
+        val key = view.findKey(x, y) ?: return
+
+        val switchPlane = view.planeForSwitch(key.key.type)
+        if (switchPlane != null) {
+            if (view.planeSwitch.isActive && pointerId != view.planeSwitch.activePointerId) {
+                view.planeSwitch.cancel(revert = false)
+            }
+            view.cancelCompetingGestures(
+                except = KeyboardView.ModalGesture.PLANE_SWITCH,
+                keepPointerId = pointerId,
+            )
+            view.feedback()
+            view.planeSwitch.begin(pointerId, switchPlane, x, y)
+            return
+        }
+        // A second finger on Shift, Delete, or Space while one already owns it is ignored.
+        if (key.key.type == KeyType.SHIFT && view.shift.isHeld) return
+        if (key.key.type == KeyType.DELETE && view.deleteRepeat.isActive) return
+        if (key.key.type == KeyType.SPACE && view.trackpad.activePointerId >= 0) return
+
+        if (view.planeSwitch.isActive && pointerId != view.planeSwitch.activePointerId) {
+            view.planeSwitch.onChordKeyDown()
+        }
+        pressed.put(pointerId, key)
+        pressedDownAt.put(pointerId, clock())
+        if (GesturePolicy.isPlainSlideTarget(key.key.type)) {
+            slideCapablePointers.put(pointerId, true)
+        } else {
+            slideCapablePointers.delete(pointerId)
+        }
+        cancelLingeringPress(key.key.id)
+        view.feedback()
+        if (key.key.type == KeyType.LANGUAGE) {
+            view.languageMenu.start(pointerId, key, x, y)
+        }
+        if (key.key.type == KeyType.SHIFT) {
+            view.shift.onShiftDown(pointerId)
+        }
+        if (key.key.type == KeyType.CHAR) {
+            pressCharKey(pointerId, key, x, y, notifyChord = true)
+        } else if (key.key.type == KeyType.KAOMOJI) {
+            view.previewCharKey(pointerId, key, x, y)
+        }
+        when (key.key.type) {
+            KeyType.DELETE -> view.startDeleteRepeat(pointerId)
+            KeyType.SPACE -> view.startSpaceTrackpad(pointerId, x)
+            else -> Unit
+        }
+        view.invalidate()
+    }
+
+    /** Handles every key pointer during ACTION_MOVE. */
+    fun onMove(event: MotionEvent) {
+        for (i in 0 until event.pointerCount) {
+            val pointerId = event.getPointerId(i)
+            val x = event.getX(i)
+            val y = event.getY(i)
+            // An open accent menu owns the gesture: move its highlight or
+            // cancel the press, and ignore other pointers so a finger held
+            // before the menu opened cannot slide into keys and dismiss it.
+            if (view.popupController.isAccentActiveFor(pointerId)) {
+                val cancelled = handleAccentMove(pointerId, x, y)
+                if (cancelled) {
+                    if (pointerId == view.planeSwitch.activePointerId) {
+                        // A cancelled plane-switch press leaves no output and
+                        // returns to the plane the user started from.
+                        view.planeSwitch.cancel(revert = true)
+                    } else if (pointerId == view.shift.slidePointerId) {
+                        cancelShiftSlide(pointerId)
+                    }
+                }
+                continue
+            }
+            if (view.popupController.accentActive) continue
+            val menuWasActive = view.languageMenu.isActive
+            if (view.languageMenu.move(pointerId, x, y)) {
+                if (menuWasActive && !view.languageMenu.isActive) {
+                    // Dragging far enough right cancelled the open globe menu;
+                    // drop the press so lifting or sliding further has no action.
+                    removePointer(pointerId)
+                    view.invalidate()
+                }
+                continue
+            }
+            if (view.languageMenu.isActive) continue
+            // Once active, the spacebar trackpad owns the keyboard regardless
+            // of where the finger travels (including outside the key area), and
+            // other pointers must not interfere.
+            if (view.trackpad.isActive) {
+                if (pointerId == view.trackpad.activePointerId) {
+                    view.trackpad.move(x)
+                }
+                continue
+            }
+            if (pointerId == view.planeSwitch.activePointerId) {
+                view.planeSwitch.update(pointerId, x, y)
+                continue
+            }
+            if (pointerId == view.shift.slidePointerId) {
+                handleShiftSlideMove(pointerId, x, y)
+                continue
+            }
+
+            val key = pressed.get(pointerId)
+            val target = view.findKey(x, y)
+            if (key == null) {
+                if (slideCapablePointers.get(pointerId)) {
+                    handlePlainSlideTarget(pointerId, target, x, y)
+                }
+                continue
+            }
+
+            if (key.key.type == KeyType.SPACE &&
+                pointerId == view.trackpad.activePointerId
+            ) {
+                // Before long-press activates, allow small movement inside
+                // Space (matched by key.id to survive rebuild()). Sliding off
+                // Space cancels the pending trackpad and falls through to a
+                // regular slide; returning to Space will not re-arm trackpad.
+                if (target != null && target.key.id == key.key.id) {
+                    pressed.put(pointerId, target)
+                    view.trackpad.move(x)
+                    continue
+                }
+            }
+
+            if (target != null && target.key.id == key.key.id) {
+                // Keep the latest KeyRect instance in case rebuild() ran mid-press.
+                pressed.put(pointerId, target)
+                continue
+            }
+            switchPressedKey(pointerId, key, target, x, y)
+        }
+    }
+
+    /** Handles the key part of ACTION_UP / ACTION_POINTER_UP. */
+    fun onPointerUp(event: MotionEvent, index: Int) {
+        val pointerId = event.getPointerId(index)
+
+        if (view.languageMenu.up(pointerId)) {
+            removePointer(pointerId)
+            view.invalidate()
+            return
+        }
+        if (view.languageMenu.isActive) {
+            // Another finger lifted while the globe menu owns the gesture.
+            cleanupSecondaryPointer(pointerId, releaseShiftHold = false)
+            return
+        }
+        if (view.popupController.accentActive &&
+            !view.popupController.isAccentActiveFor(pointerId)
+        ) {
+            // Another finger lifted while an accent menu owns the gesture.
+            // Release a held Shift chord cleanly, without disturbing the accent menu.
+            cleanupSecondaryPointer(pointerId, releaseShiftHold = true)
+            return
+        }
+        if (view.trackpad.isActive && pointerId != view.trackpad.activePointerId) {
+            // Another finger lifted while the spacebar trackpad owns the gesture.
+            cleanupSecondaryPointer(pointerId, releaseShiftHold = false)
+            return
+        }
+
+        if (pointerId == view.planeSwitch.activePointerId) {
+            if (view.commitAccentIfActive(pointerId)) {
+                // The accent replaced the slide target; finish the temporary
+                // plane switch without also committing the key underneath.
+                view.planeSwitch.cancel(revert = true)
+            } else {
+                view.planeSwitch.commit(pointerId)
+            }
+            return
+        }
+        if (pointerId == view.shift.slidePointerId) {
+            if (view.commitAccentIfActive(pointerId)) {
+                removePointer(pointerId)
+                view.shift.clearSlide()
+                view.invalidate()
+                return
+            }
+            val slideKey = pressed.get(pointerId)
+            val slidePending = pendingText.get(pointerId)
+            if (slideKey != null) {
+                removePointer(pointerId)
+                if (view.popupController.ownsCallout(pointerId)) {
+                    view.popupController.releaseCallout(pointerId)
+                }
+                if (slideKey.key.type == KeyType.SPACE) {
+                    // Space performs its own action; end the temporary Shift
+                    // state first so auto-caps can re-evaluate.
+                    view.shift.restoreAfterSlide()
+                    view.performKey(slideKey, null)
+                } else {
+                    view.performKey(slideKey, slidePending)
+                    view.shift.clearSlide()
+                }
+            } else {
+                // Released on a blacklisted key: no output; restore the Shift
+                // state from before the hold.
+                cancelShiftSlide(pointerId)
+            }
+            view.invalidate()
+            return
+        }
+
+        val key = pressed.get(pointerId)
+        val downAt = pressedDownAt.get(pointerId) ?: 0L
+        val pending = pendingText.get(pointerId)
+        removePointer(pointerId)
+
+        if (view.commitAccentIfActive(pointerId)) {
+            return
+        }
+
+        if (pointerId == view.shift.holdPointerId) {
+            view.shift.onShiftUp()
+            if (view.popupController.ownsCallout(pointerId)) {
+                view.popupController.dismissCallout()
+            }
+            view.invalidate()
+            return
+        }
+
+        if (pointerId == view.deleteRepeat.activePointerId) {
+            // The character was deleted on press; releasing only stops the
+            // repeat, it never deletes again.
+            view.cancelDeleteRepeat()
+            if (key != null) retainPressHighlightIfNeeded(key, downAt)
+            if (view.popupController.ownsCallout(pointerId)) {
+                view.popupController.dismissCallout()
+            }
+        } else if (pointerId == view.trackpad.activePointerId) {
+            val wasTrackpad = view.trackpad.isActive
+            view.cancelSpaceTrackpad()
+            if (view.popupController.ownsCallout(pointerId)) {
+                view.popupController.dismissCallout()
+            }
+            if (!wasTrackpad && key != null) view.performKey(key, pending)
+        } else if (key != null && !view.trackpad.isActive) {
+            // Only the finger that opened a callout may release it; other
+            // fingers lifting must not clear an unrelated popup.
+            if (view.popupController.ownsCallout(pointerId)) {
+                view.popupController.releaseCallout(pointerId)
+            }
+            if (key.key.type == KeyType.RETURN) {
+                retainPressHighlightIfNeeded(key, downAt)
+            }
+            view.performKey(key, pending)
+        }
+        view.invalidate()
+    }
+
+    fun clear() {
+        view.languageMenu.cancel()
+        clearLingeringPresses()
+        pressed.clear()
+        pressedDownAt.clear()
+        pendingText.clear()
+        slideCapablePointers.clear()
+    }
+
+    /** Clears any short post-release pressed-color timers (e.g. on plane switch). */
+    fun clearLingeringPresses() {
+        if (lingeringPressed.isEmpty()) return
+        for (runnable in lingeringPressed.values) {
+            view.handler.removeCallbacks(runnable)
+        }
+        lingeringPressed.clear()
+    }
+
+    /** Drops every tracked pointer except [keepPointerId] (-1 drops all). */
+    fun clearOtherPointers(keepPointerId: Int) {
+        if (keepPointerId < 0) {
+            clearLingeringPresses()
+            pressed.clear()
+            pressedDownAt.clear()
+            pendingText.clear()
+            slideCapablePointers.clear()
+            return
+        }
+        val keptKey = pressed.get(keepPointerId)
+        val keptDownAt = pressedDownAt.get(keepPointerId)
+        val keptText = pendingText.get(keepPointerId)
+        val keptSlideCapable = slideCapablePointers.get(keepPointerId)
+        pressed.clear()
+        pressedDownAt.clear()
+        pendingText.clear()
+        slideCapablePointers.clear()
+        if (keptKey != null) pressed.put(keepPointerId, keptKey)
+        if (keptDownAt != null) pressedDownAt.put(keepPointerId, keptDownAt)
+        if (keptText != null) pendingText.put(keepPointerId, keptText)
+        if (keptSlideCapable) slideCapablePointers.put(keepPointerId, true)
+    }
+
+    fun isPressed(item: KeyRect): Boolean {
+        val id = item.key.id
+        if (id in lingeringPressed) return true
+        for (i in 0 until pressed.size()) {
+            if (pressed.valueAt(i).key.id == id) return true
+        }
+        return false
+    }
+
+    fun isPressedBy(pointerId: Int, item: KeyRect): Boolean =
+        pressed.get(pointerId)?.key?.id == item.key.id
+
+    private fun clearPointerSelection(pointerId: Int) {
+        pressed.remove(pointerId)
+        pressedDownAt.remove(pointerId)
+        pendingText.remove(pointerId)
+    }
+
+    private fun removePointer(pointerId: Int) {
+        clearPointerSelection(pointerId)
+        slideCapablePointers.delete(pointerId)
+    }
+
+    private fun cancelLingeringPress(keyId: String) {
+        lingeringPressed.remove(keyId)?.let(view.handler::removeCallbacks)
+    }
+
+    private fun retainPressHighlightIfNeeded(key: KeyRect, downAtMs: Long) {
+        val minMs = view.tuning.animation.keyPressMinHighlightMs
+        if (minMs <= 0L || downAtMs <= 0L) return
+        val elapsed = (clock() - downAtMs).coerceAtLeast(0L)
+        val remaining = minMs - elapsed
+        if (remaining <= 0L) return
+        val keyId = key.key.id
+        cancelLingeringPress(keyId)
+        val clear = Runnable {
+            lingeringPressed.remove(keyId)
+            view.invalidate()
+        }
+        lingeringPressed[keyId] = clear
+        view.handler.postDelayed(clear, remaining)
+    }
+
+    /**
+     * Routes a pointer leaving [from] onto [to] according to [GesturePolicy]:
+     * - Leaving Shift enters temporary Shift slide.
+     * - Leaving an isolated action key (Delete, Return, Globe) permanently
+     *   cancels that touch so it neither fires nor spills into neighbouring keys.
+     * - Leaving a slide-capable key (CHAR, KAOMOJI, SPACE) updates the plain
+     *   slide target, allowing only CHAR/KAOMOJI/SPACE and never starting the
+     *   spacebar trackpad or activating modifier/action keys.
+     */
+    private fun switchPressedKey(
+        pointerId: Int,
+        from: KeyRect,
+        to: KeyRect?,
+        x: Float,
+        y: Float,
+    ) {
+        if (from.key.type == KeyType.SHIFT) {
+            // Leaving Shift starts a temporary uppercase slide. Keep the Shift
+            // state until release and let the Shift-slide handler process the
+            // entered key identically to subsequent moves.
+            view.shift.beginSlide(pointerId)
+            removePointer(pointerId)
+            handleShiftSlideMove(pointerId, x, y, to)
+            return
+        }
+        if (GesturePolicy.isIsolatedActionKey(from.key.type)) {
+            if (pointerId == view.deleteRepeat.activePointerId) view.cancelDeleteRepeat()
+            if (from.key.type == KeyType.LANGUAGE) view.languageMenu.cancel()
+            removePointer(pointerId)
+            view.invalidate()
+            return
+        }
+        handlePlainSlideTarget(pointerId, to, x, y)
+    }
+
+    /**
+     * Updates a plain slide (originating on CHAR, KAOMOJI, or SPACE). Ignored
+     * modifier/action keys and off-key areas clear the current selection while
+     * keeping the pointer alive so sliding back to a valid key still works.
+     */
+    private fun handlePlainSlideTarget(
+        pointerId: Int,
+        target: KeyRect?,
+        x: Float,
+        y: Float,
+    ) {
+        if (pointerId == view.trackpad.activePointerId) {
+            view.cancelSpaceTrackpad()
+        }
+        val type = target?.key?.type
+        val spaceOwnedByOther = type == KeyType.SPACE &&
+            view.trackpad.activePointerId >= 0 &&
+            view.trackpad.activePointerId != pointerId
+        if (target == null || type == null || !GesturePolicy.isPlainSlideTarget(type) || spaceOwnedByOther) {
+            val hadSelection = pressed.get(pointerId) != null ||
+                pendingText.get(pointerId) != null ||
+                view.popupController.hasPreviewFor(pointerId)
+            clearPointerSelection(pointerId)
+            view.popupController.clearPreview(pointerId)
+            if (hadSelection) view.invalidate()
+            return
+        }
+
+        pendingText.remove(pointerId)
+        if (type != KeyType.CHAR && type != KeyType.KAOMOJI) {
+            view.popupController.clearPreview(pointerId)
+        }
+        pressed.put(pointerId, target)
+        pressedDownAt.put(pointerId, clock())
+        cancelLingeringPress(target.key.id)
+        when (type) {
+            KeyType.CHAR -> pressCharKey(pointerId, target, x, y, notifyChord = true)
+            KeyType.KAOMOJI -> view.previewCharKey(pointerId, target, x, y)
+            KeyType.SPACE -> Unit // Plain slide into Space commits a normal space without trackpad.
+            else -> Unit
+        }
+        view.invalidate()
+    }
+
+    private fun pressCharKey(
+        pointerId: Int,
+        key: KeyRect,
+        x: Float,
+        y: Float,
+        notifyChord: Boolean,
+    ) {
+        pendingText.put(pointerId, view.labelOf(key.key))
+        if (notifyChord) view.shift.onChordKeyDown()
+        view.previewCharKey(pointerId, key, x, y)
+    }
+
+    private fun cancelShiftSlide(pointerId: Int) {
+        removePointer(pointerId)
+        if (view.popupController.ownsCallout(pointerId)) {
+            view.popupController.dismissCallout()
+        }
+        view.shift.restoreAfterSlide()
+        view.invalidate()
+    }
+
+    /**
+     * Handles a pointer that currently owns an accent menu. Returns true when
+     * dragging far enough below the key cancelled the press.
+     */
+    private fun handleAccentMove(pointerId: Int, x: Float, y: Float): Boolean {
+        if (view.popupController.isAccentCancelled(x, y)) {
+            removePointer(pointerId)
+            view.popupController.dismiss()
+            view.invalidate()
+            return true
+        }
+        view.popupController.onAccentHorizontalMove(
+            x = x,
+            slopPx = view.moveSlopPx,
+        )
+        return false
+    }
+
+    private fun cleanupSecondaryPointer(pointerId: Int, releaseShiftHold: Boolean) {
+        removePointer(pointerId)
+        if (pointerId == view.shift.holdPointerId) {
+            if (releaseShiftHold) view.shift.onShiftUp() else view.shift.cancelHold()
+        } else if (pointerId == view.shift.slidePointerId) {
+            view.shift.restoreAfterSlide()
+        }
+        if (pointerId == view.planeSwitch.activePointerId) view.planeSwitch.cancel(revert = true)
+        if (pointerId == view.deleteRepeat.activePointerId) view.cancelDeleteRepeat()
+        if (pointerId == view.trackpad.activePointerId) view.cancelSpaceTrackpad()
+        view.invalidate()
+    }
+
+    private fun handleShiftSlideMove(
+        pointerId: Int,
+        x: Float,
+        y: Float,
+        target: KeyRect? = view.findKey(x, y),
+    ) {
+        val current = pressed.get(pointerId)
+        val type = target?.key?.type
+        if (target != null && type != null && GesturePolicy.isShiftSlideTarget(type)) {
+            if (current !== target) {
+                pressed.put(pointerId, target)
+                if (type == KeyType.CHAR) {
+                    pressCharKey(pointerId, target, x, y, notifyChord = false)
+                } else {
+                    pendingText.remove(pointerId)
+                    view.popupController.clearPreview(pointerId)
+                }
+                view.invalidate()
+            }
+            return
+        }
+        // Other blacklisted/non-character keys are not activated while moving;
+        // the gesture stays alive so returning to a letter or space still works.
+        if (current != null ||
+            pendingText.get(pointerId) != null ||
+            view.popupController.hasPreviewFor(pointerId)
+        ) {
+            removePointer(pointerId)
+            view.popupController.clearPreview(pointerId)
+            view.invalidate()
+        }
+    }
+}

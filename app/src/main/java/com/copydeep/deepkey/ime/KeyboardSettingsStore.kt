@@ -1,0 +1,151 @@
+package com.copydeep.deepkey.ime
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.copydeep.deepkey.keyboard.style.KeyboardSettings
+
+/**
+ * Local-only persistence for [KeyboardSettings]. Shares the `keyboard`
+ * SharedPreferences file so preference changes push live to [DeepKeyService].
+ */
+class KeyboardSettingsStore(context: Context) {
+
+    private val preferences: SharedPreferences =
+        StoragePaths.keyboardPreferences(context)
+
+    fun load(): KeyboardSettings = KeyboardSettings(
+        englishEnabled = loadBoolean(KEY_ENGLISH_ENABLED, true),
+        chineseEnabled = loadBoolean(KEY_CHINESE_ENABLED, true),
+        portraitBottomAreaPt = loadOptionalFloat(KEY_PORTRAIT_BOTTOM_PT),
+        landscapeBottomAreaPt = loadOptionalFloat(KEY_LANDSCAPE_BOTTOM_PT),
+        keyFontScale = loadOptionalFloat(KEY_FONT_SCALE),
+        englishCandidateFontScale = loadOptionalFloat(KEY_ENGLISH_CANDIDATE_FONT_SCALE),
+        chineseCandidateFontScale = loadOptionalFloat(KEY_CHINESE_CANDIDATE_FONT_SCALE),
+    ).sanitized()
+
+    fun saveEnglishEnabled(enabled: Boolean) {
+        if (!enabled && !load().chineseEnabled) return
+        saveBoolean(KEY_ENGLISH_ENABLED, enabled)
+    }
+
+    fun saveChineseEnabled(enabled: Boolean) {
+        if (!enabled && !load().englishEnabled) return
+        saveBoolean(KEY_CHINESE_ENABLED, enabled)
+    }
+
+    fun resetLanguageSettings() {
+        preferences.edit()
+            .remove(KEY_ENGLISH_ENABLED)
+            .remove(KEY_CHINESE_ENABLED)
+            .apply()
+    }
+
+    fun resetAppearance() {
+        preferences.edit().apply {
+            for (key in APPEARANCE_KEYS) remove(key)
+            for (key in LEGACY_KEYS) remove(key)
+        }.apply()
+    }
+
+    fun savePortraitBottomAreaPt(pt: Float) {
+        if (!pt.isFinite()) return
+        saveFloat(KEY_PORTRAIT_BOTTOM_PT, KeyboardSettings.clampPortraitBottomPt(pt))
+    }
+
+    fun resetPortraitBottomAreaPt() = removeKey(KEY_PORTRAIT_BOTTOM_PT)
+
+    fun saveLandscapeBottomAreaPt(pt: Float) {
+        if (!pt.isFinite()) return
+        saveFloat(KEY_LANDSCAPE_BOTTOM_PT, KeyboardSettings.clampLandscapeBottomPt(pt))
+    }
+
+    fun resetLandscapeBottomAreaPt() = removeKey(KEY_LANDSCAPE_BOTTOM_PT)
+
+    fun saveKeyFontScale(scale: Float) {
+        if (!scale.isFinite()) return
+        saveFloat(KEY_FONT_SCALE, KeyboardSettings.clampFontScale(scale))
+    }
+
+    fun resetKeyFontScale() = removeKey(KEY_FONT_SCALE)
+
+    fun saveEnglishCandidateFontScale(scale: Float) {
+        if (!scale.isFinite()) return
+        saveFloat(KEY_ENGLISH_CANDIDATE_FONT_SCALE, KeyboardSettings.clampFontScale(scale))
+    }
+
+    fun resetEnglishCandidateFontScale() = removeKey(KEY_ENGLISH_CANDIDATE_FONT_SCALE)
+
+    fun saveChineseCandidateFontScale(scale: Float) {
+        if (!scale.isFinite()) return
+        saveFloat(KEY_CHINESE_CANDIDATE_FONT_SCALE, KeyboardSettings.clampFontScale(scale))
+    }
+
+    fun resetChineseCandidateFontScale() = removeKey(KEY_CHINESE_CANDIDATE_FONT_SCALE)
+
+    fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        preferences.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
+    private fun loadBoolean(key: String, default: Boolean): Boolean =
+        runCatching { preferences.getBoolean(key, default) }.getOrDefault(default)
+
+    private fun loadOptionalFloat(key: String): Float? {
+        if (!preferences.contains(key)) return null
+        val value = runCatching { preferences.getFloat(key, Float.NaN) }.getOrDefault(Float.NaN)
+        return value.takeIf { it.isFinite() && it >= 0f }
+    }
+
+    private fun saveFloat(key: String, value: Float) {
+        preferences.edit().putFloat(key, value).apply()
+    }
+
+    private fun saveBoolean(key: String, value: Boolean) {
+        preferences.edit().putBoolean(key, value).apply()
+    }
+
+    private fun removeKey(key: String) {
+        preferences.edit().remove(key).apply()
+    }
+
+    companion object {
+        const val KEY_ENGLISH_ENABLED = "english_enabled"
+        const val KEY_CHINESE_ENABLED = "chinese_enabled"
+        const val KEY_PORTRAIT_BOTTOM_PT = "portrait_bottom_area_pt"
+        const val KEY_LANDSCAPE_BOTTOM_PT = "landscape_bottom_area_pt"
+        private const val LEGACY_KEY_PORTRAIT_BOTTOM_DP = "portrait_bottom_area_dp"
+        const val KEY_FONT_SCALE = "key_font_scale"
+        const val KEY_ENGLISH_CANDIDATE_FONT_SCALE = "english_candidate_font_scale"
+        const val KEY_CHINESE_CANDIDATE_FONT_SCALE = "chinese_candidate_font_scale"
+
+        private val LEGACY_KEYS = setOf(
+            LEGACY_KEY_PORTRAIT_BOTTOM_DP,
+            "portrait_trackpad_step_dp",
+            "landscape_trackpad_step_dp",
+        )
+
+        private val APPEARANCE_KEYS = setOf(
+            KEY_PORTRAIT_BOTTOM_PT,
+            KEY_LANDSCAPE_BOTTOM_PT,
+            KEY_FONT_SCALE,
+            KEY_ENGLISH_CANDIDATE_FONT_SCALE,
+            KEY_CHINESE_CANDIDATE_FONT_SCALE,
+        )
+
+        private val ALL_KEYS = setOf(
+            KEY_ENGLISH_ENABLED,
+            KEY_CHINESE_ENABLED,
+            KEY_PORTRAIT_BOTTOM_PT,
+            KEY_LANDSCAPE_BOTTOM_PT,
+            KEY_FONT_SCALE,
+            KEY_ENGLISH_CANDIDATE_FONT_SCALE,
+            KEY_CHINESE_CANDIDATE_FONT_SCALE,
+        )
+
+        /** True when [key] belongs to this store (or prefs were cleared). */
+        fun isSettingsKey(key: String?): Boolean = key == null || key in ALL_KEYS
+    }
+}

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="27dp"
+    android:height="28dp"
+    android:viewportWidth="27"
+    android:viewportHeight="28">
+    <!-- Blue typing cursor stem (extracted from ic_launcher_foreground) -->
+    <path android:pathData="M2.7,0 A2.7,2.7 0 0,1 5.4,2.7 V25.3 A2.7,2.7 0 0,1 2.7,28 A2.7,2.7 0 0,1 0,25.3 V2.7 A2.7,2.7 0 0,1 2.7,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="2.7"
+                android:startY="0"
+                android:endX="2.7"
+                android:endY="28"
+                android:type="linear">
+                <item android:color="#FF2294FF" android:offset="0.0" />
+                <item android:color="#FF0068EB" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Geometric negative-space D arc adapting to light/dark text color -->
+    <path
+        android:fillColor="@color/ios_text_primary"
+        android:pathData="M9.7,0.7 H12.9 C21.7,0.7 27,6 27,14 C27,22 21.7,27.3 12.9,27.3 H9.7 A2.5,2.5 0 0,1 9.7,22.3 H12.7 C18.3,22.3 21.6,19.1 21.6,14 C21.6,8.9 18.3,5.7 12.7,5.7 H9.7 A2.5,2.5 0 0,1 9.7,0.7 Z" />
+</vector>

@@ -1,0 +1,472 @@
+package com.copydeep.deepkey
+
+import android.app.LocaleManager
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.res.Configuration
+import android.os.Build
+import android.os.LocaleList
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.SeekBar
+import android.widget.TextView
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.copydeep.deepkey.ime.KeyboardSettingsStore
+import com.copydeep.deepkey.ime.UserDataSummary
+import com.copydeep.deepkey.ime.clipboard.ClipboardEntry
+import com.copydeep.deepkey.ime.prediction.EnglishHistorySnapshot
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Verifies [SetupActivity] and all secondary screens ([LicensesActivity],
+ * [KeyboardSettingsActivity], [PersonalDataActivity]) plus [AuthorInfoDialog],
+ * [PersonalDataDetailDialog], and license viewer cards on a real Android window.
+ */
+@RunWith(AndroidJUnit4::class)
+class SetupUiScreensTest {
+
+    @Test
+    fun setupActivityRetainsCoreEntriesAndNavigationTargets() {
+        val appContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = KeyboardSettingsStore(appContext)
+        val snapshot = store.load()
+
+        try {
+            ActivityScenario.launch(SetupActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val wordmark = activity.findViewById<View>(R.id.brand_wordmark)
+                    assertEquals(activity.getString(R.string.app_name), wordmark.contentDescription.toString())
+                    assertNotNull(activity.findViewById<View>(R.id.brand_d_mark))
+                    assertEquals(
+                        "eepKey",
+                        activity.findViewById<TextView>(R.id.brand_wordmark_tail).text.toString(),
+                    )
+                    val aboutVersion = activity.findViewById<TextView>(R.id.about_version_value)
+                    assertTrue(aboutVersion.text.toString().startsWith("v"))
+                    assertTrue(
+                        aboutVersion.text.toString().endsWith("(${activity.getString(R.string.app_build_date)})"),
+                    )
+
+                    assertNotNull(activity.findViewById<View>(R.id.author_info))
+                    assertNotNull(activity.findViewById<View>(R.id.open_source_credits))
+                    assertNotNull(activity.findViewById<View>(R.id.enable_keyboard))
+                    val keyboardsRow = activity.findViewById<View>(R.id.open_keyboards)
+                    val keyboardRow = activity.findViewById<View>(R.id.open_keyboard_settings)
+                    val languageRow = activity.findViewById<View>(R.id.open_app_language)
+                    val dataRow = activity.findViewById<View>(R.id.open_personal_data)
+                    assertNotNull(keyboardsRow)
+                    assertNotNull(keyboardRow)
+                    assertNotNull(languageRow)
+                    assertNotNull(dataRow)
+                    assertNotNull(activity.findViewById<TextView>(R.id.keyboards_summary))
+                    assertNotNull(activity.findViewById<TextView>(R.id.personal_data_summary))
+                    assertNotNull(activity.findViewById<TextView>(R.id.app_language_value))
+
+                    val settingsCard = languageRow.parent as ViewGroup
+                    assertEquals(settingsCard, keyboardsRow.parent)
+                    assertEquals(settingsCard, keyboardRow.parent)
+                    assertEquals(settingsCard, dataRow.parent)
+                    assertTrue(settingsCard.indexOfChild(languageRow) < settingsCard.indexOfChild(keyboardsRow))
+                    assertTrue(settingsCard.indexOfChild(keyboardsRow) < settingsCard.indexOfChild(keyboardRow))
+                    assertTrue(settingsCard.indexOfChild(keyboardRow) < settingsCard.indexOfChild(dataRow))
+
+                    val authorRow = activity.findViewById<View>(R.id.author_info)
+                    val creditsRow = activity.findViewById<View>(R.id.open_source_credits)
+                    val aboutCard = authorRow.parent as ViewGroup
+                    assertEquals(aboutCard, creditsRow.parent)
+                    assertTrue(aboutCard.indexOfChild(authorRow) < aboutCard.indexOfChild(creditsRow))
+                    assertNotEquals(settingsCard, aboutCard)
+
+                    val keyboardsDialog = KeyboardLanguagesDialog.show(activity, store) {}
+                    try {
+                        val options = keyboardsDialog.findViewById<ViewGroup>(R.id.language_options_container)
+                        assertEquals(2, options.childCount)
+                    } finally {
+                        keyboardsDialog.dismiss()
+                    }
+
+                    val languageDialog = AppLanguageDialog.show(activity)
+                    try {
+                        val options = languageDialog.findViewById<ViewGroup>(R.id.language_options_container)
+                        assertEquals(3, options.childCount)
+                    } finally {
+                        languageDialog.dismiss()
+                    }
+
+                    store.saveKeyFontScale(1.10f)
+                }
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                scenario.onActivity { activity ->
+                    val summary = activity.findViewById<TextView>(R.id.keyboard_settings_summary)
+                    assertEquals(
+                        activity.getString(R.string.keyboard_settings_custom_badge),
+                        summary.text.toString(),
+                    )
+                }
+            }
+        } finally {
+            restoreKeyboardSettings(store, snapshot)
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    @Test
+    fun authorInfoDialogDisplaysDetailsAndCopiesOnLongPress() {
+        ActivityScenario.launch(SetupActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val dialog = AuthorInfoDialog.show(activity)
+                try {
+                    assertEquals(
+                        activity.getString(R.string.author_info_title),
+                        dialog.findViewById<TextView>(R.id.author_dialog_title).text.toString(),
+                    )
+                    assertEquals(
+                        activity.getString(R.string.author_info_name_value),
+                        dialog.findViewById<TextView>(R.id.author_value_name).text.toString(),
+                    )
+                    assertEquals(
+                        activity.getString(R.string.author_info_email_value),
+                        dialog.findViewById<TextView>(R.id.author_value_email).text.toString(),
+                    )
+                    assertEquals(
+                        activity.getString(R.string.author_info_bilibili_value),
+                        dialog.findViewById<TextView>(R.id.author_value_bilibili).text.toString(),
+                    )
+                    assertEquals(
+                        activity.getString(R.string.author_info_note_value),
+                        dialog.findViewById<TextView>(R.id.author_value_note).text.toString(),
+                    )
+
+                    val emailRow = dialog.findViewById<View>(R.id.author_row_email)
+                    assertFalse("display-only row should not be clickable", emailRow.isClickable)
+                    assertTrue("row should support long-press copy", emailRow.isLongClickable)
+                    assertTrue(emailRow.performLongClick())
+
+                    val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    assertEquals(
+                        activity.getString(R.string.author_info_email_value),
+                        clipboard.primaryClip?.getItemAt(0)?.text?.toString(),
+                    )
+                } finally {
+                    dialog.dismiss()
+                }
+            }
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    @Test
+    fun licensesActivityListsAllBundledLicensesAndOpensTextViewer() {
+        val expectedAssets = listOf(
+            "apache-2.0.txt",
+            "boost-BSL-1.0.txt",
+            "deepkey-GPL-3.0.txt",
+            "english-ngram-CC-BY-3.0.txt",
+            "leveldb-BSD-3-Clause.txt",
+            "librime-BSD-3-Clause.txt",
+            "marisa-trie-BSD-2-Clause.txt",
+            "opencc-Apache-2.0.txt",
+            "rime-ice-GPL-3.0.txt",
+            "unicode-data-license.txt",
+            "wmkeyboard-MIT.txt",
+            "yaml-cpp-MIT.txt",
+        )
+
+        ActivityScenario.launch(LicensesActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val title = activity.findViewById<TextView>(R.id.subpage_title)
+                assertEquals(activity.getString(R.string.licenses_title), title.text.toString())
+
+                val sections = activity.findViewById<ViewGroup>(R.id.subpage_sections)
+                assertTrue("expected grouped license cards", sections.childCount >= 6)
+
+                for (fileName in expectedAssets) {
+                    val content = activity.assets.open("licenses/$fileName")
+                        .bufferedReader(Charsets.UTF_8)
+                        .use { it.readText() }
+                    assertTrue("empty license asset $fileName", content.trim().length > 50)
+                }
+
+                val dialog = IosScreenChrome.showIosTextViewerDialog(
+                    context = activity,
+                    title = "librime 1.17.0",
+                    subtitle = "BSD-3-Clause · assets/licenses/librime-BSD-3-Clause.txt",
+                    body = activity.assets.open("licenses/librime-BSD-3-Clause.txt")
+                        .bufferedReader(Charsets.UTF_8)
+                        .use { it.readText() },
+                )
+                try {
+                    val viewerBody = dialog.findViewById<TextView>(R.id.viewer_body)
+                    assertTrue(viewerBody.text.isNotBlank())
+                } finally {
+                    dialog.dismiss()
+                }
+            }
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    @Test
+    fun keyboardSettingsActivityBindsLivePreviewAndSlidersSafely() {
+        val appContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = KeyboardSettingsStore(appContext)
+        val snapshot = store.load()
+
+        try {
+            ActivityScenario.launch(KeyboardSettingsActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    assertEquals(
+                        activity.getString(R.string.keyboard_settings_title),
+                        activity.findViewById<TextView>(R.id.subpage_title).text.toString(),
+                    )
+                    assertNotNull(activity.findViewById<SeekBar>(R.id.bottom_spacing_seekbar))
+                    assertNotNull(activity.findViewById<SeekBar>(R.id.landscape_bottom_spacing_seekbar))
+
+                    val keyScaleReset = activity.findViewById<View>(R.id.key_font_scale_reset)
+                    store.resetAppearance()
+                    keyScaleReset.performClick()
+                    assertFalse(keyScaleReset.isEnabled)
+
+                    store.saveKeyFontScale(1.15f)
+                }
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                scenario.onActivity { activity ->
+                    val keyScaleBar = activity.findViewById<SeekBar>(R.id.key_font_scale_seekbar)
+                    val keyScaleReset = activity.findViewById<View>(R.id.key_font_scale_reset)
+                    val resetAllRow = activity.findViewById<View>(R.id.settings_reset_all_row)
+
+                    assertTrue(keyScaleReset.isEnabled)
+                    assertTrue(resetAllRow.isEnabled)
+                    assertEquals(7, keyScaleBar.progress)
+
+                    keyScaleReset.performClick()
+                    assertFalse(keyScaleReset.isEnabled)
+                    assertFalse(resetAllRow.isEnabled)
+                }
+            }
+        } finally {
+            restoreKeyboardSettings(store, snapshot)
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    @Test
+    fun personalDataActivityAndDetailCardsRenderEmptyAndPopulatedStates() {
+        val emptySummary = UserDataSummary(
+            english = EnglishHistorySnapshot(words = emptyList(), bigrams = emptyList()),
+            chineseUserDbBytes = 0L,
+            emoji = emptyList(),
+            kaomoji = emptyList(),
+            clipboard = emptyList(),
+        )
+        val populatedSummary = UserDataSummary(
+            english = EnglishHistorySnapshot(
+                words = (1..12).map { idx -> "word$idx" to (20 - idx) },
+                bigrams = listOf(
+                    Triple("good", "morning", 7),
+                    Triple("thank", "you", 5),
+                ),
+            ),
+            chineseUserDbBytes = 98_304L,
+            emoji = listOf("😀" to 12, "👍" to 8, "🎉" to 6, "🔥" to 4, "✨" to 3, "❤️" to 2),
+            kaomoji = listOf("^_^" to 9, "ʕ •ᴥ•ʔ" to 5, "(=^x^=)" to 2),
+            clipboard = listOf(
+                ClipboardEntry("Favorite snippet line 1\nline 2", System.currentTimeMillis() - 120_000L, favorite = true),
+                ClipboardEntry("Recent copied note", System.currentTimeMillis() - 10_000L, favorite = false),
+            ),
+        )
+
+        ActivityScenario.launch(PersonalDataActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                assertEquals(
+                    activity.getString(R.string.personal_data_title),
+                    activity.findViewById<TextView>(R.id.subpage_title).text.toString(),
+                )
+                assertNotNull(activity.findViewById<View>(R.id.data_english_row))
+                assertNotNull(activity.findViewById<View>(R.id.data_chinese_row))
+                assertNotNull(activity.findViewById<View>(R.id.data_emoji_row))
+                assertNotNull(activity.findViewById<View>(R.id.data_kaomoji_row))
+                assertNotNull(activity.findViewById<View>(R.id.data_clipboard_row))
+
+                val dialogs = listOf(
+                    PersonalDataDetailDialog.showEnglish(activity, emptySummary) {},
+                    PersonalDataDetailDialog.showChinese(activity, emptySummary) {},
+                    PersonalDataDetailDialog.showEmoji(activity, emptySummary) {},
+                    PersonalDataDetailDialog.showKaomoji(activity, emptySummary) {},
+                    PersonalDataDetailDialog.showClipboard(activity, emptySummary) {},
+                    PersonalDataDetailDialog.showEnglish(activity, populatedSummary) {},
+                    PersonalDataDetailDialog.showChinese(activity, populatedSummary) {},
+                    PersonalDataDetailDialog.showEmoji(activity, populatedSummary) {},
+                    PersonalDataDetailDialog.showKaomoji(activity, populatedSummary) {},
+                    PersonalDataDetailDialog.showClipboard(activity, populatedSummary) {},
+                )
+                try {
+                    val populatedDialogs = dialogs.drop(5)
+                    for ((index, dialog) in populatedDialogs.withIndex()) {
+                        val footer = dialog.findViewById<View>(R.id.detail_footer)
+                        val body = dialog.findViewById<ViewGroup>(R.id.detail_body)
+                        assertEquals("footer visible for populated card #$index", View.VISIBLE, footer.visibility)
+                        assertTrue("body children present for card #$index", body.childCount > 0)
+
+                        val root = dialog.window?.decorView
+                        assertNotNull(root)
+                        root!!.measure(
+                            View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.AT_MOST),
+                            View.MeasureSpec.makeMeasureSpec(1800, View.MeasureSpec.AT_MOST),
+                        )
+                        assertTrue("measured width > 0 for card #$index", root.measuredWidth > 0)
+                        assertTrue("measured height > 0 for card #$index", root.measuredHeight > 0)
+                    }
+                    for (emptyDialog in dialogs.take(5)) {
+                        assertEquals(View.GONE, emptyDialog.findViewById<View>(R.id.detail_footer).visibility)
+                    }
+
+                    var confirmed = false
+                    val confirmDialog = IosScreenChrome.showIosConfirmDialog(
+                        context = activity,
+                        titleRes = R.string.data_clear_all_title,
+                        messageRes = R.string.data_clear_all_confirm,
+                    ) {
+                        confirmed = true
+                    }
+                    try {
+                        confirmDialog.findViewById<View>(R.id.confirm_positive).performClick()
+                        assertTrue("confirm callback fired", confirmed)
+                    } finally {
+                        if (confirmDialog.isShowing) confirmDialog.dismiss()
+                    }
+                } finally {
+                    dialogs.forEach { it.dismiss() }
+                }
+            }
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    @Test
+    fun appPagesProvideDistinctEnglishAndChineseTranslations() {
+        val baseContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val enContext = baseContext.createConfigurationContext(
+            Configuration(baseContext.resources.configuration).apply {
+                setLocales(LocaleList(Locale.ENGLISH))
+            },
+        )
+        val zhContext = baseContext.createConfigurationContext(
+            Configuration(baseContext.resources.configuration).apply {
+                setLocales(LocaleList(Locale.SIMPLIFIED_CHINESE))
+            },
+        )
+
+        val translatedIds = listOf(
+            R.string.app_intro,
+            R.string.about_version_label,
+            R.string.keyboards_setting_title,
+            R.string.author_info_title,
+            R.string.author_info_note_value,
+            R.string.licenses_title,
+            R.string.keyboard_settings_title,
+            R.string.personal_data_title,
+            R.string.app_language_title,
+            R.string.license_item_deepkey_desc,
+            R.string.data_chinese_safe_note,
+        )
+        for (resId in translatedIds) {
+            val enText = enContext.getString(resId)
+            val zhText = zhContext.getString(resId)
+            assertTrue("blank EN string for $resId", enText.isNotBlank())
+            assertTrue("blank ZH string for $resId", zhText.isNotBlank())
+            assertNotEquals("expected distinct EN and ZH translations for $resId", zhText, enText)
+        }
+
+        // Verify pluralization grammar in English for count == 1 vs count == 2
+        assertEquals("1 clip", enContext.resources.getQuantityString(R.plurals.data_clipboard_summary, 1, 1))
+        assertEquals("2 clips", enContext.resources.getQuantityString(R.plurals.data_clipboard_summary, 2, 2))
+        assertEquals("1 char", enContext.resources.getQuantityString(R.plurals.data_clipboard_char_count, 1, 1))
+        assertEquals("5 chars", enContext.resources.getQuantityString(R.plurals.data_clipboard_char_count, 5, 5))
+    }
+
+    @Test
+    fun appLanguageSwitchUpdatesSetupActivityStringsAndRestores() {
+        val appContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val original = AppLanguageManager.getSelected(appContext)
+        try {
+            applyAppLanguageForTest(appContext, AppLanguage.ENGLISH)
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            ActivityScenario.launch(SetupActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    assertEquals(
+                        "Enable Keyboard",
+                        activity.findViewById<Button>(R.id.enable_keyboard).text.toString(),
+                    )
+                    assertEquals(
+                        "English",
+                        activity.findViewById<TextView>(R.id.app_language_value).text.toString(),
+                    )
+                }
+            }
+
+            applyAppLanguageForTest(appContext, AppLanguage.CHINESE)
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            ActivityScenario.launch(SetupActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    assertEquals(
+                        "启用键盘",
+                        activity.findViewById<Button>(R.id.enable_keyboard).text.toString(),
+                    )
+                    assertEquals(
+                        "简体中文",
+                        activity.findViewById<TextView>(R.id.app_language_value).text.toString(),
+                    )
+                }
+            }
+        } finally {
+            applyAppLanguageForTest(appContext, original)
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        }
+    }
+
+    private fun applyAppLanguageForTest(context: android.content.Context, language: AppLanguage) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val localeManager = context.getSystemService(LocaleManager::class.java)
+            if (localeManager != null) {
+                localeManager.applicationLocales = AppLanguageManager.toLocaleList(language)
+                return
+            }
+        }
+        AppLanguageManager.writePreference(context, language)
+    }
+
+    private fun restoreKeyboardSettings(
+        store: KeyboardSettingsStore,
+        snapshot: com.copydeep.deepkey.keyboard.style.KeyboardSettings,
+    ) {
+        store.resetLanguageSettings()
+        if (!snapshot.englishEnabled) {
+            store.saveEnglishEnabled(false)
+        } else if (!snapshot.chineseEnabled) {
+            store.saveChineseEnabled(false)
+        }
+        snapshot.portraitBottomAreaPt?.let(store::savePortraitBottomAreaPt)
+            ?: store.resetPortraitBottomAreaPt()
+        snapshot.landscapeBottomAreaPt?.let(store::saveLandscapeBottomAreaPt)
+            ?: store.resetLandscapeBottomAreaPt()
+        snapshot.keyFontScale?.let(store::saveKeyFontScale) ?: store.resetKeyFontScale()
+        snapshot.englishCandidateFontScale?.let(store::saveEnglishCandidateFontScale)
+            ?: store.resetEnglishCandidateFontScale()
+        snapshot.chineseCandidateFontScale?.let(store::saveChineseCandidateFontScale)
+            ?: store.resetChineseCandidateFontScale()
+    }
+}

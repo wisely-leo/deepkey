@@ -1,0 +1,6 @@
+{
+  global:
+    Java_com_copydeep_deepkey_ime_chinese_RimeNative_*;
+  local:
+    *;
+};

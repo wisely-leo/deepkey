@@ -1,0 +1,212 @@
+package com.copydeep.deepkey.keyboard
+
+import com.copydeep.deepkey.keyboard.style.KeyboardEnvironment
+import com.copydeep.deepkey.keyboard.style.KeyboardSettings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EmojiPageMetricsTest {
+
+    @Test
+    fun portraitUsesEightByFiveGridWithSymmetricIconControls() {
+        val metrics = KeyboardMetrics.compute(
+            widthPx = 1272,
+            density = 3.5f,
+            suggestionBarVisible = true,
+            landscape = false,
+        )
+        val emoji = metrics.emojiPage
+        assertEquals(1272f, emoji.contentWidthPx, 0.01f)
+        assertEquals(8, emoji.columns)
+        assertEquals(5, emoji.rows)
+        assertEquals(1272f / 440f, emoji.scale, 0.0001f)
+        assertEquals(53f * emoji.scale, emoji.cellWidthPx, 0.01f)
+        assertEquals(0f, emoji.gridLeftPx - (1272f - emoji.gridWidthPx) / 2f, 0.01f)
+        assertEquals(9f * metrics.scaleY, emoji.gridTopPx, 0.01f)
+        assertEquals(metrics.totalHeightPx, emoji.totalHeightPx)
+        assertEquals(1000, emoji.totalHeightPx)
+        assertEquals(metrics.keyHeightPx, emoji.controlBarHeightPx, 0.01f)
+        assertEquals(metrics.bottomAreaTopPx, emoji.bottomAreaTopPx, 0.01f)
+        assertEquals(
+            emoji.totalHeightPx.toFloat(),
+            emoji.gridTopPx + emoji.gridHeightPx + emoji.controlBarHeightPx + emoji.bottomAreaHeightPx,
+            0.01f,
+        )
+        assertEquals(emoji.gridHeightPx / emoji.rows, emoji.cellHeightPx, 0.01f)
+        assertTrue(emoji.bottomAreaHeightPx > 0f)
+        // Return and Delete are strictly mirror-symmetric around the viewport center,
+        // with the open return-arrow optically balanced slightly inside Delete's closed box.
+        assertEquals(emoji.contentWidthPx, emoji.returnCenterXPx + emoji.deleteCenterXPx, 0.01f)
+        assertEquals(emoji.contentWidthPx, emoji.categoryBarLeftPx + emoji.categoryBarRightPx, 0.01f)
+        assertEquals(emoji.returnIconStrokePx, emoji.deleteStrokePx, 0.01f)
+        assertTrue(emoji.returnIconWidthPx > 0f && emoji.returnIconWidthPx < emoji.deleteWidthPx)
+        assertTrue(emoji.returnIconHeightPx > 0f && emoji.returnIconHeightPx < emoji.deleteHeightPx)
+        // Generous breathing space separates side controls from the 9-category bar.
+        assertTrue(emoji.returnCenterXPx + emoji.returnHitRadiusPx < emoji.categoryBarLeftPx)
+        assertTrue(emoji.categoryBarRightPx < emoji.deleteCenterXPx - emoji.deleteHitRadiusPx)
+        // The emoji control row lines up with the letters page's bottom row.
+        val lettersBottomRowCenter =
+            metrics.keyAreaTopPx + 3f * metrics.rowPitchPx + metrics.keyHeightPx / 2f
+        assertEquals(lettersBottomRowCenter, emoji.controlCenterYPx, 0.01f)
+    }
+
+    @Test
+    fun landscapeUsesRegularContentBlockWithSymmetricControlsAndNoSpace() {
+        val metrics = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = 2800,
+                density = 3.5f,
+                displayWidthPx = 2800,
+                displayHeightPx = 1272,
+                landscape = true,
+            ),
+            suggestionBarVisible = true,
+        )
+        val emoji = metrics.emojiPage
+        assertEquals(2800f, emoji.contentWidthPx, 0.01f)
+        assertEquals(13, emoji.columns)
+        assertEquals(4, emoji.rows)
+        // The work area matches the letters/numbers/symbols content block.
+        assertEquals(metrics.contentLeftPx, emoji.gridLeftPx, 0.01f)
+        assertEquals(metrics.contentWidthPx, emoji.gridWidthPx, 0.01f)
+        assertEquals(metrics.contentWidthPx / 13f, emoji.cellWidthPx, 0.01f)
+        assertEquals(metrics.totalHeightPx, emoji.totalHeightPx)
+        assertEquals(632, emoji.totalHeightPx)
+        val verticalScale = 632f / (4f + 4f * 40f + 56f)
+        assertEquals(4f * verticalScale, emoji.gridTopPx, 0.01f)
+        assertEquals(56f * verticalScale, emoji.controlBarHeightPx, 0.01f)
+        assertEquals(emoji.gridHeightPx / emoji.rows, emoji.cellHeightPx, 0.01f)
+        assertEquals(
+            emoji.totalHeightPx.toFloat(),
+            emoji.gridTopPx + emoji.gridHeightPx + emoji.controlBarHeightPx + emoji.bottomAreaHeightPx,
+            0.01f,
+        )
+        // Controls are strictly mirror-symmetric around the work-area center.
+        val workCenter = emoji.gridLeftPx + emoji.gridWidthPx / 2f
+        assertEquals(workCenter * 2f, emoji.returnCenterXPx + emoji.deleteCenterXPx, 0.01f)
+        assertEquals(workCenter * 2f, emoji.categoryBarLeftPx + emoji.categoryBarRightPx, 0.01f)
+        assertEquals(0f, emoji.bottomAreaHeightPx, 0.01f)
+    }
+
+    @Test
+    fun barOffFieldsStillAlignFullPagePickersToBarOnHeight() {
+        val portraitOn = KeyboardMetrics.compute(1272, 3.5f, suggestionBarVisible = true, landscape = false)
+        val portraitOff = KeyboardMetrics.compute(1272, 3.5f, suggestionBarVisible = false, landscape = false)
+        assertEquals(portraitOn.totalHeightPx, portraitOff.emojiPage.totalHeightPx)
+
+        val landscapeOn = KeyboardMetrics.compute(2800, 3.5f, suggestionBarVisible = true, landscape = true)
+        val landscapeOff = KeyboardMetrics.compute(2800, 3.5f, suggestionBarVisible = false, landscape = true)
+        assertEquals(landscapeOn.totalHeightPx, landscapeOff.emojiPage.totalHeightPx)
+    }
+
+    @Test
+    fun cutoutInsetKeepsViewWidthHeightAndAlignedControls() {
+        val full = KeyboardMetrics.compute(
+            widthPx = 2800,
+            density = 3.5f,
+            suggestionBarVisible = true,
+            landscape = true,
+        )
+        val cutout = KeyboardMetrics.compute(
+            widthPx = 2659,
+            density = 3.5f,
+            suggestionBarVisible = true,
+            landscape = true,
+            viewLeftPx = 141f,
+            screenWidthPx = 2800,
+        )
+        assertEquals(2659f, cutout.emojiPage.contentWidthPx, 0.01f)
+        assertEquals(full.totalHeightPx, cutout.emojiPage.totalHeightPx)
+        assertEquals(cutout.totalHeightPx, cutout.emojiPage.totalHeightPx)
+        assertEquals(full.emojiPage.returnCenterXPx - 141f, cutout.emojiPage.returnCenterXPx, 0.01f)
+        assertEquals(full.emojiPage.deleteCenterXPx - 141f, cutout.emojiPage.deleteCenterXPx, 0.01f)
+        assertEquals(full.emojiPage.categoryBarLeftPx - 141f, cutout.emojiPage.categoryBarLeftPx, 0.01f)
+        assertEquals(full.emojiPage.categoryBarRightPx - 141f, cutout.emojiPage.categoryBarRightPx, 0.01f)
+    }
+
+    @Test
+    fun heightCappedPortraitScreenStillMatchesRegularKeyboardHeight() {
+        val env = KeyboardEnvironment.synthetic(
+            windowWidthPx = 1440,
+            density = 3.5f,
+            displayWidthPx = 1440,
+            displayHeightPx = 2000,
+            landscape = false,
+        )
+        val metrics = KeyboardMetrics.compute(env, suggestionBarVisible = true)
+        val emoji = metrics.emojiPage
+        assertEquals(metrics.totalHeightPx, emoji.totalHeightPx)
+        assertEquals(
+            emoji.totalHeightPx.toFloat(),
+            emoji.gridTopPx + emoji.gridHeightPx + emoji.controlBarHeightPx + emoji.bottomAreaHeightPx,
+            0.01f,
+        )
+        assertTrue(emoji.cellHeightPx > 0f)
+    }
+
+    @Test
+    fun landscapeSplitScreenCapsKeyboardAndScalesEmojiControlsInsideWindow() {
+        val leftHalf = KeyboardMetrics.compute(
+            widthPx = 1400,
+            density = 3.5f,
+            suggestionBarVisible = true,
+            landscape = true,
+            viewLeftPx = 0f,
+            screenWidthPx = 2800,
+        )
+        val rightHalf = KeyboardMetrics.compute(
+            widthPx = 1400,
+            density = 3.5f,
+            suggestionBarVisible = true,
+            landscape = true,
+            viewLeftPx = 1400f,
+            screenWidthPx = 2800,
+        )
+        for (metrics in listOf(leftHalf, rightHalf)) {
+            assertEquals(1400f, metrics.contentWidthPx, 0.01f)
+            assertEquals(0f, metrics.contentLeftPx, 0.01f)
+            val emoji = metrics.emojiPage
+            assertEquals(1400f, emoji.contentWidthPx, 0.01f)
+            assertTrue(emoji.gridWidthPx <= 1400f + 0.01f)
+            assertTrue(emoji.returnCenterXPx > 0f && emoji.returnCenterXPx < emoji.categoryBarLeftPx)
+            assertTrue(emoji.categoryBarLeftPx < emoji.categoryBarRightPx)
+            assertTrue(emoji.categoryBarRightPx < emoji.deleteCenterXPx && emoji.deleteCenterXPx < 1400f)
+            assertTrue(emoji.glyphSizePx <= emoji.cellWidthPx)
+        }
+        assertEquals(leftHalf.emojiPage.returnCenterXPx, rightHalf.emojiPage.returnCenterXPx, 0.01f)
+        assertEquals(leftHalf.emojiPage.deleteCenterXPx, rightHalf.emojiPage.deleteCenterXPx, 0.01f)
+    }
+
+    @Test
+    fun landscapeBarOffKeepsPositiveLanguageMenuSelectionCorner() {
+        val metrics = KeyboardMetrics.compute(
+            widthPx = 2800,
+            density = 3.5f,
+            suggestionBarVisible = false,
+            landscape = true,
+        )
+        assertEquals(0f, metrics.suggestionBarHeightPx, 0.01f)
+        assertTrue(metrics.appearance.languageMenu.selectionCornerExtentPx > 0f)
+    }
+
+    @Test
+    fun bottomLabelsFollowKeyFontScaleWhileIconsAndGlyphsStayFixed() {
+        val baseEnv = KeyboardEnvironment.synthetic(
+            windowWidthPx = 2800,
+            density = 3.5f,
+            displayWidthPx = 2800,
+            displayHeightPx = 1272,
+            landscape = true,
+        )
+        val normal = KeyboardMetrics.compute(baseEnv, suggestionBarVisible = true)
+        val larger = KeyboardMetrics.compute(
+            baseEnv.copy(settings = KeyboardSettings(keyFontScale = 1.20f)),
+            suggestionBarVisible = true,
+        )
+        assertEquals(normal.emojiPage.labelFontSizePx * 1.20f, larger.emojiPage.labelFontSizePx, 0.01f)
+        assertEquals(normal.emojiPage.returnIconWidthPx, larger.emojiPage.returnIconWidthPx, 0.01f)
+        assertEquals(normal.emojiPage.categoryIconSizePx, larger.emojiPage.categoryIconSizePx, 0.01f)
+        assertEquals(normal.emojiPage.glyphSizePx, larger.emojiPage.glyphSizePx, 0.01f)
+    }
+}

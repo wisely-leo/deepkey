@@ -1,0 +1,112 @@
+package com.copydeep.deepkey.keyboard.style
+
+/**
+ * Device-dependent layout policy for conventional slab phones. Everything
+ * here answers "how should the reference measurements adapt to this screen?";
+ * the measurements themselves stay in [KeyboardReference].
+ *
+ * Keep this object free of Android classes so the rules can be unit tested.
+ */
+object AdaptivePolicy {
+
+    /** Safety floor for the portrait key height on very narrow phones. */
+    const val MIN_RATIO_KEY_HEIGHT_DP = 34f
+
+    /**
+     * Compact portrait bottom margin (in reference pt) used automatically on
+     * 3-button / 2-button navigation devices, where Android already stacks the
+     * IME above the system navigation bar (~10dp on the reference phone).
+     */
+    const val BUTTON_NAV_PORTRAIT_BOTTOM_AREA_PT = 12f
+
+    /** Upper bound of the user-adjustable portrait bottom blank area (in reference pt). */
+    const val MAX_PORTRAIT_BOTTOM_AREA_PT = 96f
+
+    /**
+     * Automatic landscape bottom blank area in reference pt (14pt = 42px on the
+     * reference phone, matching the 12 refDp baseline).
+     */
+    const val LANDSCAPE_AUTO_BOTTOM_AREA_PT = 14f
+
+    /** Upper bound of the user-adjustable landscape bottom blank area (in reference pt). */
+    const val MAX_LANDSCAPE_BOTTOM_AREA_PT = 44f
+
+    /**
+     * Unified bottom-lift resolver shared by portrait and landscape.
+     *
+     * When [overridePt] is null, preserves [defaultBottomPx] verbatim so built-in
+     * defaults stay pixel-exact; otherwise clamps [overridePt] to `[0, maxPt]`
+     * and scales by [visualPtPx], keeping manual bottom spacing DPI-immune in
+     * both orientations.
+     */
+    fun resolveBottomAreaPx(
+        overridePt: Float?,
+        defaultBottomPx: Float,
+        visualPtPx: Float,
+        maxPt: Float,
+    ): Float {
+        val pt = overridePt?.takeIf { it.isFinite() } ?: return defaultBottomPx
+        val safePtPx = if (visualPtPx.isFinite() && visualPtPx > 0f) visualPtPx else 0f
+        return pt.coerceIn(0f, maxPt) * safePtPx
+    }
+
+    /** Extra background above the first key row in landscape bar-off (iOS reference pt). */
+    const val LANDSCAPE_TOP_ROW_GAP_PT = 2.33f
+
+    /**
+     * Landscape content width expressed as a multiple of the physical display
+     * short edge (`displayHeightPx`), independent of system Display Size (DPI).
+     *
+     * At the reference landscape aspect (content 612.8 dp vs bar-on height
+     * 180.6 dp, ratio 3.393), `1.686 * shortEdge` places total keyboard height
+     * at 49.69% of display height (matching iOS 18's 49.77%) with zero aspect
+     * distortion (`capFactor == 1.0`) across 18:9–21:9 phones and any DPI.
+     * Short screens (e.g. 16:9) clamp width to [LANDSCAPE_MAX_CONTENT_WIDTH_RATIO].
+     */
+    const val LANDSCAPE_CONTENT_HEIGHT_RATIO = 1.686f
+    const val LANDSCAPE_MAX_CONTENT_WIDTH_RATIO = 0.88f
+
+    /** Target unclipped landscape content width for a display of [displayWidthPx] x [displayHeightPx]. */
+    fun landscapeTargetContentWidthPx(displayWidthPx: Float, displayHeightPx: Float): Float {
+        val idealWidth = displayHeightPx * LANDSCAPE_CONTENT_HEIGHT_RATIO
+        val maxWidth = displayWidthPx * LANDSCAPE_MAX_CONTENT_WIDTH_RATIO
+        return kotlin.math.min(idealWidth, maxWidth)
+    }
+
+    /**
+     * Content width at which the landscape vertical measurements were taken
+     * on the target phone: 2800 px x 0.766 / 3.5 = 612.8 dp. Landscape key
+     * height, row pitch, candidate bar and bottom area scale with the content
+     * block and are capped by [MAX_LANDSCAPE_KEYBOARD_HEIGHT_RATIO].
+     */
+    const val LANDSCAPE_REFERENCE_CONTENT_DP = 612.8f
+
+    /**
+     * Portrait key height is capped so the keyboard (including the candidate
+     * bar) never takes more than this share of the display height. The target
+     * phone uses 35.72%, so its geometry is unchanged; short or wide phones
+     * stop growing past their usable proportion.
+     */
+    const val MAX_PORTRAIT_KEYBOARD_HEIGHT_RATIO = 0.38f
+
+    /**
+     * Landscape bar-visible keyboard height is capped at half the display
+     * height so compact 16:9 phones or enlarged Display Size settings still
+     * leave room for the app's input field. The target phone uses 49.69%.
+     */
+    const val MAX_LANDSCAPE_KEYBOARD_HEIGHT_RATIO = 0.50f
+
+    /**
+     * Largest portrait key height for [displayHeightDp]. Vertical units are
+     * expressed in key heights using the reference candidate bar, key area and
+     * bottom accessory.
+     */
+    fun maxPortraitKeyHeightDp(displayHeightDp: Float): Float {
+        val units = (
+            KeyboardReference.SUGGESTION_BAR_HEIGHT_PT +
+                KeyboardReference.KEY_AREA_HEIGHT_PT +
+                KeyboardReference.BOTTOM_AREA_HEIGHT_PT
+            ) / KeyboardReference.KEY_HEIGHT_PT
+        return displayHeightDp * MAX_PORTRAIT_KEYBOARD_HEIGHT_RATIO / units
+    }
+}

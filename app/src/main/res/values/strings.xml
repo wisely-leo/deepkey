@@ -1,0 +1,224 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DeepKey</string>
+    <string name="ime_name">DeepKey</string>
+    <string name="subtype_en_us">English (US)</string>
+
+    <string name="subpage_back">‹ Back</string>
+
+    <string name="app_version_badge">v%1$s (%2$s)</string>
+    <string name="app_intro">Light, offline, iOS-style Android keyboard.</string>
+    <string name="about_version_label">Version</string>
+    <string name="about_license_label">License</string>
+    <string name="about_license_value">GNU GPL v3.0</string>
+
+    <string name="enable_keyboard">Enable Keyboard</string>
+
+    <string name="settings_section_manage">Settings</string>
+    <string name="settings_section_about">About</string>
+    <string name="keyboards_setting_title">Keyboard Options</string>
+    <string name="keyboards_badge_both">EN · ZH</string>
+    <string name="keyboards_badge_en">English</string>
+    <string name="keyboards_badge_zh">Chinese</string>
+    <string name="keyboards_dialog_title">Keyboard Options</string>
+    <string name="keyboards_dialog_subtitle">Choose enabled keyboards. Keep at least one active.</string>
+    <string name="english_keyboard_title">English</string>
+    <string name="chinese_keyboard_title">Chinese</string>
+
+    <string name="keyboard_settings_title">Keyboard Appearance</string>
+    <string name="keyboard_settings_default_badge">Default</string>
+    <string name="keyboard_settings_custom_badge">Custom</string>
+    <string name="personal_data_title">Local Data</string>
+    <string name="personal_data_recorded_badge">Saved</string>
+
+    <string name="app_language_title">App Language</string>
+    <string name="app_language_badge_system">Follow System</string>
+    <string name="app_language_badge_zh">简体中文</string>
+    <string name="app_language_badge_en">English</string>
+    <string name="app_language_dialog_title">App Language</string>
+    <string name="app_language_dialog_subtitle">Applies to app screens only; keyboard layouts stay unchanged.</string>
+    <string name="app_language_follow_system">Follow System</string>
+    <string name="app_language_chinese">简体中文</string>
+    <string name="app_language_english">English</string>
+
+    <string name="licenses_title">Open Source Licenses</string>
+    <string name="licenses_intro">Open source under GNU GPL v3.0. Tap any item to read its full license offline.</string>
+    <string name="licenses_section_project">Project &amp; Runtime</string>
+    <string name="licenses_section_chinese">Chinese Engine &amp; Dictionaries</string>
+    <string name="licenses_section_datasets">Datasets</string>
+    <string name="licenses_footer_assets">Fonts and Emoji are provided by the system; icon and kaomoji assets are licensed under GPL-3.0.</string>
+    <string name="licenses_read_failed">Unable to load license text</string>
+
+    <string name="license_item_deepkey_title">DeepKey</string>
+    <string name="license_item_deepkey_desc">Keyboard client, rendering, and gesture engine</string>
+    <string name="license_item_wmkeyboard_title">wmkeyboard</string>
+    <string name="license_item_wmkeyboard_desc">librime JNI bridge reference</string>
+    <string name="license_item_androidx_kotlin_title">AndroidX &amp; Kotlin</string>
+    <string name="license_item_androidx_kotlin_desc">Core AndroidX and Kotlin runtime libraries</string>
+    <string name="license_item_rime_ice_title">rime-ice</string>
+    <string name="license_item_rime_ice_desc">Simplified Pinyin schema &amp; dictionaries (THUOCL, Tencent vectors, rime-essay)</string>
+    <string name="license_item_librime_title">librime 1.17.0</string>
+    <string name="license_item_librime_desc">Rime input method engine</string>
+    <string name="license_item_leveldb_title">LevelDB</string>
+    <string name="license_item_leveldb_desc">Local user dictionary storage</string>
+    <string name="license_item_marisa_title">marisa-trie</string>
+    <string name="license_item_marisa_desc">Static dictionary index</string>
+    <string name="license_item_opencc_title">OpenCC</string>
+    <string name="license_item_opencc_desc">Chinese character conversion</string>
+    <string name="license_item_yaml_title">yaml-cpp</string>
+    <string name="license_item_yaml_desc">YAML schema parser</string>
+    <string name="license_item_boost_title">Boost 1.92.0</string>
+    <string name="license_item_boost_desc">C++ headers for librime</string>
+    <string name="license_item_ngram_title">Google Books Ngram</string>
+    <string name="license_item_ngram_desc">English word &amp; bigram frequency tables</string>
+    <string name="license_item_unicode_title">Unicode 16.0 Emoji</string>
+    <string name="license_item_unicode_desc">Standard emoji catalog</string>
+
+    <string name="keyboard_settings_intro">Set keyboard bottom spacing and font sizes. Changes apply immediately.</string>
+    <string name="settings_reset">Reset</string>
+    <string name="settings_section_layout">Bottom Spacing</string>
+    <string name="bottom_spacing_title">Portrait</string>
+    <string name="landscape_bottom_spacing_title">Landscape</string>
+    <string name="bottom_spacing_auto">Auto · %d pt</string>
+    <string name="bottom_spacing_custom">%d pt</string>
+
+    <string name="settings_section_typography">Font Size</string>
+    <string name="key_font_scale_title">Key Labels</string>
+    <string name="en_candidate_font_scale_title">English Candidates</string>
+    <string name="zh_candidate_font_scale_title">Chinese Candidates</string>
+    <string name="zh_candidate_font_scale_sub">Includes panel &amp; kaomoji</string>
+    <string name="font_scale_default">Default · %d%%</string>
+    <string name="font_scale_custom">%d%%</string>
+
+    <string name="settings_reset_all">Reset Appearance</string>
+    <string name="settings_reset_all_confirm">Reset bottom spacing and font sizes to defaults?</string>
+    <string name="settings_reset_all_positive">Reset</string>
+    <string name="settings_reset_all_done">Appearance reset</string>
+
+    <string name="data_overview_intro">All learned data and history stay on this device. Tap an item to inspect or reset; resetting keeps built-in dictionaries and settings intact.</string>
+    <string name="data_english_title">English Dictionary</string>
+    <string name="data_chinese_title">Chinese Dictionary</string>
+    <string name="data_emoji_title">Emoji History</string>
+    <string name="data_kaomoji_title">Kaomoji History</string>
+    <string name="data_clipboard_title">Clipboard</string>
+    <string name="data_clear_all">Reset All Data</string>
+
+    <string name="data_empty_badge">Empty</string>
+    <plurals name="data_count_words">
+        <item quantity="one">%d word</item>
+        <item quantity="other">%d words</item>
+    </plurals>
+    <plurals name="data_count_pairs">
+        <item quantity="one">%d pair</item>
+        <item quantity="other">%d pairs</item>
+    </plurals>
+    <string name="data_english_summary">%1$s · %2$s</string>
+    <string name="data_chinese_summary">~%s</string>
+    <string name="data_emoji_summary">%d</string>
+    <string name="data_kaomoji_summary">%d</string>
+    <plurals name="data_clipboard_summary">
+        <item quantity="one">%d clip</item>
+        <item quantity="other">%d clips</item>
+    </plurals>
+    <plurals name="data_clipboard_summary_fixed">
+        <item quantity="one">%1$d clip (%2$d favorite)</item>
+        <item quantity="other">%1$d clips (%2$d favorites)</item>
+    </plurals>
+
+    <string name="data_dialog_close">Close</string>
+    <string name="data_dialog_cancel">Cancel</string>
+    <string name="data_dialog_clear_confirm">Reset</string>
+    <string name="data_dialog_cleared">Reset complete</string>
+
+    <string name="data_detail_empty_badge">Empty</string>
+    <string name="data_empty_headline">No Data</string>
+    <string name="data_detail_english_subtitle">%1$s · %2$s</string>
+    <string name="data_stat_en_words">Words</string>
+    <string name="data_stat_en_bigrams">Pairs</string>
+    <string name="data_detail_en_words_header">Frequent Words</string>
+    <string name="data_detail_en_bigrams_header">Frequent Pairs</string>
+    <plurals name="data_detail_truncated_words">
+        <item quantity="one">Top %1$d of %2$d word</item>
+        <item quantity="other">Top %1$d of %2$d words</item>
+    </plurals>
+    <plurals name="data_detail_truncated_bigrams">
+        <item quantity="one">Top %1$d of %2$d pair</item>
+        <item quantity="other">Top %1$d of %2$d pairs</item>
+    </plurals>
+
+    <string name="data_detail_chinese_subtitle">~%s</string>
+    <string name="data_stat_zh_size">Size</string>
+    <string name="data_stat_zh_format">Format</string>
+    <string name="data_chinese_safe_note">Binary format cannot be previewed. Resetting clears personal entries only and keeps the built-in dictionary intact.</string>
+
+    <string name="data_detail_emoji_subtitle">%d emoji</string>
+    <string name="data_stat_emoji_unique">Unique</string>
+    <string name="data_stat_emoji_total">Taps</string>
+    <string name="data_detail_emoji_grid_header">Frequent Emoji</string>
+    <string name="data_detail_truncated_emoji">Top %1$d of %2$d emoji</string>
+
+    <string name="data_detail_kaomoji_subtitle">%d kaomoji</string>
+    <string name="data_stat_kaomoji_unique">Unique</string>
+    <string name="data_stat_kaomoji_total">Taps</string>
+    <string name="data_detail_kaomoji_header">Frequent Kaomoji</string>
+    <string name="data_detail_truncated_kaomoji">Top %1$d of %2$d kaomoji</string>
+
+    <plurals name="data_detail_clipboard_subtitle">
+        <item quantity="one">%d clip</item>
+        <item quantity="other">%d clips</item>
+    </plurals>
+    <plurals name="data_detail_clipboard_subtitle_fixed">
+        <item quantity="one">%1$d clip (%2$d favorite)</item>
+        <item quantity="other">%1$d clips (%2$d favorites)</item>
+    </plurals>
+    <string name="data_clipboard_fixed_pill">Favorite</string>
+    <plurals name="data_clipboard_char_count">
+        <item quantity="one">%d char</item>
+        <item quantity="other">%d chars</item>
+    </plurals>
+    <string name="data_clipboard_time_just_now">Just now</string>
+    <string name="data_clipboard_time_minutes_ago">%dm ago</string>
+
+    <string name="data_english_clear">Reset English Dictionary</string>
+    <string name="data_english_empty">Learned English words and phrases will appear here.</string>
+    <string name="data_english_confirm">Reset learned English words? Built-in dictionary is unaffected.</string>
+
+    <string name="data_chinese_clear">Reset Chinese Dictionary</string>
+    <string name="data_chinese_empty">Learned Chinese phrases and rankings are stored locally.</string>
+    <string name="data_chinese_confirm">Reset personal Chinese dictionary? Built-in dictionary is unaffected.</string>
+
+    <string name="data_emoji_clear">Reset Emoji History</string>
+    <string name="data_emoji_empty">Frequently used emoji will appear here.</string>
+    <string name="data_emoji_confirm">Reset emoji history?</string>
+
+    <string name="data_kaomoji_clear">Reset Kaomoji History</string>
+    <string name="data_kaomoji_empty">Frequently used kaomoji will appear here.</string>
+    <string name="data_kaomoji_confirm">Reset kaomoji history?</string>
+
+    <string name="data_clipboard_clear">Reset Clipboard</string>
+    <string name="data_clipboard_empty">Up to 6 recent copies and 6 favorites are saved locally.</string>
+    <string name="data_clipboard_confirm">Reset all clipboard items, including favorites?</string>
+
+    <string name="data_clear_all_title">Reset All Data</string>
+    <string name="data_clear_all_confirm">Clear all local dictionaries, emoji &amp; kaomoji history, and clipboard clips?</string>
+    <string name="data_clear_all_done">All local data reset</string>
+
+    <string name="author_info_title">Author Info</string>
+    <string name="author_info_subtitle">Long-press any item to copy.</string>
+    <string name="author_info_name_label">Author</string>
+    <string name="author_info_name_value">CopyDeep</string>
+    <string name="author_info_email_label">Email</string>
+    <string name="author_info_email_value">realchiny57733@icloud.com</string>
+    <string name="author_info_bilibili_label">Bilibili</string>
+    <string name="author_info_bilibili_value">https://space.bilibili.com/44988197</string>
+    <string name="author_info_note_label">Author\'s Note</string>
+    <string name="author_info_note_value">The past fades like smoke; in these words, we meet.</string>
+    <string name="author_info_copied">Copied %1$s</string>
+
+    <string name="subpage_back_a11y">Back</string>
+    <string name="settings_reset_item_a11y">Reset %1$s</string>
+    <string name="data_dialog_clear_failed">Failed to clear data; please try again</string>
+    <string name="data_emoji_count_badge">×%d</string>
+    <string name="data_clipboard_rank">#%d</string>
+    <string name="data_clipboard_meta_format">%1$s · %2$s</string>
+</resources>

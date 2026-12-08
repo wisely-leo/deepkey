@@ -1,0 +1,299 @@
+package com.copydeep.deepkey.keyboard.render
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import com.copydeep.deepkey.keyboard.KeyboardMetrics
+import com.copydeep.deepkey.keyboard.KeyboardText
+import com.copydeep.deepkey.keyboard.KeyboardTheme
+import com.copydeep.deepkey.keyboard.appearance.KeyShapePaths
+import com.copydeep.deepkey.keyboard.layout.ChinesePanelLayout
+import com.copydeep.deepkey.keyboard.layout.PanelCell
+import com.copydeep.deepkey.keyboard.layout.PanelSelectionGeometry
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Draws the expanded Chinese candidate panel: the fixed header row, the
+ * scrollable flexible grid, reveal animation and the chevron.
+ */
+class ChinesePanelPainter(
+    private val paints: KeyboardPaints,
+    private val stripPainter: CandidateStripPainter,
+) {
+
+    private val cellRect = RectF()
+    private val selectedRect = RectF()
+    private val highlightPath = Path()
+
+    fun draw(
+        canvas: Canvas,
+        metrics: KeyboardMetrics,
+        theme: KeyboardTheme,
+        layout: ChinesePanelLayout,
+        selectedIndex: Int,
+        pressedIndex: Int,
+        scrollPx: Float,
+        progress: Float,
+        closing: Boolean,
+        chevronPressed: Boolean,
+    ) {
+        if (layout.cells.isEmpty()) return
+        val panelHeight = metrics.bottomAreaTopPx
+        val header = metrics.suggestionBarHeightPx
+        val rowHeight = metrics.panel.rowHeightPx
+        if (header <= 0f || rowHeight <= 0f) return
+        val left = metrics.contentLeftPx + metrics.panel.leftInsetPx
+        val gridWidth = max(
+            0f,
+            metrics.contentWidthPx - metrics.strip.expandWidthPx - metrics.panel.leftInsetPx,
+        )
+        val divider = max(1f, metrics.panel.dividerWidthPx)
+        val textInset = metrics.panel.textInsetPx
+
+        // The expanded panel covers the candidate bar and key area inside the
+        // content block, using theme.panelBackground; side gutters keep the
+        // keyboard background.
+        paints.fill.color = theme.panelBackground
+        canvas.drawRect(
+            metrics.contentLeftPx,
+            0f,
+            metrics.contentLeftPx + metrics.contentWidthPx,
+            panelHeight,
+            paints.fill,
+        )
+
+        prepareText(metrics)
+        paints.text.color = theme.text
+        paints.text.alpha = 255
+        val fm = paints.fontMetrics
+        paints.text.getFontMetrics(fm)
+
+        canvas.save()
+        canvas.clipRect(
+            metrics.contentLeftPx,
+            0f,
+            metrics.contentLeftPx + metrics.contentWidthPx,
+            header,
+        )
+        for (cell in layout.headerCells) {
+            drawPanelCell(
+                canvas,
+                cell,
+                layout,
+                selectedIndex,
+                pressedIndex,
+                scrollPx,
+                textInset,
+                fm,
+                metrics,
+                theme,
+            )
+        }
+        canvas.restore()
+
+        if (layout.gridRows > 0 && progress > 0f) {
+            val revealHeight = max(0f, panelHeight - header) * progress
+            if (revealHeight > 0f) {
+                val revealBottom = header + revealHeight
+                val alpha = (255f * progress).toInt().coerceIn(0, 255)
+                paints.fill.color = theme.panelDivider
+                paints.fill.alpha = alpha
+                canvas.drawRect(
+                    left,
+                    header - divider / 2f,
+                    left + gridWidth,
+                    header + divider / 2f,
+                    paints.fill,
+                )
+                paints.fill.alpha = 255
+
+                val contentRight = metrics.contentLeftPx + metrics.contentWidthPx
+                val layer = if (progress < 1f) {
+                    canvas.saveLayerAlpha(
+                        metrics.contentLeftPx,
+                        header,
+                        contentRight,
+                        revealBottom,
+                        alpha,
+                    )
+                } else {
+                    canvas.save()
+                }
+                canvas.clipRect(
+                    metrics.contentLeftPx,
+                    header,
+                    contentRight,
+                    revealBottom,
+                )
+                val firstVisibleRow = (1 + (scrollPx / rowHeight).toInt())
+                    .coerceIn(1, layout.gridRows)
+                val lastVisibleRow = (1 + ((scrollPx + revealHeight) / rowHeight).toInt())
+                    .coerceIn(firstVisibleRow, layout.gridRows)
+                for (row in firstVisibleRow..lastVisibleRow) {
+                    for (cell in layout.rowCells(row)) {
+                        drawPanelCell(
+                            canvas,
+                            cell,
+                            layout,
+                            selectedIndex,
+                            pressedIndex,
+                            scrollPx,
+                            textInset,
+                            fm,
+                            metrics,
+                            theme,
+                        )
+                    }
+                }
+                for (row in firstVisibleRow..lastVisibleRow) {
+                    if (row == layout.gridRows) continue
+                    val y = header + row * rowHeight - scrollPx
+                    if (y > header && y < revealBottom) {
+                        paints.fill.color = theme.panelDivider
+                        canvas.drawRect(
+                            left,
+                            y - divider / 2f,
+                            left + gridWidth,
+                            y + divider / 2f,
+                            paints.fill,
+                        )
+                    }
+                }
+                canvas.restoreToCount(layer)
+            }
+        }
+
+        stripPainter.drawChevron(
+            canvas = canvas,
+            metrics = metrics,
+            theme = theme,
+            centerX = metrics.contentLeftPx + metrics.contentWidthPx -
+                metrics.strip.expandWidthPx / 2f,
+            centerY = header / 2f,
+            up = !closing,
+            pressed = chevronPressed,
+        )
+    }
+
+    private fun drawPanelCell(
+        canvas: Canvas,
+        cell: PanelCell,
+        layout: ChinesePanelLayout,
+        selectedIndex: Int,
+        pressedIndex: Int,
+        scrollPx: Float,
+        textInset: Float,
+        fm: Paint.FontMetrics,
+        metrics: KeyboardMetrics,
+        theme: KeyboardTheme,
+    ) {
+        val rect = panelCellRect(cell, layout, scrollPx)
+        val display = layout.displayTexts[cell.index]
+        val textWidth = layout.displayTextWidths[cell.index]
+        if (cell.row == 0 && cell.index == selectedIndex) {
+            val selected = selectedRect.apply { set(rect) }
+            val inset = PanelSelectionGeometry.verticalInsetPx(
+                row = cell.row,
+                cellHeightPx = rect.height(),
+                barHeightPx = metrics.suggestionBarHeightPx,
+                stripInsetPx = metrics.strip.selectedInsetPx,
+                panelInsetPx = metrics.panel.selectedInsetPx,
+            )
+            selected.top += inset
+            selected.bottom -= inset
+            paints.fill.color = theme.candidateSelected
+            val highlight = metrics.appearance.candidateHighlight
+            KeyShapePaths.buildSquircleRect(
+                path = highlightPath,
+                rect = selected,
+                cornerExtent = highlight.cornerExtentPx,
+                control = highlight.cornerControl,
+            )
+            canvas.drawPath(highlightPath, paints.fill)
+        }
+        if (cell.index == pressedIndex) {
+            drawPanelCellBackground(
+                canvas,
+                rect.left,
+                rect.top,
+                rect.width(),
+                rect.height(),
+                textWidth,
+                theme.suggestionPressed,
+                metrics,
+            )
+        }
+        val baseline = rect.centerY() - (fm.ascent + fm.descent) / 2f
+        val x = KeyboardText.inkCenteredX(
+            paints.text,
+            display,
+            rect.centerX(),
+            paints.textBounds,
+            textWidth,
+        )
+        canvas.save()
+        canvas.clipRect(
+            rect.left + textInset,
+            rect.top,
+            rect.right - textInset,
+            rect.bottom,
+        )
+        canvas.drawText(display, x, baseline, paints.text)
+        canvas.restore()
+    }
+
+    private fun panelCellRect(
+        cell: PanelCell,
+        layout: ChinesePanelLayout,
+        scrollPx: Float,
+    ): RectF {
+        val bounds = layout.cellBounds(cell, scrollPx)
+        cellRect.set(bounds.left, bounds.top, bounds.right, bounds.bottom)
+        return cellRect
+    }
+
+    private fun drawPanelCellBackground(
+        canvas: Canvas,
+        left: Float,
+        top: Float,
+        cellWidth: Float,
+        rowHeight: Float,
+        textWidth: Float,
+        color: Int,
+        metrics: KeyboardMetrics,
+    ) {
+        // Keep the rounded selection around the whole label. A fixed gap made
+        // three-character candidates overflow their own highlight.
+        val maxGapX = max(
+            0f,
+            (cellWidth - textWidth) / 2f - metrics.panel.selectionTextMarginPx,
+        )
+        val gapX = min(
+            metrics.panel.selectedGapXLimitPx,
+            min(cellWidth * metrics.panel.selectedGapXMaxFactor, maxGapX),
+        )
+        val gapY = min(
+            metrics.panel.selectedGapYPx,
+            rowHeight * metrics.panel.selectedGapYMaxFactor,
+        )
+        paints.fill.color = color
+        val highlight = metrics.appearance.candidateHighlight
+        KeyShapePaths.buildSquircleRect(
+            path = highlightPath,
+            left = left + gapX,
+            top = top + gapY,
+            right = left + cellWidth - gapX,
+            bottom = top + rowHeight - gapY,
+            cornerExtent = highlight.cornerExtentPx,
+            control = highlight.cornerControl,
+        )
+        canvas.drawPath(highlightPath, paints.fill)
+    }
+
+    private fun prepareText(metrics: KeyboardMetrics) {
+        paints.text.typeface = paints.typefaceCandidate
+        paints.text.textSize = metrics.chineseCandidateFontSizePx
+    }
+}

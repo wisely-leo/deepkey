@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DeepKey</string>
+    <string name="ime_name">DeepKey</string>
+    <string name="subtype_en_us">English (US)</string>
+
+    <string name="subpage_back">‹ 返回</string>
+
+    <string name="app_version_badge">v%1$s (%2$s)</string>
+    <string name="app_intro">一款轻量、离线、iOS 风格的 Android 键盘。</string>
+    <string name="about_version_label">版本信息</string>
+    <string name="about_license_label">开源协议</string>
+    <string name="about_license_value">GNU GPL v3.0</string>
+
+    <string name="enable_keyboard">启用键盘</string>
+
+    <string name="settings_section_manage">设置</string>
+    <string name="settings_section_about">关于</string>
+    <string name="keyboards_setting_title">键盘选项</string>
+    <string name="keyboards_badge_both">中 · 英</string>
+    <string name="keyboards_badge_en">英文</string>
+    <string name="keyboards_badge_zh">中文</string>
+    <string name="keyboards_dialog_title">键盘选项</string>
+    <string name="keyboards_dialog_subtitle">选择要启用的键盘，至少保留一项。</string>
+    <string name="english_keyboard_title">英文</string>
+    <string name="chinese_keyboard_title">中文</string>
+
+    <string name="keyboard_settings_title">键盘外观</string>
+    <string name="keyboard_settings_default_badge">默认</string>
+    <string name="keyboard_settings_custom_badge">自定义</string>
+    <string name="personal_data_title">本地数据</string>
+    <string name="personal_data_recorded_badge">已记录</string>
+
+    <string name="app_language_title">应用语言</string>
+    <string name="app_language_badge_system">跟随系统</string>
+    <string name="app_language_badge_zh">简体中文</string>
+    <string name="app_language_badge_en">English</string>
+    <string name="app_language_dialog_title">应用语言</string>
+    <string name="app_language_dialog_subtitle">仅影响应用界面，不改变键盘布局。</string>
+    <string name="app_language_follow_system">跟随系统</string>
+    <string name="app_language_chinese">简体中文</string>
+    <string name="app_language_english">English</string>
+
+    <string name="licenses_title">开源许可</string>
+    <string name="licenses_intro">遵循 GNU GPL v3.0 协议开源，点按条目可离线阅读完整协议。</string>
+    <string name="licenses_section_project">项目与运行库</string>
+    <string name="licenses_section_chinese">中文引擎与词库</string>
+    <string name="licenses_section_datasets">数据集</string>
+    <string name="licenses_footer_assets">字体与 Emoji 均由系统提供；应用图标与颜文字表随 DeepKey 以 GPL-3.0 开源。</string>
+    <string name="licenses_read_failed">无法读取该许可文本</string>
+
+    <string name="license_item_deepkey_title">DeepKey</string>
+    <string name="license_item_deepkey_desc">输入法客户端、渲染与手势引擎</string>
+    <string name="license_item_wmkeyboard_title">wmkeyboard</string>
+    <string name="license_item_wmkeyboard_desc">librime JNI 桥接参考</string>
+    <string name="license_item_androidx_kotlin_title">AndroidX 与 Kotlin</string>
+    <string name="license_item_androidx_kotlin_desc">Android 基础组件与 Kotlin 运行库</string>
+    <string name="license_item_rime_ice_title">rime-ice（雾凇拼音）</string>
+    <string name="license_item_rime_ice_desc">简体拼音方案与词库（含 THUOCL、腾讯词向量、rime-essay）</string>
+    <string name="license_item_librime_title">librime 1.17.0</string>
+    <string name="license_item_librime_desc">中州韵输入法核心引擎</string>
+    <string name="license_item_leveldb_title">LevelDB</string>
+    <string name="license_item_leveldb_desc">本地用户词库存储</string>
+    <string name="license_item_marisa_title">marisa-trie</string>
+    <string name="license_item_marisa_desc">静态词库检索索引</string>
+    <string name="license_item_opencc_title">OpenCC</string>
+    <string name="license_item_opencc_desc">简繁转换库</string>
+    <string name="license_item_yaml_title">yaml-cpp</string>
+    <string name="license_item_yaml_desc">YAML 配置解析库</string>
+    <string name="license_item_boost_title">Boost 1.92.0</string>
+    <string name="license_item_boost_desc">librime 编译期头文件依赖</string>
+    <string name="license_item_ngram_title">Google Books Ngram</string>
+    <string name="license_item_ngram_desc">英文词频与二元词组预测表</string>
+    <string name="license_item_unicode_title">Unicode 16.0 Emoji</string>
+    <string name="license_item_unicode_desc">标准 Emoji 目录数据</string>
+
+    <string name="keyboard_settings_intro">设定键盘底部空白与字号，调节后实时生效。</string>
+    <string name="settings_reset">重置</string>
+    <string name="settings_section_layout">底部空白</string>
+    <string name="bottom_spacing_title">竖屏</string>
+    <string name="landscape_bottom_spacing_title">横屏</string>
+    <string name="bottom_spacing_auto">自动 · %d pt</string>
+    <string name="bottom_spacing_custom">%d pt</string>
+
+    <string name="settings_section_typography">字号</string>
+    <string name="key_font_scale_title">按键</string>
+    <string name="en_candidate_font_scale_title">英文候选</string>
+    <string name="zh_candidate_font_scale_title">中文候选</string>
+    <string name="zh_candidate_font_scale_sub">含展开面板与颜文字</string>
+    <string name="font_scale_default">默认 · %d%%</string>
+    <string name="font_scale_custom">%d%%</string>
+
+    <string name="settings_reset_all">恢复默认</string>
+    <string name="settings_reset_all_confirm">确定将底部空白与字号恢复为默认值吗？</string>
+    <string name="settings_reset_all_positive">恢复</string>
+    <string name="settings_reset_all_done">已恢复默认</string>
+
+    <string name="data_overview_intro">所有学习数据与历史记录仅保存在本机，点按条目可查看或重置；重置不影响内置词库与键盘设置。</string>
+    <string name="data_english_title">英文词库</string>
+    <string name="data_chinese_title">中文词库</string>
+    <string name="data_emoji_title">表情记录</string>
+    <string name="data_kaomoji_title">颜文字记录</string>
+    <string name="data_clipboard_title">剪切板</string>
+    <string name="data_clear_all">重置全部数据</string>
+
+    <string name="data_empty_badge">空</string>
+    <plurals name="data_count_words">
+        <item quantity="other">%d 词</item>
+    </plurals>
+    <plurals name="data_count_pairs">
+        <item quantity="other">%d 词组</item>
+    </plurals>
+    <string name="data_english_summary">%1$s · %2$s</string>
+    <string name="data_chinese_summary">约 %s</string>
+    <string name="data_emoji_summary">%d 个</string>
+    <string name="data_kaomoji_summary">%d 个</string>
+    <plurals name="data_clipboard_summary">
+        <item quantity="other">%d 条</item>
+    </plurals>
+    <plurals name="data_clipboard_summary_fixed">
+        <item quantity="other">%1$d 条（%2$d 收藏）</item>
+    </plurals>
+
+    <string name="data_dialog_close">关闭</string>
+    <string name="data_dialog_cancel">取消</string>
+    <string name="data_dialog_clear_confirm">重置</string>
+    <string name="data_dialog_cleared">已重置</string>
+
+    <string name="data_detail_empty_badge">空</string>
+    <string name="data_empty_headline">暂无记录</string>
+    <string name="data_detail_english_subtitle">%1$s · %2$s</string>
+    <string name="data_stat_en_words">常用词</string>
+    <string name="data_stat_en_bigrams">词对</string>
+    <string name="data_detail_en_words_header">高频词</string>
+    <string name="data_detail_en_bigrams_header">高频词对</string>
+    <plurals name="data_detail_truncated_words">
+        <item quantity="other">前 %1$d / 共 %2$d 词</item>
+    </plurals>
+    <plurals name="data_detail_truncated_bigrams">
+        <item quantity="other">前 %1$d / 共 %2$d 组</item>
+    </plurals>
+
+    <string name="data_detail_chinese_subtitle">约 %s</string>
+    <string name="data_stat_zh_size">占用体积</string>
+    <string name="data_stat_zh_format">存储格式</string>
+    <string name="data_chinese_safe_note">二进制格式暂不支持逐条浏览，重置仅清除个人词库，不影响内置词典。</string>
+
+    <string name="data_detail_emoji_subtitle">%d 个表情</string>
+    <string name="data_stat_emoji_unique">常用表情</string>
+    <string name="data_stat_emoji_total">累计使用</string>
+    <string name="data_detail_emoji_grid_header">高频表情</string>
+    <string name="data_detail_truncated_emoji">前 %1$d / 共 %2$d 个</string>
+
+    <string name="data_detail_kaomoji_subtitle">%d 个颜文字</string>
+    <string name="data_stat_kaomoji_unique">常用颜文字</string>
+    <string name="data_stat_kaomoji_total">累计使用</string>
+    <string name="data_detail_kaomoji_header">高频颜文字</string>
+    <string name="data_detail_truncated_kaomoji">前 %1$d / 共 %2$d 个</string>
+
+    <plurals name="data_detail_clipboard_subtitle">
+        <item quantity="other">%d 条记录</item>
+    </plurals>
+    <plurals name="data_detail_clipboard_subtitle_fixed">
+        <item quantity="other">%1$d 条记录（%2$d 收藏）</item>
+    </plurals>
+    <string name="data_clipboard_fixed_pill">收藏</string>
+    <plurals name="data_clipboard_char_count">
+        <item quantity="other">%d 字</item>
+    </plurals>
+    <string name="data_clipboard_time_just_now">刚刚</string>
+    <string name="data_clipboard_time_minutes_ago">%d 分钟前</string>
+
+    <string name="data_english_clear">重置英文词库</string>
+    <string name="data_english_empty">英文输入学习的词频与词组会保存在这里。</string>
+    <string name="data_english_confirm">确定重置英文个人词库吗？内置词典不受影响。</string>
+
+    <string name="data_chinese_clear">重置中文词库</string>
+    <string name="data_chinese_empty">中文拼音调频与自造词会保存在这里。</string>
+    <string name="data_chinese_confirm">确定重置中文个人词库吗？内置词典不受影响。</string>
+
+    <string name="data_emoji_clear">重置表情记录</string>
+    <string name="data_emoji_empty">常用的表情会按频次保存在这里。</string>
+    <string name="data_emoji_confirm">确定重置表情记录吗？</string>
+
+    <string name="data_kaomoji_clear">重置颜文字记录</string>
+    <string name="data_kaomoji_empty">常用的颜文字会按频次保存在这里。</string>
+    <string name="data_kaomoji_confirm">确定重置颜文字记录吗？</string>
+
+    <string name="data_clipboard_clear">重置剪切板</string>
+    <string name="data_clipboard_empty">本机自动保留最近 6 条复制记录，另支持收藏 6 条常用记录。</string>
+    <string name="data_clipboard_confirm">确定重置全部剪切板记录（含收藏项）吗？</string>
+
+    <string name="data_clear_all_title">重置全部数据</string>
+    <string name="data_clear_all_confirm">确定清除全部本机词库、表情与颜文字记录及剪切板历史吗？</string>
+    <string name="data_clear_all_done">已重置全部数据</string>
+
+    <string name="author_info_title">作者信息</string>
+    <string name="author_info_subtitle">长按任意条目可复制。</string>
+    <string name="author_info_name_label">作者名称</string>
+    <string name="author_info_name_value">CopyDeep</string>
+    <string name="author_info_email_label">邮箱</string>
+    <string name="author_info_email_value">realchiny57733@icloud.com</string>
+    <string name="author_info_bilibili_label">哔哩哔哩</string>
+    <string name="author_info_bilibili_value">https://space.bilibili.com/44988197</string>
+    <string name="author_info_note_label">作者寄语</string>
+    <string name="author_info_note_value">往事如烟，见字如面。</string>
+    <string name="author_info_copied">已复制「%1$s」</string>
+
+    <string name="subpage_back_a11y">返回</string>
+    <string name="settings_reset_item_a11y">重置%1$s</string>
+    <string name="data_dialog_clear_failed">清理失败，请重试</string>
+    <string name="data_emoji_count_badge">×%d</string>
+    <string name="data_clipboard_rank">#%d</string>
+    <string name="data_clipboard_meta_format">%1$s · %2$s</string>
+</resources>

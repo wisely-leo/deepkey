@@ -1,0 +1,40 @@
+# Android / Gradle build output
+*.iml
+.gradle/
+build/
+captures/
+local.properties
+.externalNativeBuild/
+.cxx/
+.kotlin/
+
+# Local-only signing credentials and keystores (never commit)
+keystore.properties
+*.jks
+*.keystore
+*.p12
+
+# Local release artifacts (signed APKs are distributed via GitHub Releases)
+dist/
+*.apk
+*.aab
+
+# IDE state
+.idea/
+
+# OS metadata
+.DS_Store
+
+# Local-only Claude settings
+.claude/settings.local.json
+
+# Scratch research artifacts (measurement scripts, crops, downloads)
+.research/
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
+
+# Promotional video project (Remotion + footage)
+promo/

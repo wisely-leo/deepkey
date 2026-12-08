@@ -1,0 +1,17 @@
+English word and bigram frequency data
+========================================
+
+Source: Google Books Ngram Viewer, English corpus, books published 2010-2019.
+Prepared by: https://github.com/orgtre/google-books-ngram-frequency
+Raw data:    https://storage.googleapis.com/books/ngrams/books/datasetsv3.html
+
+The source data and the prepared frequency lists are licensed under the
+Creative Commons Attribution 3.0 Unported License (CC BY 3.0):
+https://creativecommons.org/licenses/by/3.0/
+
+Attribution: Google Books Ngram Viewer and the
+orgtre/google-books-ngram-frequency repository.
+
+The files in app/src/main/assets/prediction/ are filtered, lower-cased
+derivatives of those lists, used only for offline next-word prediction and
+word completion.

@@ -1,0 +1,1409 @@
+package com.copydeep.deepkey.keyboard
+
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.RectF
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.InputType
+import android.util.AttributeSet
+import android.view.MotionEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import com.copydeep.deepkey.ime.clipboard.ClipboardTab
+import com.copydeep.deepkey.ime.emoji.EmojiCategory
+import com.copydeep.deepkey.ime.emoji.EmojiData
+import com.copydeep.deepkey.ime.emoji.EmojiSection
+import com.copydeep.deepkey.keyboard.gesture.DeleteRepeatController
+import com.copydeep.deepkey.keyboard.gesture.PlaneSwitchController
+import com.copydeep.deepkey.keyboard.gesture.ShiftController
+import com.copydeep.deepkey.keyboard.gesture.ShiftState
+import com.copydeep.deepkey.keyboard.gesture.SpaceTrackpadController
+import com.copydeep.deepkey.keyboard.emoji.EmojiPageLayout
+import com.copydeep.deepkey.keyboard.clipboard.ClipboardPageLayout
+import com.copydeep.deepkey.keyboard.render.CandidateStripPainter
+import com.copydeep.deepkey.keyboard.render.ChinesePanelPainter
+import com.copydeep.deepkey.keyboard.render.ClipboardPagePainter
+import com.copydeep.deepkey.keyboard.render.ClipboardRenderState
+import com.copydeep.deepkey.keyboard.render.EmojiPagePainter
+import com.copydeep.deepkey.keyboard.render.KeyLabels
+import com.copydeep.deepkey.keyboard.render.KeyPainter
+import com.copydeep.deepkey.keyboard.render.KeyRenderState
+import com.copydeep.deepkey.keyboard.render.KeyboardPaints
+import com.copydeep.deepkey.keyboard.style.KeyboardEnvironment
+import com.copydeep.deepkey.keyboard.style.KeyboardSettings
+import com.copydeep.deepkey.keyboard.tuning.KeyboardTuning
+
+class KeyboardView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    internal val tuning: KeyboardTuning = KeyboardTuning.Default,
+) : View(context, attrs) {
+
+    interface Listener {
+        fun onChar(text: String)
+        /**
+         * An accent selected from a long-press menu. Chinese mode uses this to
+         * keep the typed pinyin instead of committing the first candidate.
+         */
+        fun onAccentChar(text: String) {
+            onChar(text)
+        }
+        fun onDelete(): Boolean
+        fun onSpace()
+        fun onReturn()
+        fun onLanguageSwitch()
+        /** Clipboard was chosen from the globe long-press menu. */
+        fun onClipboardMenuSelected() {}
+        /** Emoji was chosen from the globe long-press menu. */
+        fun onEmojiMenuSelected() {}
+        /** Hide was chosen from the globe long-press menu. */
+        fun onHideKeyboardMenuSelected() {}
+        /** Inserts one emoji from the emoji page. */
+        fun onEmoji(text: String) {}
+        /** The emoji page returned to the letters page. */
+        fun onEmojiPageClosed() {}
+        /** Inserts one entry from the clipboard page. */
+        fun onClipboardEntry(text: String) {}
+        /** The clipboard page returned to the letters page. */
+        fun onClipboardPageClosed() {}
+        /** Clears every record on [tab] (Recent or Favorites). */
+        fun onClipboardClear(tab: ClipboardTab) {}
+        /** Deletes one record from [tab] via its long-press context menu. */
+        fun onClipboardDelete(tab: ClipboardTab, text: String) {}
+        /** Copies one recent record into the independent Favorites page. */
+        fun onClipboardFavorite(text: String) {}
+        /** Moves one favorite record earlier (`delta < 0`) or later (`delta > 0`). */
+        fun onClipboardMoveFavorite(text: String, delta: Int) {}
+        /** Chinese symbols-page kaomoji key. */
+        fun onKaomoji() {}
+        /** One kaomoji selected from the candidate strip. */
+        fun onKaomojiSelected(text: String) {}
+        /** The kaomoji strip was dismissed by a normal key or plane switch. */
+        fun onKaomojiClosed() {}
+        fun onMoveCursor(direction: Int)
+        fun onSuggestion(index: Int)
+        fun onCandidate(index: Int)
+        fun onShiftStateChanged()
+    }
+
+    var listener: Listener? = null
+
+    var theme: KeyboardTheme = KeyboardTheme.from(context)
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var plane: Plane = Plane.LETTERS
+        private set
+
+    var inputMode: InputMode = InputMode.ENGLISH
+        private set
+
+    val shiftState: ShiftState get() = shift.state
+
+    private var returnLabel: String? = null
+    private var returnActive = false
+    private var returnAction = false
+    /** Field-level Return state before the letters-page input override. */
+    private var baseReturnLabel: String? = null
+    private var baseReturnActive = false
+    private var baseReturnAction = false
+
+    private var settings: KeyboardSettings = KeyboardSettings.Default
+    private var environment: KeyboardEnvironment = KeyboardEnvironment.read(context)
+    private var environmentDirty = false
+    private val screenLocation = IntArray(2)
+    internal var metrics: KeyboardMetrics = KeyboardMetrics.compute(environment)
+    private var keyRects: List<KeyRect> = emptyList()
+
+    internal var suggestionBarVisible = false
+    internal var suggestions: List<String> = emptyList()
+    internal var stripMode = StripMode.QUICKTYPE
+    private var kaomojiActive = false
+    /** Plane chosen for the current field; language switches preserve it. */
+    private var editorInitialPlane = Plane.LETTERS
+    /** True while the Chinese engine has an active pinyin composition. */
+    private var chineseComposingActive = false
+
+    internal enum class StripMode { QUICKTYPE, CHINESE, KAOMOJI }
+
+    val isKaomojiActive: Boolean get() = kaomojiActive
+
+    private val paints = KeyboardPaints()
+    internal val candidateLayouts = CandidateLayoutStore(paints)
+    private val keyPainter = KeyPainter(paints, tuning)
+    private val isKeyPressedCallback: (KeyRect) -> Boolean = ::isKeyPressed
+    private val keyRenderState = KeyRenderState(isPressed = isKeyPressedCallback)
+    private val stripPainter = CandidateStripPainter(paints)
+    private val panelPainter = ChinesePanelPainter(paints, stripPainter)
+    private val emojiPainter = EmojiPagePainter(paints)
+    private val clipboardPainter = ClipboardPagePainter(paints)
+    private val clipboardRenderState = ClipboardRenderState()
+
+    internal val handler = Handler(Looper.getMainLooper())
+
+    private var activePage: KeyboardPage? = null
+
+    private var emojiSections: List<EmojiSection> = emptyList()
+    private var emojiHistory: List<String> = emptyList()
+    private var emojiHistoryDirty = false
+    internal var emojiPageLayout: EmojiPageLayout? = null
+        private set
+    internal val emojiPage = EmojiPageController(this)
+
+    /** True while the emoji picker replaces the normal key layout. */
+    val isEmojiPageActive: Boolean get() = activePage == KeyboardPage.EMOJI
+
+    private var clipboardRecentEntries: List<String> = emptyList()
+    private var clipboardFavoriteEntries: List<String> = emptyList()
+    internal var clipboardPageLayout: ClipboardPageLayout? = null
+        private set
+    internal val clipboardPage = ClipboardPageController(this)
+
+    /** True while the clipboard page replaces the normal key layout. */
+    val isClipboardPageActive: Boolean get() = activePage == KeyboardPage.CLIPBOARD
+
+    private val isFullPageActive: Boolean get() = activePage != null
+
+    internal val gesture = KeyGestureCoordinator(this)
+
+    internal val languageMenu = LanguageMenuController(this, tuning)
+
+    internal val candidates = CandidateTouchController(this)
+
+    internal val moveSlopPx: Float
+        get() = metrics.appearance.visualPtPx * tuning.gestures.moveSlopPt
+
+    internal val shift = ShiftController(
+        ShiftHost(),
+        { SystemClock.uptimeMillis() },
+        tuning.gestures.shiftDoubleTapMs,
+    )
+
+    internal val planeSwitch = PlaneSwitchController(PlaneSwitchHost())
+
+    internal val deleteRepeat = DeleteRepeatController(createDeleteRepeatHost(), tuning.deleteRepeat)
+
+    internal val trackpad = SpaceTrackpadController(SpaceTrackpadHost(), tuning.gestures)
+    private val trackpadFade = TrackpadFadeAnimator(
+        durationMs = tuning.animation.trackpadFadeMs,
+        invalidate = ::invalidate,
+    )
+
+    internal val feedbackController =
+        KeyboardFeedback(this, context.getSystemService(AudioManager::class.java))
+
+    private var toastPopup: KeyboardToastPopup? = null
+
+    internal val popupController = PopupController(
+        hostView = this,
+        tuning = tuning,
+        feedback = { feedbackController.tap() },
+        invalidate = { invalidate() },
+        isKeyStillPressed = ::isPointerOnKeyForAccent,
+        canOpenAccent = {
+            !languageMenu.isActive && !trackpad.isActive && !candidates.chinesePanelExpanded
+        },
+        onAccentOpened = { pointerId ->
+            // An open accent menu is exclusive: cancel any competing pending
+            // long-press timers or candidate-strip drag from other fingers.
+            cancelCompetingGestures(
+                except = ModalGesture.ACCENT,
+                keepPointerId = pointerId,
+            )
+        },
+        handler = handler,
+    )
+
+    init {
+        isClickable = true
+        isFocusable = false
+        rebuild()
+    }
+
+    fun onEditorInfo(info: EditorInfo) {
+        val leavingPage = isFullPageActive
+        activePage = null
+        resetInteractiveState(resetCandidateEditor = true, revertPlane = false, resetTrackpadFade = true)
+        chineseComposingActive = false
+        kaomojiActive = false
+        val inputType = info.inputType
+        editorInitialPlane = PlanePolicy.initialPlane(inputType)
+        plane = editorInitialPlane
+        resetReturnKey()
+        val isTextField = inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT
+        val autoCapEnabled = inputMode != InputMode.CHINESE_PINYIN && isTextField && (
+            inputType and (
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                    InputType.TYPE_TEXT_FLAG_CAP_WORDS or
+                    InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                ) != 0
+            )
+        shift.resetForEditor(autoCapEnabled)
+        if (leavingPage) {
+            metrics = KeyboardMetrics.compute(environment, suggestionBarVisible)
+            invalidateCandidateLayouts()
+            candidates.onMetricsChanged()
+        }
+        rebuild()
+        if (leavingPage) requestLayout()
+        invalidate()
+    }
+
+    /**
+     * Switches the keyboard between the English and Chinese layouts. The
+     * service owns the user-facing language switch; this only changes the
+     * layout, long-press rows and localized labels.
+     */
+    fun setInputMode(mode: InputMode) {
+        if (inputMode == mode) return
+        resetInteractiveState(resetCandidateEditor = true, revertPlane = false, resetTrackpadFade = true)
+        inputMode = mode
+        chineseComposingActive = false
+        kaomojiActive = false
+        resetReturnKey()
+        plane = editorInitialPlane
+        shift.reset()
+        suggestions = emptyList()
+        candidates.onItemsChanged(chinese = false, changed = true)
+        rebuild()
+        invalidate()
+    }
+
+    /**
+     * Loads the categorized emoji catalog from the service. May arrive while
+     * the page is already visible; the view preserves the current anchor.
+     */
+    fun setEmojiData(data: EmojiData) {
+        val anchor = if (isEmojiPageActive) emojiPage.currentAnchor() else null
+        emojiSections = data.sections
+        if (isEmojiPageActive) {
+            rebuildEmojiLayout()
+            emojiPage.onLayoutChanged(anchor ?: (EmojiCategory.SMILEYS_PEOPLE to 0))
+            invalidate()
+        } else {
+            emojiPageLayout = null
+        }
+    }
+
+    /** Convenience overload wrapping a flat emoji list (used by tests). */
+    fun setEmojiData(items: List<String>) {
+        setEmojiData(EmojiData.fromFlat(items))
+    }
+
+    /**
+     * Updates the recently-used emoji list. While the user is actively viewing
+     * the History section, reordering is deferred until they leave History or
+     * reopen the picker so consecutive taps never shift tiles under the finger.
+     */
+    fun setEmojiHistory(items: List<String>) {
+        emojiHistory = items
+        if (isEmojiPageActive) {
+            if (items.isNotEmpty() && emojiPage.isViewingHistory() && emojiPageLayout != null) {
+                emojiHistoryDirty = true
+                return
+            }
+            emojiHistoryDirty = false
+            val anchor = emojiPage.currentAnchor()
+            rebuildEmojiLayout()
+            emojiPage.onLayoutChanged(anchor)
+            invalidate()
+        } else {
+            emojiHistoryDirty = false
+            emojiPageLayout = null
+        }
+    }
+
+    internal fun onEmojiActiveCategoryUpdated(category: EmojiCategory) {
+        if (!emojiHistoryDirty || category == EmojiCategory.HISTORY) return
+        emojiHistoryDirty = false
+        rebuildEmojiLayout()
+    }
+
+    /** Replaces the clipboard page's recent and favorite lists. */
+    fun setClipboardEntries(
+        recent: List<String>,
+        favorites: List<String> = emptyList(),
+    ) {
+        val changed = clipboardRecentEntries != recent || clipboardFavoriteEntries != favorites
+        clipboardRecentEntries = recent
+        clipboardFavoriteEntries = favorites
+        if (isClipboardPageActive) {
+            rebuildClipboardLayout()
+            if (changed) clipboardPage.onEntriesChanged() else invalidate()
+        } else {
+            clipboardPageLayout = null
+        }
+    }
+
+    internal fun clipboardViewerMaxScrollPx(text: String, layout: ClipboardPageLayout): Float =
+        clipboardPainter.viewerMaxScrollPx(text, metrics.emojiPage, layout)
+
+    /** Replaces the key layout with the full-page emoji picker. */
+    fun showEmojiPage() {
+        showFullPage(KeyboardPage.EMOJI)
+    }
+
+    /**
+     * Returns from the emoji page to the letters page. [notify] is false when
+     * the input view is finishing and no suggestion refresh is needed.
+     */
+    internal fun closeEmojiPage(notify: Boolean = true) {
+        closeFullPage(KeyboardPage.EMOJI, notify)
+    }
+
+    /** Replaces the key layout with the full-page clipboard history. */
+    fun showClipboardPage() {
+        showFullPage(KeyboardPage.CLIPBOARD)
+    }
+
+    /**
+     * Returns from the clipboard page to the letters page. Mirrors the emoji
+     * page's return path without switching the input language.
+     */
+    internal fun closeClipboardPage(notify: Boolean = true) {
+        closeFullPage(KeyboardPage.CLIPBOARD, notify)
+    }
+
+    private fun showFullPage(page: KeyboardPage) {
+        if (activePage == page) return
+        cancelTouch()
+        activePage = page
+        plane = Plane.LETTERS
+        shift.reset()
+        when (page) {
+            KeyboardPage.EMOJI -> {
+                emojiHistoryDirty = false
+                rebuildEmojiLayout()
+                emojiPage.resetForEntry()
+            }
+            KeyboardPage.CLIPBOARD -> {
+                rebuildClipboardLayout()
+                clipboardPage.resetForEntry()
+            }
+        }
+        requestLayout()
+        invalidate()
+    }
+
+    private fun closeFullPage(page: KeyboardPage, notify: Boolean) {
+        if (activePage != page) return
+        activePage = null
+        when (page) {
+            KeyboardPage.EMOJI -> emojiPage.cancel()
+            KeyboardPage.CLIPBOARD -> clipboardPage.cancel()
+        }
+        plane = Plane.LETTERS
+        shift.reset()
+        metrics = KeyboardMetrics.compute(environment, suggestionBarVisible)
+        invalidateCandidateLayouts()
+        candidates.onMetricsChanged()
+        rebuild()
+        requestLayout()
+        invalidate()
+        if (notify) {
+            when (page) {
+                KeyboardPage.EMOJI -> listener?.onEmojiPageClosed()
+                KeyboardPage.CLIPBOARD -> listener?.onClipboardPageClosed()
+            }
+        }
+    }
+
+    /**
+     * Navigation state that must survive a view rebuild on rotation: the
+     * current plane, a full-page picker position, the kaomoji strip and
+     * Shift/Caps. The expanded candidate panel, scroll positions and transient
+     * gestures are not kept.
+     */
+    internal fun snapshotUiState(): KeyboardUiState {
+        val page = activePage
+        val emoji = if (page == KeyboardPage.EMOJI) emojiPage.snapshot() else null
+        return KeyboardUiState(
+            plane = plane,
+            page = page,
+            emojiCategory = emoji?.category ?: EmojiCategory.SMILEYS_PEOPLE,
+            emojiFirstIndex = emoji?.firstIndex ?: 0,
+            clipboardTab = if (page == KeyboardPage.CLIPBOARD) {
+                clipboardPage.activeTab
+            } else {
+                ClipboardTab.RECENT
+            },
+            kaomojiActive = kaomojiActive,
+            shiftState = shift.state,
+            shiftManual = shift.manual,
+        )
+    }
+
+    /**
+     * Applies a state captured before the input view was rebuilt. The service
+     * calls this after `onEditorInfo()` has reset the new view.
+     */
+    internal fun restoreUiState(state: KeyboardUiState) {
+        when (state.page) {
+            KeyboardPage.EMOJI -> {
+                showFullPage(KeyboardPage.EMOJI)
+                emojiPage.restore(
+                    EmojiPageController.EmojiPageSnapshot(
+                        category = state.emojiCategory,
+                        firstIndex = state.emojiFirstIndex,
+                    ),
+                )
+                invalidate()
+            }
+            KeyboardPage.CLIPBOARD -> {
+                showFullPage(KeyboardPage.CLIPBOARD)
+                clipboardPage.resetForEntry(state.clipboardTab)
+                invalidate()
+            }
+            null -> {
+                if (plane != state.plane) {
+                    switchPlane(state.plane, exitKaomoji = false)
+                    invalidate()
+                }
+            }
+        }
+    }
+
+    /**
+     * Re-applies Shift/Caps after suggestion refresh so auto-capitalization
+     * cannot overwrite the state captured before the rotation.
+     */
+    internal fun restoreShift(state: ShiftState, manual: Boolean) {
+        shift.restore(state, manual)
+    }
+
+    private fun rebuildClipboardLayout() {
+        clipboardPageLayout = ClipboardPageLayout(
+            recentEntries = clipboardRecentEntries,
+            favoriteEntries = clipboardFavoriteEntries,
+            metrics = metrics.emojiPage,
+            columns = ClipboardPageLayout.DEFAULT_COLUMNS,
+        )
+    }
+
+    private fun rebuildEmojiLayout() {
+        emojiPageLayout = EmojiPageLayout(emojiSections, metrics.emojiPage, emojiHistory)
+    }
+
+    /**
+     * Called when the editor's text or cursor changed. Auto-capitalization only
+     * overrides the state the keyboard chose itself; a manual/held shift wins.
+     */
+    fun setAutoCaps(shouldCapitalize: Boolean) {
+        shift.setAutoCaps(shouldCapitalize)
+    }
+
+    /**
+     * Updates the Return key's localized action label and blue highlight.
+     * [action] distinguishes Go/Search/... from the normal return key so an
+     * empty action field can keep a muted label without turning blue.
+     */
+    fun setReturnKey(label: String, active: Boolean, action: Boolean) {
+        if (baseReturnLabel == label &&
+            baseReturnActive == active &&
+            baseReturnAction == action
+        ) {
+            return
+        }
+        baseReturnLabel = label
+        baseReturnActive = active
+        baseReturnAction = action
+        applyReturnState()
+    }
+
+    private fun resetReturnKey() {
+        baseReturnLabel = if (inputMode == InputMode.CHINESE_PINYIN) "换行" else "return"
+        baseReturnActive = false
+        baseReturnAction = false
+        applyReturnState()
+    }
+
+    /**
+     * Chinese letters-page input state replaces the field's Return label with
+     * 确认 in the normal, non-highlighted colour. The field's action label
+     * and colour come back once composing ends.
+     */
+    private fun applyReturnState() {
+        val inputState = isChineseInputState()
+        val label = if (inputState) "确认" else baseReturnLabel
+        val active = !inputState && baseReturnActive
+        val action = !inputState && baseReturnAction
+        if (returnLabel == label && returnActive == active && returnAction == action) return
+        returnLabel = label
+        returnActive = active
+        returnAction = action
+        invalidate()
+    }
+
+    /** The letters-page-only input state from the iOS Chinese keyboard. */
+    internal fun isChineseInputState(): Boolean =
+        inputMode == InputMode.CHINESE_PINYIN &&
+            plane == Plane.LETTERS &&
+            chineseComposingActive
+
+    /**
+     * Shows or hides the QuickType strip. Predictive text replaces the 8pt top
+     * padding, so the key area stays anchored and the whole view grows by 45pt.
+     */
+    fun setSuggestionBarVisible(visible: Boolean) {
+        if (suggestionBarVisible == visible) return
+        if (isFullPageActive) {
+            // Keep the field current; closing the picker recomputes the normal
+            // metrics when returning to the regular keyboard.
+            suggestionBarVisible = visible
+            return
+        }
+        candidates.stopScrollAnimations()
+        if (!visible) candidates.collapsePanel()
+        suggestionBarVisible = visible
+        metrics = KeyboardMetrics.compute(environment, visible)
+        invalidateCandidateLayouts()
+        rebuild()
+        requestLayout()
+        invalidate()
+    }
+
+    fun setSuggestions(list: List<String>) {
+        if (isFullPageActive) return
+        setStripItems(StripMode.QUICKTYPE, list)
+    }
+
+    /** Chinese candidates use the same 53pt strip with horizontal scrolling. */
+    fun setChineseCandidates(list: List<String>) {
+        if (isFullPageActive) return
+        setStripItems(StripMode.CHINESE, list)
+    }
+
+    /** Kaomoji share the same scrollable strip and expandable panel layout. */
+    fun setKaomojiCandidates(list: List<String>) {
+        if (isFullPageActive) return
+        if (!suggestionBarVisible) setSuggestionBarVisible(true)
+        kaomojiActive = true
+        setStripItems(StripMode.KAOMOJI, list)
+    }
+
+    /**
+     * Leaves the kaomoji strip and restores the normal QuickType/Chinese
+     * candidates. [notify] is used when the view dismisses the strip itself
+     * (plane switch); the service then refreshes the normal strip.
+     */
+    fun exitKaomoji(notify: Boolean = true) {
+        if (!kaomojiActive) return
+        kaomojiActive = false
+        setStripItems(
+            if (inputMode == InputMode.CHINESE_PINYIN) StripMode.CHINESE else StripMode.QUICKTYPE,
+            emptyList(),
+        )
+        if (notify) listener?.onKaomojiClosed()
+    }
+
+    /**
+     * Tracks whether the Chinese engine is composing. On the letters page the
+     * bottom row follows iOS: Space reads 选定 (commit the first candidate)
+     * and Return reads 确认 (commit the typed letters without a newline).
+     * Other planes keep their normal labels.
+     */
+    internal fun setChineseComposing(active: Boolean) {
+        val next = active && inputMode == InputMode.CHINESE_PINYIN
+        if (chineseComposingActive == next) return
+        chineseComposingActive = next
+        rebuild()
+        applyReturnState()
+        invalidate()
+    }
+
+    private fun setStripItems(mode: StripMode, list: List<String>) {
+        // While the kaomoji picker owns the strip, normal candidate updates
+        // must not replace it; exitKaomoji() clears the flag first.
+        if (kaomojiActive && mode != StripMode.KAOMOJI) return
+        if (mode == StripMode.KAOMOJI) kaomojiActive = true
+        val changed = stripMode != mode || suggestions != list
+        if (changed) {
+            // Collapse against the old list before replacing it.
+            candidates.collapsePanel()
+            stripMode = mode
+            suggestions = list
+            invalidateCandidateLayouts()
+        }
+        candidates.onItemsChanged(
+            chinese = mode == StripMode.CHINESE,
+            changed = changed,
+        )
+    }
+
+    internal enum class ModalGesture {
+        LANGUAGE_MENU,
+        ACCENT,
+        TRACKPAD,
+        PLANE_SWITCH,
+        CANDIDATE_PANEL,
+    }
+
+    internal fun activeModalGesture(): ModalGesture? = when {
+        languageMenu.isActive -> ModalGesture.LANGUAGE_MENU
+        popupController.accentActive -> ModalGesture.ACCENT
+        trackpad.isActive -> ModalGesture.TRACKPAD
+        candidates.chinesePanelExpanded -> ModalGesture.CANDIDATE_PANEL
+        planeSwitch.isActive -> ModalGesture.PLANE_SWITCH
+        else -> null
+    }
+
+    /** True while an exclusive modal gesture owns the keyboard (globe menu, accent bar, or trackpad). */
+    internal fun hasExclusiveModalGesture(): Boolean =
+        languageMenu.isActive || popupController.accentActive || trackpad.isActive
+
+    /**
+     * Cancels every competing touch/gesture controller when a modal gesture
+     * takes ownership of the keyboard, preventing stuck Shift/planeSwitch
+     * states or background delete-repeat loops under multi-touch.
+     */
+    internal fun cancelCompetingGestures(
+        except: ModalGesture,
+        keepPointerId: Int = -1,
+    ) {
+        if (except != ModalGesture.CANDIDATE_PANEL) candidates.cancelTouch()
+        if (except != ModalGesture.LANGUAGE_MENU) languageMenu.cancel()
+        if (except != ModalGesture.ACCENT) popupController.dismiss()
+        cancelDeleteRepeat()
+        if (except != ModalGesture.TRACKPAD) {
+            cancelSpaceTrackpad()
+        } else {
+            gesture.clearLingeringPresses()
+        }
+        if (except != ModalGesture.PLANE_SWITCH && except != ModalGesture.ACCENT) {
+            planeSwitch.cancel(revert = true)
+        }
+        if (except != ModalGesture.ACCENT) {
+            shift.cancelHold()
+            shift.clearSlide()
+            gesture.clearOtherPointers(keepPointerId)
+        }
+    }
+
+    private fun resetInteractiveState(
+        resetCandidateEditor: Boolean,
+        revertPlane: Boolean,
+        resetTrackpadFade: Boolean,
+        detaching: Boolean = false,
+    ) {
+        when {
+            detaching -> candidates.onDetached()
+            resetCandidateEditor -> candidates.resetForEditor()
+            else -> candidates.cancelTouch()
+        }
+        languageMenu.cancel()
+        emojiPage.cancel()
+        clipboardPage.cancel()
+        gesture.clear()
+        planeSwitch.cancel(revert = revertPlane)
+        shift.clearSlide()
+        shift.cancelHold()
+        cancelDeleteRepeat()
+        cancelSpaceTrackpad()
+        if (resetTrackpadFade) trackpadFade.reset()
+        popupController.dismiss()
+    }
+
+    private fun switchPlane(target: Plane, exitKaomoji: Boolean = true) {
+        if (exitKaomoji) exitKaomoji()
+        gesture.clearLingeringPresses()
+        popupController.dismissPendingCallout()
+        plane = target
+        applyReturnState()
+        rebuild()
+    }
+
+    fun cancelTouch() {
+        resetInteractiveState(
+            resetCandidateEditor = false,
+            revertPlane = true,
+            resetTrackpadFade = false,
+        )
+        invalidate()
+    }
+
+    /** Shows a lightweight floating capsule toast above the keyboard window. */
+    fun showToast(message: String) {
+        val popup = toastPopup ?: KeyboardToastPopup(this, handler).also { toastPopup = it }
+        popup.show(message, metrics, theme)
+    }
+
+    /** Dismisses any visible keyboard capsule toast immediately. */
+    fun dismissToast() {
+        toastPopup?.dismiss()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        environmentDirty = true
+        feedbackController.attach()
+    }
+
+    override fun onDetachedFromWindow() {
+        toastPopup?.dismiss()
+        resetInteractiveState(
+            resetCandidateEditor = false,
+            revertPlane = false,
+            resetTrackpadFade = true,
+            detaching = true,
+        )
+        feedbackController.detach()
+        handler.removeCallbacksAndMessages(null)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        toastPopup?.dismiss()
+        languageMenu.cancel()
+        if (isClipboardPageActive) clipboardPage.cancel()
+        environmentDirty = true
+        applyEnvironment(
+            windowWidthPx = if (width > 0) width else environment.windowWidthPx,
+            windowLeftPx = environment.windowLeftPx,
+        )
+        requestLayout()
+        invalidate()
+    }
+
+    /**
+     * Applies user-adjustable keyboard settings (enabled languages, portrait/
+     * landscape bottom spacing, and key/candidate font scales) in real time.
+     */
+    fun setSettings(newSettings: KeyboardSettings) {
+        val sanitized = newSettings.sanitized()
+        if (settings == sanitized) return
+        settings = sanitized
+        environmentDirty = true
+        applyEnvironment(
+            windowWidthPx = if (width > 0) width else environment.windowWidthPx,
+            windowLeftPx = environment.windowLeftPx,
+        )
+        requestLayout()
+        invalidate()
+    }
+
+    private fun applyEnvironment(
+        windowWidthPx: Int,
+        windowLeftPx: Float,
+    ) {
+        val nextEnvironment = KeyboardEnvironment.read(
+            context,
+            windowWidthPx = windowWidthPx,
+            windowLeftPx = windowLeftPx,
+            settings = settings,
+        )
+        environmentDirty = false
+        if (nextEnvironment == environment &&
+            (isFullPageActive || metrics.suggestionBarVisible == suggestionBarVisible)
+        ) {
+            return
+        }
+        val emojiAnchor = if (isEmojiPageActive) emojiPage.currentAnchor() else null
+        environment = nextEnvironment
+        metrics = KeyboardMetrics.compute(environment, suggestionBarVisible)
+        invalidateCandidateLayouts()
+        candidates.onMetricsChanged()
+        rebuild()
+        refreshFullPageLayouts()
+        if (emojiAnchor != null) emojiPage.onLayoutChanged(emojiAnchor)
+    }
+
+    private fun refreshFullPageLayouts() {
+        if (isEmojiPageActive) rebuildEmojiLayout() else emojiPageLayout = null
+        if (isClipboardPageActive) rebuildClipboardLayout() else clipboardPageLayout = null
+    }
+
+    private fun invalidateCandidateLayouts() {
+        candidateLayouts.invalidate()
+    }
+
+    private fun rebuild() {
+        val result = ArrayList<KeyRect>()
+        for (row in KeyboardLayout.rows(plane, inputMode, metrics.layout)) {
+            for (key in row) {
+                val drawn = if (isChineseInputState() && key.type == KeyType.SPACE) {
+                    key.copy(label = "选定")
+                } else {
+                    key
+                }
+                val left = metrics.contentLeftPx + key.xRef * metrics.scaleX
+                val right = metrics.contentLeftPx +
+                    (key.xRef + key.widthRef) * metrics.scaleX
+                val top = metrics.keyAreaTopPx + key.row * metrics.rowPitchPx
+                val bottom = top + metrics.keyHeightPx
+                result += KeyRect(drawn, RectF(left, top, right, bottom))
+            }
+        }
+
+        // The bottom row includes the language (globe) key in the emoji slot;
+        // the system draws the home indicator in the accessory area below it.
+        keyRects = result
+    }
+
+    private fun matchesCachedEnvironment(windowWidthPx: Int): Boolean {
+        if (environmentDirty) return false
+        if (windowWidthPx != environment.windowWidthPx) return false
+        if (!isFullPageActive && metrics.suggestionBarVisible != suggestionBarVisible) return false
+        val res = resources
+        val rawDensity = res.displayMetrics.density
+        val currentDensity = if (rawDensity.isFinite() && rawDensity > 0f) rawDensity else 1f
+        if (currentDensity != environment.density) return false
+        return when (res.configuration.orientation) {
+            Configuration.ORIENTATION_LANDSCAPE -> environment.isLandscape
+            Configuration.ORIENTATION_PORTRAIT -> !environment.isLandscape
+            else -> true
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+            environment.displayWidthPx
+        } else {
+            MeasureSpec.getSize(widthMeasureSpec)
+        }
+        if (!matchesCachedEnvironment(width)) {
+            applyEnvironment(
+                windowWidthPx = width,
+                windowLeftPx = environment.windowLeftPx,
+            )
+        }
+        setMeasuredDimension(
+            width,
+            if (isFullPageActive) {
+                metrics.emojiPage.totalHeightPx
+            } else {
+                metrics.totalHeightPx
+            },
+        )
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (languageMenu.isActive) languageMenu.cancel()
+        getLocationOnScreen(screenLocation)
+        val screenLeft = screenLocation[0].toFloat()
+        if (w > 0 && (w != metrics.widthPx || screenLeft != environment.windowLeftPx)) {
+            applyEnvironment(
+                windowWidthPx = w,
+                windowLeftPx = screenLeft,
+            )
+            invalidate()
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        when (activePage) {
+            KeyboardPage.EMOJI -> {
+                if (emojiPageLayout == null) rebuildEmojiLayout()
+                val layout = emojiPageLayout ?: return
+                val chinese = inputMode == InputMode.CHINESE_PINYIN
+                emojiPainter.draw(
+                    canvas = canvas,
+                    metrics = metrics.emojiPage,
+                    theme = theme,
+                    layout = layout,
+                    scrollPx = emojiPage.scrollPx,
+                    activeCategory = emojiPage.activeCategory(),
+                    pressedHit = emojiPage.pressedHit,
+                    emptyHistoryLabel = if (chinese) "暂无常用表情" else "No Recent Emoji",
+                    returnPressed = emojiPage.isReturnPressed,
+                    deletePressed = emojiPage.isDeletePressed,
+                )
+                return
+            }
+            KeyboardPage.CLIPBOARD -> {
+                if (clipboardPageLayout == null) rebuildClipboardLayout()
+                val layout = clipboardPageLayout ?: return
+                clipboardPage.fillRenderState(
+                    state = clipboardRenderState,
+                    layout = layout,
+                    chinese = inputMode == InputMode.CHINESE_PINYIN,
+                )
+                clipboardPainter.draw(
+                    canvas = canvas,
+                    keyboardMetrics = metrics,
+                    theme = theme,
+                    layout = layout,
+                    state = clipboardRenderState,
+                )
+                return
+            }
+            null -> Unit
+        }
+        canvas.drawColor(theme.background)
+
+        if (candidates.chinesePanelExpanded &&
+            candidateLayouts.isPanelStrip(suggestionBarVisible, stripMode) &&
+            suggestions.isNotEmpty()
+        ) {
+            if (candidateLayouts.panelLayout == null) {
+                candidateLayouts.rebuildPanel(metrics, suggestionBarVisible, stripMode, suggestions)
+            }
+            val layout = candidateLayouts.panelLayout
+            if (layout != null) {
+                val panelScroll = candidates.chinesePanelScrollPx
+                    .coerceIn(0f, layout.maxScrollPx)
+                panelPainter.draw(
+                    canvas = canvas,
+                    metrics = metrics,
+                    theme = theme,
+                    layout = layout,
+                    selectedIndex = candidates.selectedChineseCandidate,
+                    pressedIndex = candidates.chinesePanelPressedIndex,
+                    scrollPx = panelScroll,
+                    progress = candidates.chinesePanelProgress,
+                    closing = candidates.chinesePanelClosing,
+                    chevronPressed = candidates.chinesePanelChevronPressed,
+                )
+            }
+        } else {
+            if (suggestionBarVisible) {
+                val barHeight = metrics.suggestionBarHeightPx
+                if (barHeight > 0f) {
+                    // A Chinese candidate strip or the kaomoji list: both use
+                    // the same scrollable strip and expandable panel layout.
+                    val scrollableStrip = stripMode == StripMode.CHINESE ||
+                        stripMode == StripMode.KAOMOJI
+                    if (scrollableStrip) {
+                        stripPainter.drawChineseStrip(
+                            canvas = canvas,
+                            metrics = metrics,
+                            theme = theme,
+                            barHeight = barHeight,
+                            layout = candidateLayouts.stripLayout(metrics, stripMode, suggestions),
+                            suggestions = suggestions,
+                            selectedIndex = candidates.selectedChineseCandidate,
+                            pressedIndex = candidates.pressedSuggestion,
+                            scrollPx = candidates.stripScrollPx,
+                            chevronPressed = candidates.chineseExpandPressed,
+                        )
+                    } else {
+                        stripPainter.drawQuickType(
+                            canvas = canvas,
+                            metrics = metrics,
+                            theme = theme,
+                            barHeight = barHeight,
+                            suggestions = suggestions,
+                            pressedIndex = candidates.pressedSuggestion,
+                        )
+                    }
+                }
+            }
+            keyRenderState.apply {
+                shiftState = this@KeyboardView.shiftState
+                plane = this@KeyboardView.plane
+                returnLabel = this@KeyboardView.returnLabel
+                returnActive = this@KeyboardView.returnActive
+                returnAction = this@KeyboardView.returnAction
+                trackpadContentFade = trackpadFade.progress
+                calloutKey = popupController.calloutKey
+                accentKey = popupController.accentKey
+                accentActive = popupController.accentActive
+            }
+            keyPainter.drawKeys(
+                canvas = canvas,
+                keys = keyRects,
+                metrics = metrics,
+                theme = theme,
+                state = keyRenderState,
+            )
+        }
+    }
+
+    /** Visible for the touch tests; the panel is internal UI state. */
+    internal fun chinesePanelCellRectForTest(index: Int): RectF? {
+        if (!candidates.chinesePanelExpanded) return null
+        if (candidateLayouts.panelLayout == null) {
+            candidateLayouts.rebuildPanel(metrics, suggestionBarVisible, stripMode, suggestions)
+        }
+        return candidateLayouts.panelCellRect(index, candidates.chinesePanelScrollPx)
+    }
+
+    internal fun chinesePanelHeaderHeightForTest(): Float =
+        candidateLayouts.panelHeaderHeightPx(metrics)
+
+    /** Visible to the touch tests; the panel is internal UI state. */
+    internal fun isChinesePanelExpanded(): Boolean = candidates.chinesePanelExpanded
+
+    internal fun isAccentMenuActiveForTest(): Boolean = popupController.accentActive
+
+    internal fun isLanguageMenuActiveForTest(): Boolean = languageMenu.isActive
+
+    internal fun returnLabelForTest(): String? = returnLabel
+
+    internal fun returnActiveForTest(): Boolean = returnActive
+
+    internal fun returnActionForTest(): Boolean = returnAction
+
+    internal fun feedback() {
+        feedbackController.tap()
+    }
+
+    /** Haptic-only feedback for gestures where a key click would be noise. */
+    internal fun feedbackVibrate() {
+        feedbackController.vibrate()
+    }
+
+    internal fun previewCharKey(pointerId: Int, key: KeyRect, pressX: Float, pressY: Float) {
+        popupController.previewKey(
+            pointerId,
+            key,
+            pressX,
+            pressY,
+            plane,
+            shiftState,
+            metrics,
+            theme,
+        )
+    }
+
+    internal fun commitAccentText(text: String, baseKey: String = "") {
+        val shouldReturn = plane != Plane.LETTERS &&
+            PlaneJumpRules.charReturnsToLetters(inputMode, baseKey)
+        listener?.onAccentChar(text)
+        if (shouldReturn) returnToLetters()
+        shift.onCharCommitted()
+    }
+
+    /**
+     * Commits the open accent menu for [pointerId] and returns true when one
+     * was active. Shared by plain key presses and the temporary Shift / plane
+     * switch slides, which own the pointer before they reach the key up path.
+     */
+    internal fun commitAccentIfActive(pointerId: Int): Boolean {
+        if (!popupController.isAccentActiveFor(pointerId)) return false
+        val baseKey = popupController.accentKey?.let { labelOf(it.key) } ?: ""
+        val text = popupController.accentCommitText(baseKey)
+        popupController.dismiss()
+        if (text.isNotEmpty()) commitAccentText(text, baseKey)
+        invalidate()
+        return true
+    }
+
+    /**
+     * The accent timer may only open while the finger still holds the key it
+     * was scheduled for. Plane-switch slides track their target outside the
+     * gesture coordinator, so both owners are checked.
+     */
+    private fun isPointerOnKeyForAccent(pointerId: Int, key: KeyRect): Boolean {
+        if (gesture.isPressedBy(pointerId, key)) return true
+        if (pointerId == planeSwitch.activePointerId) {
+            return keyRects.getOrNull(planeSwitch.targetKeyIndex) === key
+        }
+        return false
+    }
+
+    internal fun chineseCellRectForTest(index: Int, barHeight: Float): RectF? =
+        candidateLayouts.stripCellRect(
+            index = index,
+            barHeight = barHeight,
+            scrollPx = candidates.stripScrollPx,
+            metrics = metrics,
+            stripMode = stripMode,
+            suggestions = suggestions,
+        )
+
+    internal fun chineseStripScrollForTest(): Float = candidates.stripScrollPx
+
+    internal fun chinesePanelScrollForTest(): Float = candidates.chinesePanelScrollPx
+
+    private fun isKeyPressed(item: KeyRect): Boolean {
+        if (item === keyRects.getOrNull(planeSwitch.targetKeyIndex) &&
+            (
+                item.key.type == KeyType.CHAR ||
+                    item.key.type == KeyType.SPACE ||
+                    item.key.type == KeyType.KAOMOJI
+                )
+        ) {
+            return true
+        }
+        return gesture.isPressed(item)
+    }
+
+    internal fun labelOf(key: KeySpec): String =
+        KeyLabels.labelOf(key, plane, shiftState)
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (activePage) {
+            KeyboardPage.EMOJI -> {
+                if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
+                return emojiPage.onTouchEvent(event)
+            }
+            KeyboardPage.CLIPBOARD -> {
+                if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
+                return clipboardPage.onTouchEvent(event)
+            }
+            null -> Unit
+        }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_POINTER_DOWN,
+            -> {
+                // While a modal gesture owns the keyboard, other fingers must
+                // not press keys, touch the candidate strip, or replace popups.
+                if (hasExclusiveModalGesture()) {
+                    return true
+                }
+                if (candidates.onTouchEvent(event)) return true
+                if (planeSwitch.isSliding) return true
+                gesture.onPointerDown(event, event.actionIndex)
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (candidates.chinesePanelExpanded) {
+                    candidates.onTouchEvent(event)
+                } else {
+                    // Collapsed strip touch tracks its own pointer without
+                    // starving concurrent key gestures on other fingers.
+                    candidates.onTouchEvent(event)
+                    gesture.onMove(event)
+                }
+            }
+
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_POINTER_UP,
+            -> {
+                if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
+                if (candidates.onTouchEvent(event)) return true
+                gesture.onPointerUp(event, event.actionIndex)
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> cancelTouch()
+        }
+        return true
+    }
+
+    internal fun performKey(item: KeyRect, pendingChar: String? = null) {
+        val key = item.key
+        when (key.type) {
+            KeyType.CHAR -> {
+                val text = pendingChar ?: labelOf(key)
+                val shouldReturn = plane != Plane.LETTERS &&
+                    PlaneJumpRules.charReturnsToLetters(inputMode, text)
+                listener?.onChar(text)
+                if (shouldReturn) returnToLetters()
+                // One-shot shift; the service may re-enable it for a new sentence.
+                shift.onCharCommitted()
+            }
+            KeyType.SHIFT -> Unit // handled by ShiftController
+            KeyType.DELETE -> listener?.onDelete()
+            KeyType.SPACE -> {
+                val shouldReturn = plane != Plane.LETTERS &&
+                    PlaneJumpRules.spaceReturnsToLetters(inputMode)
+                listener?.onSpace()
+                if (shouldReturn) returnToLetters()
+            }
+            KeyType.RETURN -> listener?.onReturn()
+            KeyType.SWITCH_NUMBERS -> switchPlane(Plane.NUMBERS)
+            KeyType.SWITCH_SYMBOLS -> switchPlane(Plane.SYMBOLS)
+            KeyType.SWITCH_ALPHA -> switchPlane(Plane.LETTERS)
+            KeyType.LANGUAGE -> listener?.onLanguageSwitch()
+            KeyType.KAOMOJI -> {
+                listener?.onKaomoji()
+                returnToLetters()
+            }
+        }
+        invalidate()
+    }
+
+    /**
+     * Returns from a numbers/symbols plane to the letters plane after an
+     * auto-returning key, invalidating any held plane-switch chord so lifting
+     * the switch finger later is a no-op.
+     */
+    private fun returnToLetters() {
+        planeSwitch.cancel(revert = false)
+        switchPlane(Plane.LETTERS, exitKaomoji = false)
+    }
+
+    /**
+     * Never returns null inside the key area: a touch in the visual gap between
+     * keys is assigned to the nearest key, so the whole key area is reachable.
+     * The bottom accessory area keeps its system touch targets.
+     */
+    internal fun findKey(x: Float, y: Float): KeyRect? {
+        for (item in keyRects) {
+            if (item.rect.contains(x, y)) return item
+        }
+
+        val keyAreaBottom = metrics.keyAreaTopPx + metrics.keyAreaHeightPx
+        if (y < metrics.keyAreaTopPx || y > keyAreaBottom) return null
+
+        var best: KeyRect? = null
+        var bestDistance = Float.MAX_VALUE
+        for (item in keyRects) {
+            val dx = when {
+                x < item.rect.left -> item.rect.left - x
+                x > item.rect.right -> x - item.rect.right
+                else -> 0f
+            }
+            val dy = when {
+                y < item.rect.top -> item.rect.top - y
+                y > item.rect.bottom -> y - item.rect.bottom
+                else -> 0f
+            }
+            val distance = dx * dx + dy * dy
+            if (distance < bestDistance) {
+                bestDistance = distance
+                best = item
+            }
+        }
+        return best
+    }
+
+    /** Direct hit-test access for the instrumentation tests. */
+    internal fun findKeyForTest(x: Float, y: Float): KeyRect? = findKey(x, y)
+
+    /** Maps a plane-switch modifier key type to its target [Plane]. */
+    internal fun planeForSwitch(type: KeyType): Plane? = when (type) {
+        KeyType.SWITCH_NUMBERS -> Plane.NUMBERS
+        KeyType.SWITCH_SYMBOLS -> Plane.SYMBOLS
+        KeyType.SWITCH_ALPHA -> Plane.LETTERS
+        else -> null
+    }
+
+    private inner class ShiftHost : ShiftController.Host {
+        override fun onStateChanged(state: ShiftState) {
+            this@KeyboardView.invalidate()
+            listener?.onShiftStateChanged()
+        }
+
+        override fun invalidate() {
+            this@KeyboardView.invalidate()
+        }
+    }
+
+    private inner class PlaneSwitchHost : PlaneSwitchController.Host {
+        override val moveSlopPx: Float
+            get() = this@KeyboardView.moveSlopPx
+
+        override val currentPlane: Plane
+            get() = this@KeyboardView.plane
+
+        override fun keyIndexAt(x: Float, y: Float): Int {
+            val key = findKey(x, y) ?: return -1
+            return keyRects.indexOfFirst { it === key }
+        }
+
+        override fun keyTypeAt(index: Int): KeyType =
+            keyRects.getOrNull(index)?.key?.type ?: KeyType.SHIFT
+
+        override fun dismissPopup() {
+            popupController.dismiss()
+        }
+
+        override fun setPlane(plane: Plane) {
+            switchPlane(plane)
+        }
+
+        override fun previewCharKey(pointerId: Int, keyIndex: Int, x: Float, y: Float) {
+            val item = keyRects.getOrNull(keyIndex) ?: return
+            this@KeyboardView.previewCharKey(pointerId, item, x, y)
+        }
+
+        override fun clearPreview(pointerId: Int) {
+            this@KeyboardView.popupController.clearPreview(pointerId)
+        }
+
+        override fun performKey(keyIndex: Int) {
+            val item = keyRects.getOrNull(keyIndex) ?: return
+            this@KeyboardView.performKey(item)
+        }
+
+        override fun invalidate() {
+            this@KeyboardView.invalidate()
+        }
+    }
+
+    internal fun createDeleteRepeatHost(): DeleteRepeatController.Host =
+        object : DeleteRepeatController.Host {
+            override fun postDelayed(runnable: Runnable, delayMs: Long) {
+                handler.postDelayed(runnable, delayMs)
+            }
+
+            override fun removeCallbacks(runnable: Runnable) {
+                handler.removeCallbacks(runnable)
+            }
+
+            override fun onDelete(): Boolean = listener?.onDelete() == true
+
+            override fun feedback() {
+                feedbackController.tap()
+            }
+
+            override fun invalidate() {
+                this@KeyboardView.invalidate()
+            }
+        }
+
+    internal fun startDeleteRepeat(pointerId: Int) {
+        deleteRepeat.start(pointerId)
+    }
+
+    internal fun cancelDeleteRepeat() {
+        deleteRepeat.cancel()
+    }
+
+    private inner class SpaceTrackpadHost : SpaceTrackpadController.Host {
+        override val stepPx: Float
+            get() {
+                val stepPt = if (environment.isLandscape) {
+                    tuning.gestures.landscapeTrackpadStepPt
+                } else {
+                    tuning.gestures.portraitTrackpadStepPt
+                }
+                return metrics.appearance.visualPtPx * stepPt
+            }
+
+        override fun postDelayed(runnable: Runnable, delayMs: Long) {
+            handler.postDelayed(runnable, delayMs)
+        }
+
+        override fun removeCallbacks(runnable: Runnable) {
+            handler.removeCallbacks(runnable)
+        }
+
+        override fun setActive(active: Boolean) {
+            if (active) {
+                cancelCompetingGestures(
+                    except = ModalGesture.TRACKPAD,
+                    keepPointerId = trackpad.activePointerId,
+                )
+            }
+            trackpadFade.animateTo(if (active) 1f else 0f)
+        }
+
+        override fun moveCursor(direction: Int) {
+            listener?.onMoveCursor(direction)
+        }
+
+        override fun feedback() {
+            feedbackController.tap()
+        }
+
+        override fun invalidate() {
+            this@KeyboardView.invalidate()
+        }
+    }
+
+    internal fun startSpaceTrackpad(pointerId: Int, x: Float) {
+        trackpad.start(pointerId, x)
+    }
+
+    internal fun cancelSpaceTrackpad() {
+        trackpad.cancel()
+    }
+}

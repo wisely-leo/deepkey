@@ -1,0 +1,319 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/subpage_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <include layout="@layout/view_ios_subpage_topbar" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:overScrollMode="ifContentScrolls"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/settings_content"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="32dp">
+
+            <TextView
+                style="@style/IosIntroCard"
+                android:text="@string/keyboard_settings_intro" />
+
+            <!-- Section 1: Bottom spacing -->
+            <TextView
+                style="@style/IosSectionHeader"
+                android:text="@string/settings_section_layout" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_ios_card"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="13dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="8dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/bottom_spacing_title"
+                            android:textColor="@color/ios_text_primary"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/bottom_spacing_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textColor="@color/ios_text_secondary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/bottom_spacing_reset"
+                            style="@style/IosResetAction" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/bottom_spacing_seekbar"
+                        style="@style/IosSeekBar"
+                        android:layout_marginTop="4dp"
+                        android:max="48" />
+                </LinearLayout>
+
+                <View style="@style/IosDivider" />
+
+                <!-- Landscape bottom spacing -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="13dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="8dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/landscape_bottom_spacing_title"
+                            android:textColor="@color/ios_text_primary"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/landscape_bottom_spacing_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textColor="@color/ios_text_secondary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/landscape_bottom_spacing_reset"
+                            style="@style/IosResetAction" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/landscape_bottom_spacing_seekbar"
+                        style="@style/IosSeekBar"
+                        android:layout_marginTop="4dp"
+                        android:max="22" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Section 2: Typography -->
+            <TextView
+                style="@style/IosSectionHeader"
+                android:text="@string/settings_section_typography" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_ios_card"
+                android:orientation="vertical">
+
+                <!-- Key cap font scale -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="13dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="8dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/key_font_scale_title"
+                            android:textColor="@color/ios_text_primary"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/key_font_scale_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textColor="@color/ios_text_secondary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/key_font_scale_reset"
+                            style="@style/IosResetAction" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/key_font_scale_seekbar"
+                        style="@style/IosSeekBar"
+                        android:layout_marginTop="4dp"
+                        android:max="8" />
+                </LinearLayout>
+
+                <View style="@style/IosDivider" />
+
+                <!-- English candidate font scale -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="13dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="8dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/en_candidate_font_scale_title"
+                            android:textColor="@color/ios_text_primary"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/en_candidate_font_scale_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textColor="@color/ios_text_secondary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/en_candidate_font_scale_reset"
+                            style="@style/IosResetAction" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/en_candidate_font_scale_seekbar"
+                        style="@style/IosSeekBar"
+                        android:layout_marginTop="4dp"
+                        android:max="8" />
+                </LinearLayout>
+
+                <View style="@style/IosDivider" />
+
+                <!-- Chinese candidate font scale -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="13dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="8dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:paddingEnd="8dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/zh_candidate_font_scale_title"
+                                android:textColor="@color/ios_text_primary"
+                                android:textSize="15sp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="@string/zh_candidate_font_scale_sub"
+                                android:textColor="@color/ios_text_tertiary"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/zh_candidate_font_scale_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textColor="@color/ios_text_secondary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/zh_candidate_font_scale_reset"
+                            style="@style/IosResetAction" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/zh_candidate_font_scale_seekbar"
+                        style="@style/IosSeekBar"
+                        android:layout_marginTop="4dp"
+                        android:max="8" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Reset appearance -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:background="@drawable/bg_ios_card"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/settings_reset_all_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_ios_card_single_ripple"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:paddingStart="16dp"
+                    android:paddingTop="14dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="14dp"
+                    android:text="@string/settings_reset_all"
+                    android:textColor="@color/text_ios_destructive"
+                    android:textSize="15sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

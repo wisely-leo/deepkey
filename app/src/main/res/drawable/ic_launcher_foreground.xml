@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Soft key drop shadow -->
+    <path
+        android:fillColor="#2E2A3A52"
+        android:pathData="M39.5,32 H68.5 A13,13 0 0,1 81.5,45 V71.5 A13,13 0 0,1 68.5,84.5 H39.5 A13,13 0 0,1 26.5,71.5 V45 A13,13 0 0,1 39.5,32 Z" />
+    <!-- Keycap lower skirt -->
+    <path
+        android:fillColor="#FFB5C0D0"
+        android:pathData="M39,29.5 H69 A12.5,12.5 0 0,1 81.5,42 V69.5 A12.5,12.5 0 0,1 69,82 H39 A12.5,12.5 0 0,1 26.5,69.5 V42 A12.5,12.5 0 0,1 39,29.5 Z" />
+    <!-- Pure white keycap top face -->
+    <path android:pathData="M38.5,26 H69.5 A12,12 0 0,1 81.5,38 V66 A12,12 0 0,1 69.5,78 H38.5 A12,12 0 0,1 26.5,66 V38 A12,12 0 0,1 38.5,26 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="54"
+                android:startY="26"
+                android:endX="54"
+                android:endY="78"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFF6F8FB" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Subtle top bevel highlight -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M38.5,26.7 H69.5 A11.3,11.3 0 0,1 80.8,38 V66 A11.3,11.3 0 0,1 69.5,77.3 H38.5 A11.3,11.3 0 0,1 27.2,66 V38 A11.3,11.3 0 0,1 38.5,26.7 Z"
+        android:strokeWidth="1"
+        android:strokeColor="#FFFFFFFF" />
+    <!-- Blue typing cursor stem -->
+    <path android:pathData="M44.2,38 A2.7,2.7 0 0,1 46.9,40.7 V63.3 A2.7,2.7 0 0,1 44.2,66 A2.7,2.7 0 0,1 41.5,63.3 V40.7 A2.7,2.7 0 0,1 44.2,38 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="44.2"
+                android:startY="38"
+                android:endX="44.2"
+                android:endY="66"
+                android:type="linear">
+                <item android:color="#FF2294FF" android:offset="0.0" />
+                <item android:color="#FF0068EB" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Geometric negative-space D arc -->
+    <path
+        android:fillColor="#FF1A1F2B"
+        android:pathData="M51.2,38.7 H54.4 C63.2,38.7 68.5,44 68.5,52 C68.5,60 63.2,65.3 54.4,65.3 H51.2 A2.5,2.5 0 0,1 51.2,60.3 H54.2 C59.8,60.3 63.1,57.1 63.1,52 C63.1,46.9 59.8,43.7 54.2,43.7 H51.2 A2.5,2.5 0 0,1 51.2,38.7 Z" />
+</vector>

@@ -1,0 +1,12 @@
+# Enforce LF on Unix shell scripts, Gradle wrapper, and Python tools.
+gradlew text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+
+# Prebuilt rime assets are binary; generated data files use LF.
+app/src/main/assets/rime/*.zip binary
+app/src/main/assets/rime/*.properties text eol=lf
+app/src/main/assets/emoji/*.tsv text eol=lf
+app/src/main/assets/kaomoji/*.tsv text eol=lf
+tools/kaomoji/kaomoji.txt text eol=lf
+tools/rime/source/*.zip binary

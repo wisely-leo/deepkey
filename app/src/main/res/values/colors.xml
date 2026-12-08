@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ios_bg">#F2F2F7</color>
+    <color name="ios_card">#FFFFFF</color>
+    <color name="ios_card_pressed">#E5E5EA</color>
+    <color name="ios_divider">#E5E5EA</color>
+    <color name="ios_text_primary">#000000</color>
+    <color name="ios_text_secondary">#6C6C70</color>
+    <color name="ios_text_tertiary">#8E8E93</color>
+    <color name="ios_accent">#007AFF</color>
+    <color name="ios_accent_pressed">#0062CC</color>
+    <color name="ios_badge_bg">#E5E5EA</color>
+    <color name="ios_slider_track">#D1D1D6</color>
+    <color name="ios_slider_thumb_stroke">#26000000</color>
+    <color name="ios_reset_disabled">#C7C7CC</color>
+    <color name="ios_destructive">#FF3B30</color>
+    <color name="ios_destructive_pressed">#D70015</color>
+    <color name="ios_accent_tint">#1A007AFF</color>
+    <color name="ios_destructive_tint">#1AFF3B30</color>
+</resources>

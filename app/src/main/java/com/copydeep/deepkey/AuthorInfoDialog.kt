@@ -1,0 +1,85 @@
+package com.copydeep.deepkey
+
+import android.annotation.SuppressLint
+import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.widget.Toast
+import androidx.annotation.IdRes
+import androidx.annotation.StringRes
+
+/**
+ * Displays an iOS-styled modal sheet with author details and a personal note.
+ * Entries are display-only on tap and copy their value on long press.
+ */
+internal object AuthorInfoDialog {
+
+    @SuppressLint("InflateParams")
+    fun show(context: Context): Dialog {
+        val view = LayoutInflater.from(context).inflate(R.layout.dialog_author_info, null)
+
+        clipRoundedSurface(view.findViewById(R.id.author_info_card))
+
+        bindLongPressCopy(
+            view = view,
+            rowId = R.id.author_row_name,
+            labelRes = R.string.author_info_name_label,
+            valueRes = R.string.author_info_name_value,
+        )
+        bindLongPressCopy(
+            view = view,
+            rowId = R.id.author_row_email,
+            labelRes = R.string.author_info_email_label,
+            valueRes = R.string.author_info_email_value,
+        )
+        bindLongPressCopy(
+            view = view,
+            rowId = R.id.author_row_bilibili,
+            labelRes = R.string.author_info_bilibili_label,
+            valueRes = R.string.author_info_bilibili_value,
+        )
+        bindLongPressCopy(
+            view = view,
+            rowId = R.id.author_row_note,
+            labelRes = R.string.author_info_note_label,
+            valueRes = R.string.author_info_note_value,
+        )
+
+        val dialog = IosScreenChrome.createIosCardDialog(
+            context = context,
+            contentView = view,
+            maxWidthDp = 420,
+            horizontalMarginDp = 20,
+        )
+        view.findViewById<View>(R.id.author_dialog_close).setOnClickListener { dialog.dismiss() }
+        dialog.show()
+        return dialog
+    }
+
+    private fun clipRoundedSurface(surface: View) {
+        surface.outlineProvider = ViewOutlineProvider.BACKGROUND
+        surface.clipToOutline = true
+    }
+
+    private fun bindLongPressCopy(
+        view: View,
+        @IdRes rowId: Int,
+        @StringRes labelRes: Int,
+        @StringRes valueRes: Int,
+    ) {
+        val row = view.findViewById<View>(rowId)
+        row.setOnLongClickListener {
+            val ctx = it.context
+            val label = ctx.getString(labelRes)
+            val value = ctx.getString(valueRes)
+            val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText(label, value))
+            Toast.makeText(ctx, ctx.getString(R.string.author_info_copied, label), Toast.LENGTH_SHORT).show()
+            true
+        }
+    }
+}
