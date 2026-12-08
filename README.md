@@ -1,5 +1,15 @@
 # DeepKey
 
+<p align="center">
+  <a href="docs/branding/cover-16x9.png"><img src="docs/branding/cover-16x9.png" alt="DeepKey — Android 上的 iOS 风格键盘" width="100%"></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white" alt="Android 9+">
+  <img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0">
+  <img src="https://img.shields.io/badge/offline-100%25-success" alt="完全离线">
+</p>
+
 面向 Android 的极简、完全离线原生输入法（IME），采用经典的扁平键位布局与操作逻辑，纯 Kotlin + Android Views 单 Canvas 自绘实现（无 Compose，无联网权限）。
 
 - **当前版本**：`v1.0.0 (261209)`
@@ -39,6 +49,16 @@
     - **关于分组（作者信息 / 开源许可）**：
       - **作者信息**：iOS 风格弹窗卡片展示作者名称、邮箱、哔哩哔哩与作者寄语，支持长按复制。
       - **开源许可**：按组件与数据集分组列出开源声明，支持离线全文阅读随包协议。
+
+---
+
+## 界面预览
+
+| 深色 · English（长按重音） | 浅色 · 简体中文 |
+|---|---|
+| <img src="docs/screenshots/keyboard-dark.png" alt="深色英文键盘" width="420"> | <img src="docs/screenshots/keyboard-light.png" alt="浅色中文键盘" width="420"> |
+
+60 秒宣传片：[deepkey-promo-1080p60.mp4](docs/media/deepkey-promo-1080p60.mp4)（1080p60，GitHub 内可直接播放）
 
 ---
 
