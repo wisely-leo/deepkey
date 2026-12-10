@@ -86,7 +86,7 @@
     <string name="license_item_unicode_title">Unicode 16.0 Emoji</string>
     <string name="license_item_unicode_desc">标准 Emoji 目录数据</string>
 
-    <string name="keyboard_settings_intro">设定键盘底部空白与字号，调节后实时生效。</string>
+    <string name="keyboard_settings_intro">设定键盘底部空白、字号与背景模糊，调节后实时生效。</string>
     <string name="settings_reset">重置</string>
     <string name="settings_section_layout">底部空白</string>
     <string name="bottom_spacing_title">竖屏</string>
@@ -234,4 +234,8 @@
     <string name="data_emoji_count_badge">×%d</string>
     <string name="data_clipboard_rank">#%d</string>
     <string name="data_clipboard_meta_format">%1$s · %2$s</string>
+
+    <string name="settings_section_effects">效果</string>
+    <string name="blur_toggle_title">背景模糊</string>
+    <string name="blur_toggle_sub">仅 ColorOS、OPPO、一加、realme 生效</string>
 </resources>

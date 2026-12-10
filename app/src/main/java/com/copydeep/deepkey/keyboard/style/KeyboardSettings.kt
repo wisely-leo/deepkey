@@ -48,6 +48,11 @@ data class KeyboardSettings(
     val keySoundEnabled: Boolean = FeedbackSettings.DEFAULT_KEY_SOUND_ENABLED,
     /** Whether key-press haptic feedback is enabled (default on). */
     val hapticFeedbackEnabled: Boolean = FeedbackSettings.DEFAULT_HAPTIC_FEEDBACK_ENABLED,
+    /**
+     * Whether the ColorOS private backdrop blur is enabled behind the keyboard,
+     * candidate panel, emoji page and clipboard page. Silently no-ops on other ROMs.
+     */
+    val colorOSBlurEnabled: Boolean = true,
 ) {
     val canSwitchLanguage: Boolean
         get() = englishEnabled && chineseEnabled

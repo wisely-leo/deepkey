@@ -7,6 +7,7 @@ import com.copydeep.deepkey.keyboard.KeyboardMetrics
 import com.copydeep.deepkey.keyboard.KeyboardText
 import com.copydeep.deepkey.keyboard.KeyboardTheme
 import com.copydeep.deepkey.keyboard.appearance.KeyShapePaths
+import com.copydeep.deepkey.keyboard.appearance.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.layout.ChinesePanelLayout
 import com.copydeep.deepkey.keyboard.layout.PanelCell
 import com.copydeep.deepkey.keyboard.layout.PanelSelectionGeometry
@@ -36,6 +37,7 @@ class ChinesePanelPainter(
         progress: Float,
         closing: Boolean,
         chevronPressed: Boolean,
+        backgroundAlpha: Int = 255,
     ) {
         if (layout.cells.isEmpty()) return
         val panelHeight = metrics.bottomAreaTopPx
@@ -53,7 +55,7 @@ class ChinesePanelPainter(
         // The expanded panel covers the candidate bar and key area inside the
         // content block, using theme.panelBackground; side gutters keep the
         // keyboard background.
-        paints.fill.color = theme.panelBackground
+        paints.fill.color = KeyboardBackdrop.withAlpha(theme.panelBackground, backgroundAlpha)
         canvas.drawRect(
             metrics.contentLeftPx,
             0f,
