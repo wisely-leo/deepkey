@@ -21,6 +21,7 @@ class KeyboardSettingsStore(context: Context) {
         keyFontScale = loadOptionalFloat(KEY_FONT_SCALE),
         englishCandidateFontScale = loadOptionalFloat(KEY_ENGLISH_CANDIDATE_FONT_SCALE),
         chineseCandidateFontScale = loadOptionalFloat(KEY_CHINESE_CANDIDATE_FONT_SCALE),
+        colorOSBlurEnabled = loadBoolean(KEY_BLUR_ENABLED, true),
     ).sanitized()
 
     fun saveEnglishEnabled(enabled: Boolean) {
@@ -82,6 +83,13 @@ class KeyboardSettingsStore(context: Context) {
 
     fun resetChineseCandidateFontScale() = removeKey(KEY_CHINESE_CANDIDATE_FONT_SCALE)
 
+    /** Backdrop blur is a feature toggle rather than a size, so it is not reset by [resetAppearance]. */
+    fun saveBlurEnabled(enabled: Boolean) {
+        saveBoolean(KEY_BLUR_ENABLED, enabled)
+    }
+
+    fun resetBlurEnabled() = removeKey(KEY_BLUR_ENABLED)
+
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         preferences.registerOnSharedPreferenceChangeListener(listener)
     }
@@ -120,6 +128,7 @@ class KeyboardSettingsStore(context: Context) {
         const val KEY_FONT_SCALE = "key_font_scale"
         const val KEY_ENGLISH_CANDIDATE_FONT_SCALE = "english_candidate_font_scale"
         const val KEY_CHINESE_CANDIDATE_FONT_SCALE = "chinese_candidate_font_scale"
+        const val KEY_BLUR_ENABLED = "coloros_blur_enabled"
 
         private val LEGACY_KEYS = setOf(
             LEGACY_KEY_PORTRAIT_BOTTOM_DP,
@@ -143,6 +152,7 @@ class KeyboardSettingsStore(context: Context) {
             KEY_FONT_SCALE,
             KEY_ENGLISH_CANDIDATE_FONT_SCALE,
             KEY_CHINESE_CANDIDATE_FONT_SCALE,
+            KEY_BLUR_ENABLED,
         )
 
         /** True when [key] belongs to this store (or prefs were cleared). */

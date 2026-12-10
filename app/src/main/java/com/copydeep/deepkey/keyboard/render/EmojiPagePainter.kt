@@ -8,6 +8,7 @@ import com.copydeep.deepkey.keyboard.EmojiPageMetrics
 import com.copydeep.deepkey.keyboard.KeyboardText
 import com.copydeep.deepkey.keyboard.KeyboardTheme
 import com.copydeep.deepkey.keyboard.appearance.EmojiCategoryIcons
+import com.copydeep.deepkey.keyboard.appearance.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.appearance.KeyIcons
 import com.copydeep.deepkey.keyboard.emoji.EmojiHit
 import com.copydeep.deepkey.keyboard.emoji.EmojiLayoutSection
@@ -39,8 +40,10 @@ class EmojiPagePainter(private val paints: KeyboardPaints) {
         emptyHistoryLabel: String,
         returnPressed: Boolean = false,
         deletePressed: Boolean = false,
+        backgroundAlpha: Int = 255,
     ) {
-        canvas.drawColor(theme.emojiBackground)
+        val background = KeyboardBackdrop.withAlpha(theme.emojiBackground, backgroundAlpha)
+        canvas.drawColor(background)
 
         clip.set(
             metrics.gridLeftPx,
@@ -69,6 +72,7 @@ class EmojiPagePainter(private val paints: KeyboardPaints) {
             activeCategory = activeCategory,
             returnPressed = returnPressed,
             deletePressed = deletePressed,
+            background = background,
         )
     }
 
@@ -221,6 +225,7 @@ class EmojiPagePainter(private val paints: KeyboardPaints) {
         activeCategory: EmojiCategory,
         returnPressed: Boolean,
         deletePressed: Boolean,
+        background: Int,
     ) {
         val cy = metrics.controlCenterYPx
 
@@ -266,7 +271,7 @@ class EmojiPagePainter(private val paints: KeyboardPaints) {
             strokePx = metrics.deleteStrokePx,
             pressed = deletePressed,
             color = theme.emojiIcon,
-            punchColor = theme.emojiBackground,
+            punchColor = background,
             alpha = 255,
             path = paints.iconPath,
             paint = paints.icon,

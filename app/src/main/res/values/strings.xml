@@ -74,7 +74,7 @@
     <string name="license_item_unicode_title">Unicode 16.0 Emoji</string>
     <string name="license_item_unicode_desc">Standard emoji catalog</string>
 
-    <string name="keyboard_settings_intro">Set keyboard bottom spacing and font sizes. Changes apply immediately.</string>
+    <string name="keyboard_settings_intro">Set keyboard bottom spacing, font sizes and backdrop blur. Changes apply immediately.</string>
     <string name="settings_reset">Reset</string>
     <string name="settings_section_layout">Bottom Spacing</string>
     <string name="bottom_spacing_title">Portrait</string>
@@ -221,4 +221,8 @@
     <string name="data_emoji_count_badge">×%d</string>
     <string name="data_clipboard_rank">#%d</string>
     <string name="data_clipboard_meta_format">%1$s · %2$s</string>
+
+    <string name="settings_section_effects">Effects</string>
+    <string name="blur_toggle_title">Backdrop Blur</string>
+    <string name="blur_toggle_sub">ColorOS (OPPO / OnePlus / realme) only</string>
 </resources>

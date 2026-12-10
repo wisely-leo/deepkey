@@ -26,6 +26,11 @@ data class KeyboardSettings(
     val englishCandidateFontScale: Float? = null,
     /** Chinese and kaomoji candidate strip/panel text scale (0.80..1.20); null = 1.0. */
     val chineseCandidateFontScale: Float? = null,
+    /**
+     * Whether the ColorOS private backdrop blur is enabled behind the keyboard,
+     * candidate panel, emoji page and clipboard page. Silently no-ops on other ROMs.
+     */
+    val colorOSBlurEnabled: Boolean = true,
 ) {
     val canSwitchLanguage: Boolean
         get() = englishEnabled && chineseEnabled

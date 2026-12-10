@@ -32,6 +32,7 @@ import com.copydeep.deepkey.keyboard.render.EmojiPagePainter
 import com.copydeep.deepkey.keyboard.render.KeyLabels
 import com.copydeep.deepkey.keyboard.render.KeyPainter
 import com.copydeep.deepkey.keyboard.render.KeyRenderState
+import com.copydeep.deepkey.keyboard.appearance.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.render.KeyboardPaints
 import com.copydeep.deepkey.keyboard.style.KeyboardEnvironment
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
@@ -96,6 +97,7 @@ class KeyboardView @JvmOverloads constructor(
         set(value) {
             field = value
             invalidate()
+            syncBackdrop()
         }
 
     var plane: Plane = Plane.LETTERS
@@ -742,6 +744,7 @@ class KeyboardView @JvmOverloads constructor(
         super.onAttachedToWindow()
         environmentDirty = true
         feedbackController.attach()
+        syncBackdrop()
     }
 
     override fun onDetachedFromWindow() {
@@ -754,6 +757,7 @@ class KeyboardView @JvmOverloads constructor(
         )
         feedbackController.detach()
         handler.removeCallbacksAndMessages(null)
+        KeyboardBackdrop.release(this)
         super.onDetachedFromWindow()
     }
 
@@ -769,16 +773,37 @@ class KeyboardView @JvmOverloads constructor(
         )
         requestLayout()
         invalidate()
+        syncBackdrop()
     }
 
     /**
      * Applies user-adjustable keyboard settings (enabled languages, portrait/
      * landscape bottom spacing, and key/candidate font scales) in real time.
      */
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == View.VISIBLE) syncBackdrop()
+    }
+
+    private fun syncBackdrop() {
+        if (!settings.colorOSBlurEnabled) {
+            // Hide the blur layer again; ColorOSBlur restores the view's original background.
+            KeyboardBackdrop.release(this)
+            return
+        }
+        KeyboardBackdrop.sync(this, theme)
+    }
+
+    private fun backdropBackgroundAlpha(): Int =
+        if (KeyboardBackdrop.isActive(this)) KeyboardBackdrop.SCRIM_ALPHA else 255
+
     fun setSettings(newSettings: KeyboardSettings) {
         val sanitized = newSettings.sanitized()
         if (settings == sanitized) return
+        val blurToggled = settings.colorOSBlurEnabled != sanitized.colorOSBlurEnabled
         settings = sanitized
+        // Attach or release the blur layer right away so the toggle feels instant.
+        if (blurToggled) syncBackdrop()
         environmentDirty = true
         applyEnvironment(
             windowWidthPx = if (width > 0) width else environment.windowWidthPx,
@@ -915,6 +940,7 @@ class KeyboardView @JvmOverloads constructor(
                     emptyHistoryLabel = if (chinese) "暂无常用表情" else "No Recent Emoji",
                     returnPressed = emojiPage.isReturnPressed,
                     deletePressed = emojiPage.isDeletePressed,
+                    backgroundAlpha = backdropBackgroundAlpha(),
                 )
                 return
             }
@@ -932,12 +958,19 @@ class KeyboardView @JvmOverloads constructor(
                     theme = theme,
                     layout = layout,
                     state = clipboardRenderState,
+                    backgroundAlpha = backdropBackgroundAlpha(),
                 )
                 return
             }
             null -> Unit
         }
-        canvas.drawColor(theme.background)
+        canvas.drawColor(
+            if (KeyboardBackdrop.isActive(this)) {
+                KeyboardBackdrop.scrim(theme.background)
+            } else {
+                theme.background
+            },
+        )
 
         if (candidates.chinesePanelExpanded &&
             candidateLayouts.isPanelStrip(suggestionBarVisible, stripMode) &&
@@ -961,6 +994,7 @@ class KeyboardView @JvmOverloads constructor(
                     progress = candidates.chinesePanelProgress,
                     closing = candidates.chinesePanelClosing,
                     chevronPressed = candidates.chinesePanelChevronPressed,
+                    backgroundAlpha = backdropBackgroundAlpha(),
                 )
             }
         } else {
