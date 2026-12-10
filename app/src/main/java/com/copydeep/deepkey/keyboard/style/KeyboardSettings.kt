@@ -53,6 +53,13 @@ data class KeyboardSettings(
      * candidate panel, emoji page and clipboard page. Silently no-ops on other ROMs.
      */
     val colorOSBlurEnabled: Boolean = true,
+
+    /**
+     * Replaces the ten-column QWERTY letters plane with the simple nine-key
+     * (T9-style multi-tap) grid. Toggled from the globe long-press menu.
+     */
+    val nineKeyEnabled: Boolean = false,
+
 ) {
     val canSwitchLanguage: Boolean
         get() = englishEnabled && chineseEnabled

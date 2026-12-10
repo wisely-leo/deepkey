@@ -703,6 +703,15 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
         requestHideSelf(0)
     }
 
+    /**
+     * Globe long-press menu: flip the letters plane between the simple nine-key
+     * grid and the ten-column QWERTY layout. Persisted, so the choice survives
+     * keyboard restarts; the preference listener applies it to the live view.
+     */
+    override fun onNineKeyToggle() {
+        settingsStore.saveNineKeyEnabled(!currentSettings.nineKeyEnabled)
+    }
+
     override fun onEmoji(text: String) {
         chineseLearning.reset()
         if (allowsPersonalizedLearning()) {
@@ -754,6 +763,8 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onKaomojiSelected(text: String) {
+        // Picking a candidate ends the nine-key multi-tap run.
+        keyboardView.resetNineKeyTap()
         chineseLearning.reset()
         if (allowsPersonalizedLearning() && ::kaomojiHistory.isInitialized) {
             kaomojiHistory.record(text)
@@ -782,6 +793,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onSuggestion(index: Int) {
+        keyboardView.resetNineKeyTap()
         if (inputMode != InputMode.ENGLISH) return
         val session = inputSession ?: return
         val suggestion = session.takeSuggestion(index) ?: return
@@ -791,12 +803,14 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onCandidate(index: Int) {
+        keyboardView.resetNineKeyTap()
         if (!chineseInput.selectCandidate(index)) return
         suggestions.refresh()
     }
 
     override fun onChinesePredictionSelected(text: String) {
         if (!inputMode.isChinese) return
+        keyboardView.resetNineKeyTap()
         keyboardView.exitKaomoji(notify = false)
         val before = currentInputConnection?.getTextBeforeCursor(
             ChinesePredictor.CONTEXT_CHARS,

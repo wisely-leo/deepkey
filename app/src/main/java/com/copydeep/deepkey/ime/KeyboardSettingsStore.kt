@@ -28,6 +28,8 @@ class KeyboardSettingsStore(context: Context) {
             FeedbackSettings.DEFAULT_HAPTIC_FEEDBACK_ENABLED,
         ),
         colorOSBlurEnabled = loadBoolean(KEY_BLUR_ENABLED, true),
+        nineKeyEnabled = loadBoolean(KEY_NINE_KEY_ENABLED, false),
+
     ).sanitized()
 
     fun saveEnglishEnabled(enabled: Boolean) {
@@ -108,6 +110,11 @@ class KeyboardSettingsStore(context: Context) {
 
     fun resetBlurEnabled() = removeKey(KEY_BLUR_ENABLED)
 
+    /** Persists the nine-key / full-keyboard layout choice. */
+    fun saveNineKeyEnabled(enabled: Boolean) {
+        saveBoolean(KEY_NINE_KEY_ENABLED, enabled)
+    }
+
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         preferences.registerOnSharedPreferenceChangeListener(listener)
     }
@@ -149,6 +156,7 @@ class KeyboardSettingsStore(context: Context) {
         const val KEY_SOUND_ENABLED = "key_sound_enabled"
         const val KEY_HAPTIC_FEEDBACK_ENABLED = "haptic_feedback_enabled"
         const val KEY_BLUR_ENABLED = "coloros_blur_enabled"
+        const val KEY_NINE_KEY_ENABLED = "nine_key_enabled"
 
         private val LEGACY_KEYS = setOf(
             LEGACY_KEY_PORTRAIT_BOTTOM_DP,
@@ -175,7 +183,7 @@ class KeyboardSettingsStore(context: Context) {
         )
 
         private val ALL_KEYS =
-            LANGUAGE_KEYS + APPEARANCE_KEYS + FEEDBACK_KEYS + setOf(KEY_BLUR_ENABLED)
+            LANGUAGE_KEYS + APPEARANCE_KEYS + FEEDBACK_KEYS + setOf(KEY_BLUR_ENABLED, KEY_NINE_KEY_ENABLED)
 
         /** True when [key] belongs to this store (or prefs were cleared). */
         fun isSettingsKey(key: String?): Boolean = key == null || key in ALL_KEYS

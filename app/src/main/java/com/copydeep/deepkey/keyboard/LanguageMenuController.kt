@@ -20,6 +20,8 @@ internal class LanguageMenuController(
         const val CLIPBOARD = 0
         const val EMOJI = 1
         const val HIDE = 2
+        /** Nine-key / full-keyboard switch, added below Hide. */
+        const val NINE_KEY = 3
     }
 
     private var popup: LanguageMenuPopup? = null
@@ -54,10 +56,14 @@ internal class LanguageMenuController(
                 contentWidthPx = view.metrics.contentWidthPx,
                 landscape = view.metrics.isLandscape,
             )
+            val nineKeyLabel = when {
+                view.inputMode.isChinese -> if (view.isNineKeyActive) "全键盘" else "9键"
+                else -> if (view.isNineKeyActive) "QWERTY" else "9-key"
+            }
             val labels = if (view.inputMode.isChinese) {
-                listOf("剪切板", "表情", "收起")
+                listOf("剪切板", "表情", "收起", nineKeyLabel)
             } else {
-                listOf("Clipboard", "Emoji", "Hide")
+                listOf("Clipboard", "Emoji", "Hide", nineKeyLabel)
             }
             val menuPopup = popup ?: LanguageMenuPopup(view).also { popup = it }
             menuPopup.show(
@@ -97,7 +103,7 @@ internal class LanguageMenuController(
             return true
         }
         val index = popup?.indexAt(y) ?: -1
-        if (index in CLIPBOARD..HIDE) {
+        if (index in CLIPBOARD..NINE_KEY) {
             if (index != selected) {
                 selected = index
                 popup?.updateSelection(index)
@@ -118,6 +124,7 @@ internal class LanguageMenuController(
             CLIPBOARD -> view.listener?.onClipboardMenuSelected()
             EMOJI -> view.listener?.onEmojiMenuSelected()
             HIDE -> view.listener?.onHideKeyboardMenuSelected()
+            NINE_KEY -> view.listener?.onNineKeyToggle()
         }
         return true
     }
