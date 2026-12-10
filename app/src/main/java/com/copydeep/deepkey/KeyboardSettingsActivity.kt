@@ -22,6 +22,7 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
     private val sliderSyncs = mutableListOf<(KeyboardSettings) -> Unit>()
     private lateinit var resetAllRow: View
     private var isButtonNavigation = false
+    private lateinit var blurToggle: IosSwitchView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,6 +40,7 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         resetAllRow = findViewById(R.id.settings_reset_all_row)
 
         bindAllSettingsSliders()
+        bindBlurToggle()
         resetAllRow.setOnClickListener {
             val current = settingsStore.load()
             if (!IosScreenChrome.hasCustomizedAppearance(this, current, isButtonNavigation)) {
@@ -64,6 +66,17 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         super.onResume()
         isButtonNavigation = KeyboardEnvironment.isButtonNavigation(this)
         syncSettingsUi()
+    }
+
+    private fun bindBlurToggle() {
+        val row = findViewById<View>(R.id.blur_toggle_row)
+        blurToggle = findViewById(R.id.blur_toggle_switch)
+        row.setOnClickListener { blurToggle.toggle() }
+        blurToggle.onCheckedChangeListener = { checked ->
+            if (settingsStore.load().colorOSBlurEnabled != checked) {
+                settingsStore.saveBlurEnabled(checked)
+            }
+        }
     }
 
     private fun bindAllSettingsSliders() {
@@ -276,6 +289,9 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
 
     private fun syncSettingsUi() {
         val settings = settingsStore.load()
+        if (blurToggle.isChecked != settings.colorOSBlurEnabled) {
+            blurToggle.isChecked = settings.colorOSBlurEnabled
+        }
         for (sync in sliderSyncs) {
             sync(settings)
         }
