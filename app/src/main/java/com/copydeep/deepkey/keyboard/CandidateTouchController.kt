@@ -224,6 +224,7 @@ class CandidateTouchController(private val view: KeyboardView) {
             collapsePanel(animated = true)
         } else if (!scrolled && pressedIndex in view.suggestions.indices) {
             collapsePanel()
+            view.feedbackVibrate()
             if (view.stripMode == KeyboardView.StripMode.KAOMOJI) {
                 view.listener?.onKaomojiSelected(view.suggestions[pressedIndex])
             } else {
@@ -382,6 +383,7 @@ class CandidateTouchController(private val view: KeyboardView) {
         resetSuggestionTouch()
         view.invalidate()
         if (!scrolled && !cancelled && commitIndex in view.suggestions.indices) {
+            view.feedbackVibrate()
             when (mode) {
                 KeyboardView.StripMode.KAOMOJI ->
                     view.listener?.onKaomojiSelected(view.suggestions[commitIndex])
