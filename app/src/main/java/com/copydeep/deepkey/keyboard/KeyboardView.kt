@@ -22,6 +22,8 @@ import com.copydeep.deepkey.keyboard.gesture.PlaneSwitchController
 import com.copydeep.deepkey.keyboard.gesture.ShiftController
 import com.copydeep.deepkey.keyboard.gesture.ShiftState
 import com.copydeep.deepkey.keyboard.gesture.SpaceTrackpadController
+import com.copydeep.deepkey.keyboard.layout.MultiTapCycle
+import com.copydeep.deepkey.keyboard.layout.PinyinRowLayout
 import com.copydeep.deepkey.keyboard.emoji.EmojiPageLayout
 import com.copydeep.deepkey.keyboard.clipboard.ClipboardPageLayout
 import com.copydeep.deepkey.keyboard.render.CandidateStripPainter
@@ -40,6 +42,9 @@ import com.copydeep.deepkey.keyboard.tuning.KeyboardTuning
 
 /** How long a nine-key digit keeps cycling its letter group after a tap. */
 private const val NINE_KEY_TAP_MS = 800L
+
+/** `更多` on the numeric nine-key pad opens the keypad-shaped symbol page. */
+private const val MORE_SYMBOLS_KEY = "more_symbols"
 
 class KeyboardView @JvmOverloads constructor(
     context: Context,
@@ -68,6 +73,12 @@ class KeyboardView @JvmOverloads constructor(
         fun onHideKeyboardMenuSelected() {}
         /** Nine-key / full-keyboard switch chosen from the globe long-press menu. */
         fun onNineKeyToggle() {}
+        /** Nine-key digit committed while typing Chinese; handled by the T9 engine. */
+        fun onT9Digit(digit: String) {}
+        /** Nine-key `选拼音` key: cycle to the next pinyin reading of the digits. */
+        fun onT9NextSpelling() {}
+        /** A pinyin reading was tapped in its own row above the candidates. */
+        fun onPinyinSelected(index: Int) {}
         /** Inserts one emoji from the emoji page. */
         fun onEmoji(text: String) {}
         /** The emoji page returned to the letters page. */
@@ -94,6 +105,13 @@ class KeyboardView @JvmOverloads constructor(
         /** The spacebar trackpad ended after moving or holding the cursor. */
         fun onTrackpadEnded() {}
         fun onSuggestion(index: Int)
+        /**
+         * A multi-tap key handed its [marks] to the candidate strip with
+         * [selected] highlighted; the strip stays theirs until dismissed.
+         */
+        fun onPunctPicker(marks: List<String>, selected: Int) {}
+        /** The picker let go of the strip, so normal candidates may return. */
+        fun onPunctPickerDismissed() {}
         fun onCandidate(index: Int)
         /** One Chinese next-word prediction selected while not composing. */
         fun onChinesePredictionSelected(text: String) {}
@@ -113,6 +131,8 @@ class KeyboardView @JvmOverloads constructor(
 
     var plane: Plane = Plane.LETTERS
         private set
+    /** True when the symbols plane was opened by `更多` on the numeric pad. */
+    private var moreSymbolsActive = false
 
     var inputMode: InputMode = InputMode.ENGLISH
         private set
@@ -137,6 +157,32 @@ class KeyboardView @JvmOverloads constructor(
 
     internal var suggestionBarVisible = false
         private set
+    /**
+     * Nine-key pinyin readings, rendered on their own line above the candidate
+     * strip. The service keeps the selected reading first.
+     */
+    internal var pinyinReadings: List<String> = emptyList()
+        private set
+    internal var selectedPinyinReading = 0
+        private set
+    internal var pressedPinyinReading = -1
+    private var pinyinRowLayout: PinyinRowLayout? = null
+    /** Horizontal scroll of the readings row, dragged like the candidate strip. */
+    internal var pinyinRowScrollPx = 0f
+        private set
+    /** Re-run "show the selected reading" once the row is next drawn. */
+    private var pinyinScrollDirty = true
+    private val multiTap = MultiTapCycle()
+    /**
+     * Marks of a multi-tap key, shown in the **text candidate strip** after a
+     * tap. Tapping one of them commits that mark instead of a Rime candidate.
+     */
+    private var punctCandidates: List<String> = emptyList()
+    /** True while the picker still owns the visible candidate list. */
+    internal val punctCandidatesActive: Boolean
+        get() = punctCandidates.isNotEmpty() && suggestions == punctCandidates
+    /** Share of the 53pt strip the readings row takes when it is showing. */
+    private val pinyinRowHeightRatio = 0.4f
     internal var suggestions: List<String> = emptyList()
         private set
     internal var stripMode = StripMode.QUICKTYPE
@@ -624,6 +670,102 @@ class KeyboardView @JvmOverloads constructor(
         if (isFullPageActive) return
         setStripItems(StripMode.CHINESE, list)
     }
+    /**
+     * Shows the nine-key pinyin readings on their own line above the candidates
+     * (the service keeps the selected reading first). An empty list collapses
+     * the row and the strip takes the whole bar again.
+     */
+    fun setPinyinReadings(readings: List<String>, selectedIndex: Int = 0) {
+        if (pinyinReadings == readings && selectedPinyinReading == selectedIndex) return
+        pinyinReadings = readings
+        selectedPinyinReading = selectedIndex.coerceIn(0, maxOf(0, readings.size - 1))
+        pressedPinyinReading = -1
+        pinyinRowLayout = null
+        // Applied on the next draw, once the strip metrics are final.
+        pinyinScrollDirty = true
+        invalidate()
+    }
+    /** Height of the readings row in px; zero while it is not showing. */
+    internal fun pinyinRowHeightPx(): Float {
+        if (pinyinReadings.isEmpty() || !suggestionBarVisible) return 0f
+        if (plane != Plane.LETTERS || !isNineKeyActive) return 0f
+        // The expanded panel already owns the whole strip.
+        if (candidates.chinesePanelExpanded) return 0f
+        return metrics.suggestionBarHeightPx * pinyinRowHeightRatio
+    }
+    /** Reading under the touch, or -1 when the finger missed the readings row. */
+    internal fun pinyinRowIndexAt(x: Float, y: Float): Int {
+        val rowHeight = pinyinRowHeightPx()
+        if (rowHeight <= 0f || y < 0f || y >= rowHeight) return -1
+        if (!stripMode.isScrollable) return -1
+        return pinyinLayout().indexAt(x, pinyinRowScrollPx)
+    }
+    internal fun markPressedPinyinReading(index: Int) {
+        if (pressedPinyinReading == index) return
+        pressedPinyinReading = index
+        invalidate()
+    }
+    private fun pinyinLayout(): PinyinRowLayout =
+        pinyinRowLayout
+            ?: stripPainter.buildPinyinRow(metrics, pinyinReadings).also { pinyinRowLayout = it }
+    /** Furthest the readings row can be pulled; zero when everything fits. */
+    internal fun pinyinRowMaxScrollPx(): Float =
+        if (pinyinReadings.isEmpty()) 0f else pinyinLayout().maxScrollPx
+    /** Applied by the drag/fling owner, the same way the candidate strip scrolls. */
+    internal fun setPinyinRowScroll(scrollPx: Float) {
+        val next = scrollPx.coerceIn(0f, pinyinRowMaxScrollPx())
+        if (next == pinyinRowScrollPx) return
+        pinyinRowScrollPx = next
+        pinyinScrollDirty = false
+        invalidate()
+    }
+    /** Pulls the row just far enough to show the selected reading. */
+    private fun showSelectedPinyinReading() {
+        if (pinyinReadings.isEmpty()) {
+            pinyinRowScrollPx = 0f
+            pinyinScrollDirty = false
+            return
+        }
+        pinyinRowScrollPx = pinyinLayout().scrollToShow(selectedPinyinReading, pinyinRowScrollPx)
+        pinyinScrollDirty = false
+    }
+    /**
+     * Hands the text candidate strip to the marks of a multi-tap key. Tapping
+     * one of them commits that mark instead of a Rime candidate; committing,
+     * deleting or pressing any other key restores the normal candidates.
+     */
+    private fun showPunctCandidates(chars: List<String>, committed: Int) {
+        if (chars.size <= 1 || isFullPageActive) return
+        // The marks keep their face order; only the highlight follows the step
+        // the tap run is currently on.
+        punctCandidates = chars
+        listener?.onPunctPicker(chars, committed)
+    }
+    /** Drops the punctuation picker and its tap run so the next tap restarts. */
+    internal fun dismissPunctCandidates() {
+        multiTap.reset()
+        if (punctCandidates.isEmpty()) return
+        punctCandidates = emptyList()
+        listener?.onPunctPickerDismissed()
+        invalidate()
+    }
+    /**
+     * Strip tap while the picker owns the line: replaces the mark that was just
+     * committed rather than appending a second one. The delete + commit pair
+     * also makes the IME refresh the strip, which brings the Chinese
+     * candidates back.
+     */
+    /** Moves the candidate highlight without a touch (picker bookkeeping). */
+    internal fun selectStripCandidate(index: Int) {
+        candidates.selectChineseCandidate(index)
+    }
+    internal fun commitPunctCandidate(index: Int) {
+        val chars = punctCandidates
+        if (index < 0 || index >= chars.size) return
+        dismissPunctCandidates()
+        listener?.onDelete()
+        listener?.onChar(chars[index])
+    }
 
     /**
      * Idle Chinese next-word predictions reuse the scrollable Chinese strip and
@@ -769,12 +911,18 @@ class KeyboardView @JvmOverloads constructor(
         popupController.dismiss()
     }
 
-    private fun switchPlane(target: Plane, exitKaomoji: Boolean = true) {
+    private fun switchPlane(
+        target: Plane,
+        exitKaomoji: Boolean = true,
+        moreSymbols: Boolean = false,
+    ) {
         if (exitKaomoji) exitKaomoji()
         val changed = plane != target
         gesture.clearLingeringPresses()
         popupController.dismissPendingCallout()
         plane = target
+        // `更多` opens the extended symbol page; every other transition resets it.
+        moreSymbolsActive = moreSymbols && target == Plane.SYMBOLS
         applyReturnState()
         rebuild()
         if (changed && !isFullPageActive) {
@@ -926,11 +1074,39 @@ class KeyboardView @JvmOverloads constructor(
 
     private fun invalidateCandidateLayouts() {
         candidateLayouts.invalidate()
+        // Chip x positions depend on the resolved strip metrics and font size.
+        pinyinRowLayout = null
+        pinyinScrollDirty = true
+    }
+    /** Draws the T9 readings row that shares the top of the candidate bar. */
+    private fun drawPinyinRow(canvas: Canvas, rowHeightPx: Float, contentAlpha: Float) {
+        val readings = pinyinReadings
+        if (readings.isEmpty()) return
+        if (pinyinScrollDirty) showSelectedPinyinReading()
+        val layout = pinyinLayout()
+        stripPainter.drawPinyinRow(
+            canvas = canvas,
+            metrics = metrics,
+            theme = theme,
+            rowHeightPx = rowHeightPx,
+            layout = layout,
+            readings = readings,
+            selectedIndex = selectedPinyinReading,
+            pressedIndex = pressedPinyinReading,
+            contentAlpha = contentAlpha,
+            scrollPx = pinyinRowScrollPx,
+        )
     }
 
     private fun rebuild() {
         val result = ArrayList<KeyRect>()
-        for (row in KeyboardLayout.rows(plane, inputMode, metrics.layout, settings.nineKeyEnabled)) {
+        for (row in KeyboardLayout.rows(
+            plane = plane,
+            mode = inputMode,
+            layout = metrics.layout,
+            nineKey = settings.nineKeyEnabled,
+            moreSymbols = moreSymbolsActive,
+        )) {
             for (key in row) {
                 val drawn = if (isChineseInputState() && key.type == KeyType.SPACE) {
                     key.copy(label = "选定")
@@ -941,7 +1117,9 @@ class KeyboardView @JvmOverloads constructor(
                 val right = metrics.contentLeftPx +
                     (key.xRef + key.widthRef) * metrics.scaleX
                 val top = metrics.keyAreaTopPx + key.row * metrics.rowPitchPx
-                val bottom = top + metrics.keyHeightPx
+                val bottom = top +
+                    (key.rowSpan.coerceAtLeast(1) - 1) * metrics.rowPitchPx +
+                    metrics.keyHeightPx
                 result += KeyRect(drawn, RectF(left, top, right, bottom))
             }
         }
@@ -1079,9 +1257,21 @@ class KeyboardView @JvmOverloads constructor(
             }
         } else {
             if (suggestionBarVisible) {
-                val barHeight = metrics.suggestionBarHeightPx
+                val pinyinRowHeight = pinyinRowHeightPx()
+                val barHeight = metrics.suggestionBarHeightPx - pinyinRowHeight
                 if (barHeight > 0f) {
                     val stripContentAlpha = 1f - trackpadFade.progress.coerceIn(0f, 1f)
+                    // T9 readings keep their own line; the candidates use what
+                    // is left of the bar underneath them.
+                    if (pinyinRowHeight > 0f) {
+                        drawPinyinRow(
+                            canvas = canvas,
+                            rowHeightPx = pinyinRowHeight,
+                            contentAlpha = stripContentAlpha,
+                        )
+                        canvas.save()
+                        canvas.translate(0f, pinyinRowHeight)
+                    }
                     // A Chinese candidate strip or the kaomoji list: both use
                     // the same scrollable strip and expandable panel layout.
                     if (stripMode.isScrollable) {
@@ -1112,8 +1302,9 @@ class KeyboardView @JvmOverloads constructor(
                             contentAlpha = stripContentAlpha,
                         )
                     }
+                    if (pinyinRowHeight > 0f) canvas.restore()
                 }
-            }
+}
             keyRenderState.apply {
                 shiftState = this@KeyboardView.shiftState
                 plane = this@KeyboardView.plane
@@ -1194,6 +1385,9 @@ class KeyboardView @JvmOverloads constructor(
         val shouldReturn = plane != Plane.LETTERS &&
             PlaneJumpRules.charReturnsToLetters(inputMode, baseKey)
         listener?.onAccentChar(text)
+        // A bubble pick counts as choosing the mark: drop the picker so the
+        // strip goes back to the normal Chinese candidates.
+        dismissPunctCandidates()
         if (shouldReturn) returnToLetters()
         shift.onCharCommitted()
     }
@@ -1326,7 +1520,7 @@ class KeyboardView @JvmOverloads constructor(
 
     /** True while the nine-key grid replaces the QWERTY letters plane. */
     internal val isNineKeyActive: Boolean
-        get() = settings.nineKeyEnabled
+        get() = settings.nineKeyEnabled && inputMode.isChinese
 
     /** Drops the pending multi-tap so the next digit tap starts at its first letter. */
     internal fun resetNineKeyTap() {
@@ -1343,6 +1537,13 @@ class KeyboardView @JvmOverloads constructor(
     private fun commitNineKey(key: KeySpec) {
         val letters = key.chars
         if (letters.isEmpty()) return
+        if (inputMode.isChinese) {
+            // Nine-key Chinese: the digit feeds the T9 expander, which turns the
+            // whole digit buffer into pinyin spellings and candidates.
+            resetNineKeyTap()
+            listener?.onT9Digit(key.id.substringAfter(':'))
+            return
+        }
         val now = SystemClock.uptimeMillis()
         val repeated = key.id == nineKeyTapId && now - nineKeyTapAt <= NINE_KEY_TAP_MS
         nineKeyTapCycle = if (repeated) (nineKeyTapCycle + 1) % letters.size else 0
@@ -1352,15 +1553,40 @@ class KeyboardView @JvmOverloads constructor(
         listener?.onChar(letters[nineKeyTapCycle])
         shift.onCharCommitted()
     }
+    /**
+     * Commits the next mark of a multi-tap key and mirrors the run into the
+     * readings row, so the same variants can also be picked with a tap.
+     */
+    private fun commitTapChars(key: KeySpec) {
+        val chars = key.tapChars
+        if (chars.isEmpty()) return
+        val result = multiTap.tap(key.id, chars.size, SystemClock.uptimeMillis())
+        if (result.repeated) listener?.onDelete()
+        listener?.onChar(chars[result.index])
+        showPunctCandidates(chars, result.index)
+        shift.onCharCommitted()
+    }
 
     internal fun performKey(item: KeyRect, pendingChar: String? = null) {
         val key = item.key
         // Any other key ends the multi-tap run so a later digit tap cannot
         // delete committed candidates, spaces or returns.
         if (key.type != KeyType.NINE_KEY) resetNineKeyTap()
+        if (key.tapChars.size <= 1) {
+            // Leaving a multi-tap key drops its variant row and tap run.
+            dismissPunctCandidates()
+        }
         when (key.type) {
             KeyType.NINE_KEY -> commitNineKey(key)
+            KeyType.T9_PINYIN -> listener?.onT9NextSpelling()
+            KeyType.EMOJI_PAGE -> listener?.onEmojiMenuSelected()
+            KeyType.KEYBOARD_STYLE -> listener?.onNineKeyToggle()
             KeyType.CHAR -> {
+                if (key.tapChars.size > 1) {
+                    commitTapChars(key)
+                    invalidate()
+                    return
+                }
                 val text = pendingChar ?: labelOf(key)
                 val shouldReturn = plane != Plane.LETTERS &&
                     PlaneJumpRules.charReturnsToLetters(inputMode, text)
@@ -1379,7 +1605,10 @@ class KeyboardView @JvmOverloads constructor(
             }
             KeyType.RETURN -> listener?.onReturn()
             KeyType.SWITCH_NUMBERS -> switchPlane(Plane.NUMBERS)
-            KeyType.SWITCH_SYMBOLS -> switchPlane(Plane.SYMBOLS)
+            KeyType.SWITCH_SYMBOLS -> switchPlane(
+                Plane.SYMBOLS,
+                moreSymbols = key.id == MORE_SYMBOLS_KEY,
+            )
             KeyType.SWITCH_ALPHA -> switchPlane(Plane.LETTERS)
             KeyType.LANGUAGE -> listener?.onLanguageSwitch()
             KeyType.KAOMOJI -> {
@@ -1476,8 +1705,10 @@ class KeyboardView @JvmOverloads constructor(
             popupController.dismiss()
         }
 
-        override fun setPlane(plane: Plane) {
-            switchPlane(plane)
+        override fun setPlane(plane: Plane, keyId: String?) {
+            // `更多` switches plane on touch-down, so the key id has to travel
+            // with the plane change or the plain symbol page wins.
+            switchPlane(plane, moreSymbols = keyId == MORE_SYMBOLS_KEY)
         }
 
         override fun previewCharKey(pointerId: Int, keyIndex: Int, x: Float, y: Float) {

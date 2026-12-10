@@ -222,6 +222,10 @@
     <string name="author_info_email_value">realchiny57733@icloud.com</string>
     <string name="author_info_github_label">GitHub</string>
     <string name="author_info_github_value">https://github.com/CopyDeep</string>
+    <string name="author_info_fork_name_label">改版维护</string>
+    <string name="author_info_fork_name_value">wisely-leo</string>
+    <string name="author_info_fork_repo_label">分支仓库</string>
+    <string name="author_info_fork_repo_value">https://github.com/wisely-leo/deepkey</string>
     <string name="author_info_bilibili_label">哔哩哔哩</string>
     <string name="author_info_bilibili_value">https://space.bilibili.com/44988197</string>
     <string name="author_info_note_label">作者寄语</string>

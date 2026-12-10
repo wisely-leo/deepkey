@@ -20,9 +20,25 @@ class CandidateTouchController(private val view: KeyboardView) {
     private var stripCancelledByVerticalDrag = false
     private var stripDownX = 0f
     private var stripDownY = 0f
+    /** Pointer that pressed the nine-key pinyin readings row, or -1. */
+    private var pinyinPointer = -1
+    private var pinyinPressedIndex = -1
+    private var pinyinScrolled = false
+    private var pinyinDownX = 0f
+    private var pinyinDownY = 0f
 
     var stripScrollPx = 0f
         private set
+
+    /** Same fling/overscroll behaviour as the candidate strip, for the readings. */
+    private val pinyinFling = FlingScroller(
+        view = view,
+        handler = view.handler,
+        axis = FlingScroller.Axis.HORIZONTAL,
+        fallbackFrameMs = view.tuning.animation.flingFrameMs,
+        gestures = view.tuning.gestures,
+        onScrollUpdate = { scroll -> view.setPinyinRowScroll(scroll) },
+    )
 
     private val stripFling = FlingScroller(
         view = view,
@@ -239,6 +255,12 @@ class CandidateTouchController(private val view: KeyboardView) {
             collapsePanel(animated = true)
             return
         } else if (!scrolled && pressedIndex in view.suggestions.indices) {
+            if (view.punctCandidatesActive) {
+                collapsePanel()
+                view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
+                view.commitPunctCandidate(pressedIndex)
+                return
+            }
             val mode = view.stripMode
             val text = view.suggestions[pressedIndex]
             collapsePanel()
@@ -267,6 +289,22 @@ class CandidateTouchController(private val view: KeyboardView) {
 
     private fun handleStripDown(event: MotionEvent, index: Int, pointerId: Int): Boolean {
         if (view.hasExclusiveModalGesture() || view.planeSwitch.isActive) return false
+        // The nine-key readings own the top slice of the bar.
+        val pinyinIndex = view.pinyinRowIndexAt(event.getX(index), event.getY(index))
+        if (pinyinIndex >= 0) {
+            if (suggestionPointer >= 0 || chineseExpandPointer >= 0 || pinyinPointer >= 0) return true
+            pinyinPointer = pointerId
+            pinyinPressedIndex = pinyinIndex
+            pinyinScrolled = false
+            pinyinDownX = event.getX(index)
+            pinyinDownY = event.getY(index)
+            pinyinFling.startTracking(event)
+            view.markPressedPinyinReading(pinyinIndex)
+            return true
+        }
+        // A tap in the readings row that misses every chip must not fall
+        // through and commit the candidate underneath it.
+        if (event.getY(index) < view.pinyinRowHeightPx()) return true
         if (!view.suggestionBarVisible ||
             event.getY(index) >= view.metrics.suggestionBarHeightPx
         ) {
@@ -303,6 +341,48 @@ class CandidateTouchController(private val view: KeyboardView) {
     }
 
     private fun handleStripMove(event: MotionEvent): Boolean {
+        if (pinyinPointer >= 0) {
+            val idx = event.findPointerIndex(pinyinPointer)
+            if (idx < 0) return true
+            pinyinFling.addMovement(event)
+            val x = event.getX(idx)
+            val y = event.getY(idx)
+            if (!pinyinScrolled) {
+                val dx = x - pinyinDownX
+                val dy = y - pinyinDownY
+                val slop = view.moveSlopPx
+                if (abs(dy) >= slop && abs(dy) > abs(dx)) {
+                    // Leaving the row vertically cancels the press, like sliding
+                    // off a candidate.
+                    resetPinyinTouch()
+                    pinyinFling.recycleTracker()
+                    return true
+                }
+                if (abs(dx) >= slop) {
+                    pinyinScrolled = true
+                    pinyinFling.beginDrag(
+                        currentScrollPx = view.pinyinRowScrollPx,
+                        downCoordPx = pinyinDownX,
+                        currentCoordPx = x,
+                        slopPx = slop,
+                        maxScrollPx = view.pinyinRowMaxScrollPx(),
+                        viewportSpanPx = view.metrics.contentWidthPx,
+                    )
+                    pinyinPressedIndex = -1
+                    view.markPressedPinyinReading(-1)
+                }
+            }
+            if (pinyinScrolled) {
+                view.setPinyinRowScroll(
+                    pinyinFling.dragTo(
+                        coordPx = x,
+                        maxScrollPx = view.pinyinRowMaxScrollPx(),
+                        viewportSpanPx = view.metrics.contentWidthPx,
+                    ),
+                )
+            }
+            return true
+        }
         if (chineseExpandPointer >= 0) {
             val idx = event.findPointerIndex(chineseExpandPointer)
             if (idx >= 0) {
@@ -405,6 +485,32 @@ class CandidateTouchController(private val view: KeyboardView) {
     }
 
     private fun handleStripUp(event: MotionEvent, pointerId: Int): Boolean {
+        if (pointerId == pinyinPointer) {
+            if (pinyinScrolled) {
+                val velocity = pinyinFling.dominantAxisVelocity(pointerId)
+                pinyinFling.endDrag(
+                    currentScrollPx = view.pinyinRowScrollPx,
+                    velocityPxPerSec = velocity,
+                    maxScrollPx = view.pinyinRowMaxScrollPx(),
+                    viewportSpanPx = view.metrics.contentWidthPx,
+                )
+                resetPinyinTouch()
+                return true
+            }
+            val index = event.findPointerIndex(pointerId)
+            val hit = if (index >= 0) {
+                view.pinyinRowIndexAt(event.getX(index), event.getY(index))
+            } else {
+                -1
+            }
+            val commitIndex = if (hit == pinyinPressedIndex) pinyinPressedIndex else -1
+            resetPinyinTouch()
+            if (commitIndex >= 0) {
+                view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
+                view.listener?.onPinyinSelected(commitIndex)
+            }
+            return true
+        }
         if (pointerId == chineseExpandPointer) {
             val expand = chineseExpandPressed
             chineseExpandPointer = -1
@@ -424,6 +530,11 @@ class CandidateTouchController(private val view: KeyboardView) {
         resetSuggestionTouch()
         view.invalidate()
         if (!scrolled && !cancelled && commitIndex in view.suggestions.indices) {
+            if (view.punctCandidatesActive) {
+                view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
+                view.commitPunctCandidate(commitIndex)
+                return true
+            }
             view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
             when (mode) {
                 KeyboardView.StripMode.KAOMOJI ->
@@ -467,6 +578,15 @@ class CandidateTouchController(private val view: KeyboardView) {
         if (invalidateNeeded) view.invalidate()
     }
 
+    /**
+     * Moves the strip highlight without a touch. The punctuation picker uses it
+     * so the mark already in the editor is the one shown as selected.
+     */
+    fun selectChineseCandidate(index: Int) {
+        if (selectedChineseCandidate == index) return
+        selectedChineseCandidate = index
+        view.invalidate()
+    }
     fun resetForEditor() {
         stopScrollAnimations()
         collapsePanel()
@@ -489,6 +609,7 @@ class CandidateTouchController(private val view: KeyboardView) {
     fun cancelTouch() {
         stopScrollAnimations()
         collapsePanel()
+        resetPinyinTouch()
         if (view.stripMode.isScrollable) {
             stripScrollPx = stripScrollPx.coerceIn(0f, maxStripScroll())
         }
@@ -569,6 +690,7 @@ class CandidateTouchController(private val view: KeyboardView) {
 
     fun stopScrollAnimations() {
         stripFling.stop()
+        pinyinFling.stop()
         panelFling.stop()
     }
 
@@ -580,6 +702,14 @@ class CandidateTouchController(private val view: KeyboardView) {
         stripDownX = 0f
         stripDownY = 0f
         stripFling.recycleTracker()
+        resetPinyinTouch()
+    }
+    private fun resetPinyinTouch() {
+        pinyinPointer = -1
+        pinyinPressedIndex = -1
+        pinyinScrolled = false
+        pinyinFling.recycleTracker()
+        view.markPressedPinyinReading(-1)
     }
 
     private fun resetChinesePanelTouch() {

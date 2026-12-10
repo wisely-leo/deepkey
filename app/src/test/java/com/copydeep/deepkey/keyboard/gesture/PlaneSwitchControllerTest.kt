@@ -45,8 +45,10 @@ class PlaneSwitchControllerTest {
             popupDismissals++
         }
 
-        override fun setPlane(plane: Plane) {
+        val planeKeyIds = mutableListOf<String?>()
+        override fun setPlane(plane: Plane, keyId: String?) {
             activePlane = plane
+            planeKeyIds += keyId
             planeHistory += plane
         }
 
@@ -238,7 +240,7 @@ class PlaneSwitchControllerTest {
             override fun keyIndexAt(x: Float, y: Float): Int = 0
             override fun keyTypeAt(index: Int): KeyType = KeyType.CHAR
             override fun dismissPopup() = Unit
-            override fun setPlane(plane: Plane) {
+            override fun setPlane(plane: Plane, keyId: String?) {
                 activePlane = plane
                 planeHistory += plane
             }
@@ -299,5 +301,28 @@ class PlaneSwitchControllerTest {
         controller.commit(1)
         assertEquals(Plane.LETTERS, host.activePlane)
         assertEquals(listOf(Plane.NUMBERS, Plane.LETTERS), host.planeHistory)
+    }
+
+    /**
+     * `更多` switches plane on touch-down, so the key id has to travel with the
+     * plane change; without it the plain symbol page opens instead.
+     */
+    @Test
+    fun theSwitchKeyIdTravelsWithThePlaneChange() {
+        val host = FakeHost()
+        val controller = controller(host)
+        controller.begin(1, Plane.SYMBOLS, 10f, 10f, "more_symbols")
+        assertEquals(listOf<String?>("more_symbols"), host.planeKeyIds)
+        controller.cancel(revert = true)
+        // Cancelling back to the old plane must not leave `更多` flagged.
+        assertEquals(listOf<String?>("more_symbols", null), host.planeKeyIds)
+    }
+
+    @Test
+    fun aPlainSwitchKeyCarriesNoKeyId() {
+        val host = FakeHost()
+        val controller = controller(host)
+        controller.begin(1, Plane.NUMBERS, 10f, 10f)
+        assertEquals(listOf<String?>(null), host.planeKeyIds)
     }
 }

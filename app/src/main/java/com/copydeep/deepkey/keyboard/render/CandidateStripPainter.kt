@@ -9,7 +9,9 @@ import com.copydeep.deepkey.keyboard.KeyboardText
 import com.copydeep.deepkey.keyboard.KeyboardTheme
 import com.copydeep.deepkey.keyboard.appearance.KeyShapePaths
 import com.copydeep.deepkey.keyboard.layout.ChineseStripLayout
+import com.copydeep.deepkey.keyboard.layout.PinyinRowLayout
 import com.copydeep.deepkey.keyboard.layout.QuickTypeStripLayout
+import com.copydeep.deepkey.keyboard.layout.TextMeasurer
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -320,6 +322,104 @@ class CandidateStripPainter(private val paints: KeyboardPaints) {
 
     private fun scaledAlpha(color: Int, scale: Float): Int =
         (Color.alpha(color) * scale).roundToInt().coerceIn(0, 255)
+
+    /**
+     * Builds the nine-key pinyin reading row. The view caches the result and
+     * rebuilds it only when the readings or the metrics change.
+     */
+    fun buildPinyinRow(metrics: KeyboardMetrics, readings: List<String>): PinyinRowLayout {
+        preparePinyinText(metrics)
+        return PinyinRowLayout(
+            labels = readings,
+            contentLeftPx = metrics.contentLeftPx,
+            viewportWidthPx = metrics.contentWidthPx,
+            cellPaddingPx = metrics.strip.cellPaddingPx,
+            gapPx = metrics.strip.gapPx,
+            measurer = TextMeasurer { label -> paints.text.measureText(label) },
+        )
+    }
+
+    /**
+     * Draws the pinyin readings on their own row above the candidate strip.
+     * The selected reading keeps a highlight so it is obvious which spelling
+     * produced the candidates below; [pressedIndex] follows the finger.
+     */
+    fun drawPinyinRow(
+        canvas: Canvas,
+        metrics: KeyboardMetrics,
+        theme: KeyboardTheme,
+        rowHeightPx: Float,
+        layout: PinyinRowLayout,
+        readings: List<String>,
+        selectedIndex: Int,
+        pressedIndex: Int,
+        contentAlpha: Float = 1f,
+        scrollPx: Float = 0f,
+    ) {
+        if (rowHeightPx <= 0f || readings.isEmpty()) return
+        val alphaScale = contentAlpha.coerceIn(0f, 1f)
+        val textAlpha = (alphaScale * 255f).roundToInt().coerceIn(0, 255)
+        if (textAlpha == 0) return
+        preparePinyinText(metrics)
+        val fm = paints.fontMetrics
+        paints.text.getFontMetrics(fm)
+        val baseline = rowHeightPx / 2f - (fm.ascent + fm.descent) / 2f
+        val contentLeft = metrics.contentLeftPx
+        val contentRight = contentLeft + metrics.contentWidthPx
+        canvas.save()
+        canvas.clipRect(contentLeft, 0f, contentRight, rowHeightPx)
+        val verticalInset = max(1f, metrics.strip.cellPaddingPx * 0.35f)
+        // Every chip is drawn at its scrolled position; the clip above cuts the
+        // sliver that hangs past either edge, exactly like the candidate strip.
+        for (i in 0 until layout.count) {
+            val left = layout.cellLeft(i) - scrollPx
+            val width = layout.cellWidth(i)
+            if (left + width <= contentLeft || left >= contentRight) continue
+            if (i == selectedIndex || i == pressedIndex) {
+                val cap = metrics.appearance.cap
+                paints.fill.style = Paint.Style.FILL
+                paints.fill.color = if (i == pressedIndex) {
+                    theme.suggestionPressed
+                } else {
+                    theme.candidateSelected
+                }
+                paints.fill.alpha = textAlpha
+                KeyShapePaths.buildSquircleRect(
+                    path = paints.capPath,
+                    left = left,
+                    top = verticalInset,
+                    right = left + width,
+                    bottom = rowHeightPx - verticalInset,
+                    cornerExtent = cap.cornerExtentPx,
+                    control = cap.cornerControl,
+                )
+                canvas.drawPath(paints.capPath, paints.fill)
+            }
+            val label = readings[i]
+            paints.text.color = theme.text
+            paints.text.alpha = textAlpha
+            val x = KeyboardText.inkCenteredX(
+                paints.text,
+                label,
+                left + width / 2f,
+                paints.textBounds,
+                max(0f, width - 2f * metrics.strip.cellPaddingPx),
+            )
+            canvas.drawText(label, x, baseline, paints.text)
+        }
+        paints.text.alpha = 255
+        canvas.restore()
+    }
+
+    /**
+     * The readings row is a secondary line, so it uses the smaller suggestion
+     * size instead of the Chinese candidate size; that keeps the glyphs inside
+     * the 40% slice of the bar.
+     */
+    private fun preparePinyinText(metrics: KeyboardMetrics) {
+        paints.text.typeface = paints.typefaceCandidate
+        paints.text.textSize = metrics.suggestionFontSizePx
+    }
 
     private fun prepareText(metrics: KeyboardMetrics, chinese: Boolean) {
         paints.text.typeface = paints.typefaceCandidate

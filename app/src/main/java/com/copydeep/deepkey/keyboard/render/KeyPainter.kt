@@ -144,27 +144,32 @@ class KeyPainter(
                 )
             }
 
-            // Phone-keypad face: the digit on top, its letter group underneath.
+            // Pinyin nine-key face: the letter group alone, centred like a letter key.
+            // A label with an explicit digit prefix (`2 ABC`) still renders as
+            // two lines so the numeric keypad variant keeps working.
             KeyType.NINE_KEY -> {
                 val label = KeyLabels.displayLabelOf(key, state.plane, state.shiftState)
-                val digit = label.substringBefore(' ')
-                val letters = label.substringAfter(' ', "")
                 val text = paints.text
                 text.color = theme.text
                 text.typeface = paints.typefaceRegular
                 text.alpha = contentAlpha
-                val centerX = rect.centerX()
-                val digitSize = metrics.fontSizePx * 0.92f
-                val lettersSize = metrics.fontSizePx * 0.40f
-                text.textSize = digitSize
-                val digitWidth = text.measureText(digit)
-                canvas.drawText(
-                    digit,
-                    centerX - digitWidth / 2f,
-                    rect.centerY() + digitSize * 0.34f - lettersSize * 0.45f,
-                    text,
-                )
-                if (letters.isNotEmpty()) {
+                if (' ' !in label) {
+                    text.textSize = metrics.fontSizePx * 0.62f
+                    drawFittedCenteredText(canvas, label, rect, metrics.appearance.cap.labelInsetPx)
+                } else {
+                    val digit = label.substringBefore(' ')
+                    val letters = label.substringAfter(' ')
+                    val centerX = rect.centerX()
+                    val digitSize = metrics.fontSizePx * 0.92f
+                    val lettersSize = metrics.fontSizePx * 0.40f
+                    text.textSize = digitSize
+                    val digitWidth = text.measureText(digit)
+                    canvas.drawText(
+                        digit,
+                        centerX - digitWidth / 2f,
+                        rect.centerY() + digitSize * 0.34f - lettersSize * 0.45f,
+                        text,
+                    )
                     text.textSize = lettersSize
                     text.alpha = (contentAlpha * 0.72f).toInt().coerceIn(0, 255)
                     val lettersWidth = text.measureText(letters)
@@ -182,6 +187,9 @@ class KeyPainter(
             KeyType.SWITCH_NUMBERS,
             KeyType.SWITCH_SYMBOLS,
             KeyType.SWITCH_ALPHA,
+            KeyType.T9_PINYIN,
+            KeyType.EMOJI_PAGE,
+            KeyType.KEYBOARD_STYLE,
             -> {
                 // Function-key labels use the dedicated system weight.
                 paints.text.typeface = paints.typefaceFunction

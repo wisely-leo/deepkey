@@ -44,6 +44,18 @@ internal object AuthorInfoDialog {
         )
         bindLongPressCopy(
             view = view,
+            rowId = R.id.author_row_fork_name,
+            labelRes = R.string.author_info_fork_name_label,
+            valueRes = R.string.author_info_fork_name_value,
+        )
+        bindLongPressCopy(
+            view = view,
+            rowId = R.id.author_row_fork_repo,
+            labelRes = R.string.author_info_fork_repo_label,
+            valueRes = R.string.author_info_fork_repo_value,
+        )
+        bindLongPressCopy(
+            view = view,
             rowId = R.id.author_row_bilibili,
             labelRes = R.string.author_info_bilibili_label,
             valueRes = R.string.author_info_bilibili_value,

@@ -232,6 +232,10 @@
     <string name="author_info_email_value">realchiny57733@icloud.com</string>
     <string name="author_info_github_label">GitHub</string>
     <string name="author_info_github_value">https://github.com/CopyDeep</string>
+    <string name="author_info_fork_name_label">Fork Maintainer</string>
+    <string name="author_info_fork_name_value">wisely-leo</string>
+    <string name="author_info_fork_repo_label">Fork Repository</string>
+    <string name="author_info_fork_repo_value">https://github.com/wisely-leo/deepkey</string>
     <string name="author_info_bilibili_label">Bilibili</string>
     <string name="author_info_bilibili_value">https://space.bilibili.com/44988197</string>
     <string name="author_info_note_label">Author\'s Note</string>
