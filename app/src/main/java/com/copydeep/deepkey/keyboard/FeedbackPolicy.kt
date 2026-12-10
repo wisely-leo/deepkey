@@ -43,6 +43,12 @@ enum class FeedbackEvent(
     SELECTION_TICK(HapticStyle.SELECTION_TICK, null),
     /** Silent confirmation when a long-press modal or trackpad activates. */
     LONG_PRESS_OPEN(HapticStyle.KEY_TAP, null),
+    /**
+     * Candidate committed from the strip/panel. Carries both the standard key
+     * click and the key-tap haptic so it follows the app's own sound/haptic
+     * toggles instead of firing unconditionally.
+     */
+    CANDIDATE_COMMIT(HapticStyle.KEY_TAP, KeySound.STANDARD),
 }
 
 /**
@@ -73,6 +79,7 @@ object FeedbackPolicy {
      */
     fun eventForKey(type: KeyType): FeedbackEvent = when (type) {
         KeyType.CHAR,
+        KeyType.NINE_KEY,
         KeyType.KAOMOJI,
         -> FeedbackEvent.KEY_STANDARD
 

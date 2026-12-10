@@ -7,6 +7,12 @@ enum class Plane { LETTERS, NUMBERS, SYMBOLS }
 
 enum class KeyType {
     CHAR,
+    /**
+     * Key of the simple nine-key grid. A single tap commits the first entry of
+     * [KeySpec.chars]; repeated taps inside the multi-tap window cycle through
+     * the rest (a -> b -> c), like a phone keypad.
+     */
+    NINE_KEY,
     SHIFT,
     DELETE,
     SPACE,
@@ -53,8 +59,9 @@ object KeyboardLayout {
         plane: Plane,
         mode: InputMode = InputMode.ENGLISH,
         layout: LayoutSpec,
+        nineKey: Boolean = false,
     ): List<List<KeySpec>> = when (plane) {
-        Plane.LETTERS -> letterRows(layout, mode)
+        Plane.LETTERS -> if (nineKey) nineKeyRows(layout, mode) else letterRows(layout, mode)
         Plane.NUMBERS -> if (mode == InputMode.ENGLISH) {
             englishNumberRows(layout)
         } else {
@@ -74,6 +81,95 @@ object KeyboardLayout {
         landscape: Boolean = false,
     ): List<List<KeySpec>> =
         rows(plane, mode, KeyboardStyles.forLandscape(landscape).layout)
+
+    /** Letters carried by each nine-key digit, in multi-tap order. */
+    private val NINE_KEY_LETTERS: Map<String, List<String>> = mapOf(
+        "1" to listOf("1"),
+        "2" to listOf("a", "b", "c"),
+        "3" to listOf("d", "e", "f"),
+        "4" to listOf("g", "h", "i"),
+        "5" to listOf("j", "k", "l"),
+        "6" to listOf("m", "n", "o"),
+        "7" to listOf("p", "q", "r", "s"),
+        "8" to listOf("t", "u", "v"),
+        "9" to listOf("w", "x", "y", "z"),
+    )
+
+    /**
+     * Simple nine-key (phone keypad) grid: three wide digit columns over a
+     * five-slot function row (123 / globe / space / return / delete). Every key
+     * is positioned in the same reference space as the QWERTY rows, so the
+     * existing scaleX math and row pitches stay untouched.
+     */
+    private fun nineKeyRows(spec: LayoutSpec, mode: InputMode): List<List<KeySpec>> {
+        val gap = (spec.keyPitch - spec.keyWidth).coerceAtLeast(6f)
+        val margin = spec.outerMargin
+        val digitWidth = (spec.referenceWidth - margin * 2 - gap * 2) / 3f
+        val functionWidth = (spec.referenceWidth - margin * 2 - gap * 4) / 5f
+
+        fun digitX(column: Int) = margin + column * (digitWidth + gap)
+        fun functionX(slot: Int) = margin + slot * (functionWidth + gap)
+
+        fun digitKey(digit: String, row: Int, column: Int): KeySpec {
+            val letters = NINE_KEY_LETTERS.getValue(digit)
+            return KeySpec(
+                id = "nine:$digit",
+                type = KeyType.NINE_KEY,
+                label = "$digit ${letters.joinToString("")}",
+                chars = letters,
+                xRef = digitX(column),
+                widthRef = digitWidth,
+                row = row,
+            )
+        }
+
+        val digitRows = listOf("123", "456", "789").mapIndexed { row, digits ->
+            digits.mapIndexed { column, digit -> digitKey(digit.toString(), row, column) }
+        }
+
+        val functionRow = listOf(
+            KeySpec(
+                id = "switch_numbers",
+                type = KeyType.SWITCH_NUMBERS,
+                label = "123",
+                xRef = functionX(0),
+                widthRef = functionWidth,
+                row = 3,
+            ),
+            KeySpec(
+                id = "language",
+                type = KeyType.LANGUAGE,
+                xRef = functionX(1),
+                widthRef = functionWidth,
+                row = 3,
+            ),
+            KeySpec(
+                id = "space",
+                type = KeyType.SPACE,
+                label = if (mode.isChinese) "空格" else "space",
+                xRef = functionX(2),
+                widthRef = functionWidth,
+                row = 3,
+            ),
+            KeySpec(
+                id = "return",
+                type = KeyType.RETURN,
+                label = if (mode.isChinese) "换行" else "return",
+                xRef = functionX(3),
+                widthRef = functionWidth,
+                row = 3,
+            ),
+            KeySpec(
+                id = "delete",
+                type = KeyType.DELETE,
+                xRef = functionX(4),
+                widthRef = functionWidth,
+                row = 3,
+            ),
+        )
+
+        return digitRows + listOf(functionRow)
+    }
 
     private fun accentRow(mode: InputMode, base: String): AccentRow? = when (mode) {
         InputMode.ENGLISH -> AccentRows.forBase(base)

@@ -242,7 +242,7 @@ class CandidateTouchController(private val view: KeyboardView) {
             val mode = view.stripMode
             val text = view.suggestions[pressedIndex]
             collapsePanel()
-            view.feedback(FeedbackEvent.HAPTIC_TAP)
+            view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
             when (mode) {
                 KeyboardView.StripMode.KAOMOJI ->
                     view.listener?.onKaomojiSelected(text)
@@ -424,7 +424,7 @@ class CandidateTouchController(private val view: KeyboardView) {
         resetSuggestionTouch()
         view.invalidate()
         if (!scrolled && !cancelled && commitIndex in view.suggestions.indices) {
-            view.feedback(FeedbackEvent.HAPTIC_TAP)
+            view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
             when (mode) {
                 KeyboardView.StripMode.KAOMOJI ->
                     view.listener?.onKaomojiSelected(view.suggestions[commitIndex])

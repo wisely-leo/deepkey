@@ -38,6 +38,9 @@ import com.copydeep.deepkey.keyboard.style.KeyboardEnvironment
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
 import com.copydeep.deepkey.keyboard.tuning.KeyboardTuning
 
+/** How long a nine-key digit keeps cycling its letter group after a tap. */
+private const val NINE_KEY_TAP_MS = 800L
+
 class KeyboardView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -63,6 +66,8 @@ class KeyboardView @JvmOverloads constructor(
         fun onEmojiMenuSelected() {}
         /** Hide was chosen from the globe long-press menu. */
         fun onHideKeyboardMenuSelected() {}
+        /** Nine-key / full-keyboard switch chosen from the globe long-press menu. */
+        fun onNineKeyToggle() {}
         /** Inserts one emoji from the emoji page. */
         fun onEmoji(text: String) {}
         /** The emoji page returned to the letters page. */
@@ -861,10 +866,18 @@ class KeyboardView @JvmOverloads constructor(
         if (settings == sanitized) return
         val appearanceChanged = !settings.hasSameAppearance(sanitized)
         val blurToggled = settings.colorOSBlurEnabled != sanitized.colorOSBlurEnabled
+        val layoutChanged = settings.nineKeyEnabled != sanitized.nineKeyEnabled
         settings = sanitized
         feedbackController.updateSettings(sanitized.feedbackSettings)
         // Attach or release the blur layer right away so the toggle feels instant.
         if (blurToggled) syncBackdrop()
+        // Nine-key vs QWERTY only changes the letters plane, so it must rebuild
+        // even when no appearance metric changed.
+        if (layoutChanged) {
+            resetNineKeyTap()
+            rebuild()
+            invalidate()
+        }
         if (!appearanceChanged) return
         environmentDirty = true
         applyEnvironment(
@@ -917,7 +930,7 @@ class KeyboardView @JvmOverloads constructor(
 
     private fun rebuild() {
         val result = ArrayList<KeyRect>()
-        for (row in KeyboardLayout.rows(plane, inputMode, metrics.layout)) {
+        for (row in KeyboardLayout.rows(plane, inputMode, metrics.layout, settings.nineKeyEnabled)) {
             for (key in row) {
                 val drawn = if (isChineseInputState() && key.type == KeyType.SPACE) {
                     key.copy(label = "选定")
@@ -1303,9 +1316,50 @@ class KeyboardView @JvmOverloads constructor(
         return true
     }
 
+    /**
+     * Multi-tap bookkeeping for the nine-key grid: the id of the digit key that
+     * is currently cycling, its letter index and the time of the last tap.
+     */
+    private var nineKeyTapId: String? = null
+    private var nineKeyTapCycle = 0
+    private var nineKeyTapAt = 0L
+
+    /** True while the nine-key grid replaces the QWERTY letters plane. */
+    internal val isNineKeyActive: Boolean
+        get() = settings.nineKeyEnabled
+
+    /** Drops the pending multi-tap so the next digit tap starts at its first letter. */
+    internal fun resetNineKeyTap() {
+        nineKeyTapId = null
+        nineKeyTapCycle = 0
+        nineKeyTapAt = 0L
+    }
+
+    /**
+     * Commits the next letter of [key]'s multi-tap group. A second tap on the
+     * same digit inside the tap window replaces the previous letter (delete +
+     * insert) so one tap group always leaves exactly one letter in the editor.
+     */
+    private fun commitNineKey(key: KeySpec) {
+        val letters = key.chars
+        if (letters.isEmpty()) return
+        val now = SystemClock.uptimeMillis()
+        val repeated = key.id == nineKeyTapId && now - nineKeyTapAt <= NINE_KEY_TAP_MS
+        nineKeyTapCycle = if (repeated) (nineKeyTapCycle + 1) % letters.size else 0
+        nineKeyTapId = key.id
+        nineKeyTapAt = now
+        if (repeated) listener?.onDelete()
+        listener?.onChar(letters[nineKeyTapCycle])
+        shift.onCharCommitted()
+    }
+
     internal fun performKey(item: KeyRect, pendingChar: String? = null) {
         val key = item.key
+        // Any other key ends the multi-tap run so a later digit tap cannot
+        // delete committed candidates, spaces or returns.
+        if (key.type != KeyType.NINE_KEY) resetNineKeyTap()
         when (key.type) {
+            KeyType.NINE_KEY -> commitNineKey(key)
             KeyType.CHAR -> {
                 val text = pendingChar ?: labelOf(key)
                 val shouldReturn = plane != Plane.LETTERS &&

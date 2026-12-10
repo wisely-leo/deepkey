@@ -33,6 +33,7 @@ class FeedbackPolicyTest {
             val event = FeedbackPolicy.eventForKey(type)
             when (type) {
                 KeyType.CHAR,
+                KeyType.NINE_KEY,
                 KeyType.KAOMOJI,
                 -> {
                     assertEquals(FeedbackEvent.KEY_STANDARD, event)
@@ -169,10 +170,8 @@ class FeedbackPolicyTest {
         }
 
         assertEquals(emptyList<HapticStyle>(), haptics)
-        assertEquals(
-            listOf(KeySound.STANDARD, KeySound.MODIFIER, KeySound.DELETE),
-            player.played,
-        )
+        // Every event that carries a sound must still play it while haptics are off.
+        assertEquals(FeedbackEvent.entries.mapNotNull { it.sound }, player.played)
     }
 
     @Test

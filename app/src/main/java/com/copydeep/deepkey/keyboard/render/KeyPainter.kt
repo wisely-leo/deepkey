@@ -144,6 +144,40 @@ class KeyPainter(
                 )
             }
 
+            // Phone-keypad face: the digit on top, its letter group underneath.
+            KeyType.NINE_KEY -> {
+                val label = KeyLabels.displayLabelOf(key, state.plane, state.shiftState)
+                val digit = label.substringBefore(' ')
+                val letters = label.substringAfter(' ', "")
+                val text = paints.text
+                text.color = theme.text
+                text.typeface = paints.typefaceRegular
+                text.alpha = contentAlpha
+                val centerX = rect.centerX()
+                val digitSize = metrics.fontSizePx * 0.92f
+                val lettersSize = metrics.fontSizePx * 0.40f
+                text.textSize = digitSize
+                val digitWidth = text.measureText(digit)
+                canvas.drawText(
+                    digit,
+                    centerX - digitWidth / 2f,
+                    rect.centerY() + digitSize * 0.34f - lettersSize * 0.45f,
+                    text,
+                )
+                if (letters.isNotEmpty()) {
+                    text.textSize = lettersSize
+                    text.alpha = (contentAlpha * 0.72f).toInt().coerceIn(0, 255)
+                    val lettersWidth = text.measureText(letters)
+                    canvas.drawText(
+                        letters,
+                        centerX - lettersWidth / 2f,
+                        rect.bottom - metrics.appearance.cap.labelInsetPx,
+                        text,
+                    )
+                    text.alpha = contentAlpha
+                }
+            }
+
             KeyType.SPACE,
             KeyType.SWITCH_NUMBERS,
             KeyType.SWITCH_SYMBOLS,
