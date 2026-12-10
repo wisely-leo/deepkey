@@ -46,7 +46,7 @@ class KeyGestureCoordinator(
                 keepPointerId = pointerId,
             )
             view.feedback(FeedbackPolicy.eventForKey(key.key.type))
-            view.planeSwitch.begin(pointerId, switchPlane, x, y)
+            view.planeSwitch.begin(pointerId, switchPlane, x, y, key.key.id)
             return
         }
         // A second finger on Shift, Delete, or Space while one already owns it is ignored.

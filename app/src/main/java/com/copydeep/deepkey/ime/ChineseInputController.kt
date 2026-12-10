@@ -74,6 +74,27 @@ class ChineseInputController(
         return true
     }
 
+    /**
+     * Replaces the whole pinyin buffer at once (nine-key T9). Unlike
+     * [inputChar] this rebuilds the composition from scratch, so deleting a
+     * digit or switching to another reading cannot leave stale letters behind.
+     * An empty [pinyin] drops the composition but keeps the engine clean.
+     */
+    fun setPinyin(pinyin: String): Boolean {
+        if (!isChineseMode() || !canCompose()) return false
+        val session = sessionProvider() ?: return false
+        val state = session.restoreChinese(pinyin)
+        if (state == null || state.text.isEmpty()) {
+            editor.clearComposing()
+            clearPending()
+            if (isChineseMode()) showCandidates(emptyList())
+            return true
+        }
+        editor.setComposingText(state.text)
+        remember(state)
+        return true
+    }
+
     /** Commits the current candidate (Space). */
     fun space(): Boolean = commitPending()
 

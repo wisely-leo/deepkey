@@ -92,6 +92,9 @@ object FeedbackPolicy {
         KeyType.SWITCH_SYMBOLS,
         KeyType.SWITCH_ALPHA,
         KeyType.LANGUAGE,
+        KeyType.T9_PINYIN,
+        KeyType.EMOJI_PAGE,
+        KeyType.KEYBOARD_STYLE,
         -> FeedbackEvent.KEY_MODIFIER
     }
 

@@ -2,6 +2,7 @@ package com.copydeep.deepkey.keyboard
 
 import com.copydeep.deepkey.keyboard.gesture.ShiftState
 import com.copydeep.deepkey.keyboard.render.KeyLabels
+import com.copydeep.deepkey.keyboard.style.KeyboardStyles
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -185,5 +186,202 @@ class KeyboardLayoutTest {
         assertEquals(262.77f, bottom[2].widthRef, 0.001f)
         assertEquals(84.3f, bottom[3].widthRef, 0.001f)
         assertTrue(bottom.last().xRef + bottom.last().widthRef <= 440f)
+    }
+
+    @Test
+    fun nineKeyGridStaysInsideTheContentBox() {
+        val layout = KeyboardStyles.forLandscape(false).layout
+        val right = layout.referenceWidth - layout.outerMargin
+        val rows = KeyboardLayout.rows(Plane.LETTERS, InputMode.CHINESE_PINYIN, layout, nineKey = true)
+        assertEquals("row count", 4, rows.size)
+        for (key in rows.flatten()) {
+            assertTrue(
+                "${key.id} starts before the margin: ${key.xRef}",
+                key.xRef >= layout.outerMargin - 0.01f,
+            )
+            assertTrue(
+                "${key.id} overflows the content box: ${key.xRef + key.widthRef} > $right",
+                key.xRef + key.widthRef <= right + 0.01f,
+            )
+        }
+        // The right helper column must really be on screen: delete, ^_^ and the
+        // two-row Return live there.
+        assertEquals(KeyType.DELETE, rows[0].last().type)
+        assertEquals(KeyType.RETURN, rows[2].last().type)
+        assertEquals("rowSpan", 2, rows[2].last().rowSpan)
+        // The bottom row ends next to the spanned Return, never under it.
+        assertTrue(rows[3].none { it.type == KeyType.RETURN })
+        // Pinyin nine-key faces carry letters only: digits belong to the
+        // numeric keypad.
+        val digits = rows.flatten().filter { it.type == KeyType.NINE_KEY }
+        assertEquals(8, digits.size)
+        assertTrue(
+            "digit key faces must not show numbers: ${digits.map { it.label }}",
+            digits.all { key -> key.label.none { it.isDigit() } },
+        )
+    }
+
+    @Test
+    fun englishKeepsQwertyEvenWithNineKeyEnabled() {
+        val layout = KeyboardStyles.forLandscape(false).layout
+        for (plane in Plane.entries) {
+            val nine = KeyboardLayout.rows(plane, InputMode.ENGLISH, layout, nineKey = true)
+            val qwerty = KeyboardLayout.rows(plane, InputMode.ENGLISH, layout, nineKey = false)
+            assertEquals("$plane rows", qwerty.size, nine.size)
+            assertEquals(
+                "$plane keys stay QWERTY",
+                qwerty.flatten().map { it.id },
+                nine.flatten().map { it.id },
+            )
+        }
+    }
+
+    @Test
+    fun chineseNineKeyNumericPadIsAPhoneDialer() {
+        val layout = KeyboardStyles.forLandscape(false).layout
+        val rows = KeyboardLayout.rows(Plane.NUMBERS, InputMode.CHINESE_PINYIN, layout, nineKey = true)
+        assertEquals("row count", 4, rows.size)
+        val digits = rows.flatten()
+            .filter { it.type == KeyType.CHAR }
+            .mapNotNull { key -> key.chars.firstOrNull()?.takeIf { it.length == 1 && it[0].isDigit() } }
+        assertEquals(listOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9"), digits.sorted())
+        // 拼音 goes back to the pinyin grid, 更多 opens the symbols page.
+        assertEquals(KeyType.SWITCH_ALPHA, rows[0].first().type)
+        assertEquals(KeyType.SWITCH_SYMBOLS, rows[1].last().type)
+        assertEquals("更多", rows[1].last().label)
+        // The emoji key takes the ABC slot on both nine-key grids.
+        assertEquals(KeyType.EMOJI_PAGE, rows[2].first().type)
+        // Every key stays inside the content box, like the letters grid.
+        val right = layout.referenceWidth - layout.outerMargin
+        for (key in rows.flatten()) {
+            assertTrue(
+                "${key.id} overflows the content box: ${key.xRef + key.widthRef} > $right",
+                key.xRef + key.widthRef <= right + 0.01f,
+            )
+        }
+    }
+
+    @Test
+    fun numericMoreKeyOpensTheExtendedSymbolPage() {
+        val layout = KeyboardStyles.forLandscape(false).layout
+        val rows = KeyboardLayout.rows(
+            plane = Plane.SYMBOLS,
+            mode = InputMode.CHINESE_PINYIN,
+            layout = layout,
+            moreSymbols = true,
+        )
+        // Same 5x4 keypad frame as the numeric grid.
+        assertEquals(4, rows.size)
+        assertEquals(5, rows[0].size)
+        assertEquals(5, rows[1].size)
+        assertEquals(5, rows[2].size)
+        assertEquals(4, rows[3].size)
+
+        // Helper columns stay where the numeric grid puts them.
+        assertEquals(KeyType.SWITCH_ALPHA, rows[0][0].type)
+        assertEquals("拼音", rows[0][0].label)
+        assertEquals(KeyType.DELETE, rows[0][4].type)
+        assertEquals("#@¥", rows[1][0].label)
+        assertEquals("更多", rows[1][4].label)
+        assertEquals("ABC", rows[2][0].label)
+        assertEquals(KeyType.EMOJI_PAGE, rows[3][0].type)
+
+        // The twelve middle cells: eleven symbols plus the space bar.
+        val symbols = rows
+            .flatMap { row -> row.filter { it.type == KeyType.CHAR } }
+            .mapNotNull { it.chars.firstOrNull() }
+        assertEquals(
+            listOf("¥", "°C", "%", "!", "+", "-", ":", "/", "=", ".", "—"),
+            symbols,
+        )
+        val space = rows[3].last()
+        assertEquals(KeyType.SPACE, space.type)
+
+        // Return spans the last two rows on the right helper column.
+        val returnKey = rows[2].last()
+        assertEquals(KeyType.RETURN, returnKey.type)
+        assertEquals(2, returnKey.rowSpan)
+
+        val right = layout.referenceWidth - layout.outerMargin
+        for (key in rows.flatten()) {
+            assertTrue(
+                "${key.id} overflows the content box: ${key.xRef + key.widthRef} > $right",
+                key.xRef + key.widthRef <= right + 0.01f,
+            )
+            assertTrue(
+                "${key.id} starts before the left margin: ${key.xRef}",
+                key.xRef >= layout.outerMargin - 0.01f,
+            )
+        }
+
+        // Without `更多` the regular Chinese symbol page is untouched.
+        val plain = KeyboardLayout.rows(Plane.SYMBOLS, InputMode.CHINESE_PINYIN, layout)
+        assertEquals(4, plain.size)
+        assertTrue(plain.flatten().any { it.chars.firstOrNull() == "【" })
+    }
+
+    /**
+     * Every letter key on the pinyin nine-key grid must carry `nine:<digit>`;
+     * the service reads the digit out of that id, so a typo here silently kills
+     * one key on the device.
+     */
+    @Test
+    fun everyNineKeyCarriesItsDigit() {
+        val rows = KeyboardLayout.rows(
+            plane = Plane.LETTERS,
+            mode = InputMode.CHINESE_PINYIN,
+            layout = KeyboardStyles.forLandscape(false).layout,
+            nineKey = true,
+        )
+        val nine = rows.flatten().filter { it.type == KeyType.NINE_KEY }
+        assertEquals(
+            listOf("2", "3", "4", "5", "6", "7", "8", "9"),
+            nine.map { it.id.substringAfter(':') }.sorted(),
+        )
+        for (key in nine) {
+            assertTrue("${key.id} must be nine:<2..9>", Regex("nine:[2-9]").matches(key.id))
+            assertTrue("${key.id} must carry its letters", key.chars.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun thePunctuationKeyCyclesFourChineseMarks() {
+        val rows = KeyboardLayout.rows(
+            plane = Plane.LETTERS,
+            mode = InputMode.CHINESE_PINYIN,
+            layout = KeyboardStyles.forLandscape(false).layout,
+            nineKey = true,
+        )
+        val punct = rows.flatten().first { it.id == "punct" }
+        // The face stays ",。?!" while the key commits the first mark; the
+        // other three are reachable by a repeated tap, by the readings row and
+        // by the long-press bubble.
+        assertEquals(",。?!", punct.label)
+        assertEquals(KeyType.CHAR, punct.type)
+        assertEquals(listOf("，"), punct.chars)
+        assertEquals(listOf("，", "。", "？", "！"), punct.tapChars)
+        val bubble = punct.accentRows.getValue("，")
+        assertEquals(
+            listOf("，", "。", "？", "！"),
+            listOf(bubble.anchor) + bubble.left + bubble.right,
+        )
+        assertEquals(4, bubble.size)
+    }
+
+    @Test
+    fun otherNineKeyLettersDoNotCycle() {
+        val rows = KeyboardLayout.rows(
+            plane = Plane.LETTERS,
+            mode = InputMode.CHINESE_PINYIN,
+            layout = KeyboardStyles.forLandscape(false).layout,
+            nineKey = true,
+        )
+        for (key in rows.flatten()) {
+            if (key.id == "punct") continue
+            assertTrue(
+                "${key.id} must commit once",
+                key.tapChars.isEmpty(),
+            )
+        }
     }
 }

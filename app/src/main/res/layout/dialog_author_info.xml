@@ -139,6 +139,72 @@
                     android:background="@color/ios_divider" />
 
                 <LinearLayout
+                    android:id="@+id/author_row_fork_name"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clickable="false"
+                    android:focusable="true"
+                    android:foreground="?android:attr/selectableItemBackground"
+                    android:longClickable="true"
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="11dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="11dp">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/author_info_fork_name_label"
+                        android:textColor="@color/ios_text_secondary"
+                        android:textSize="12sp" />
+                    <TextView
+                        android:id="@+id/author_value_fork_name"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/author_info_fork_name_value"
+                        android:textColor="@color/ios_text_primary"
+                        android:textSize="14sp" />
+                </LinearLayout>
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:layout_marginStart="14dp"
+                    android:background="@color/ios_divider" />
+                <LinearLayout
+                    android:id="@+id/author_row_fork_repo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clickable="false"
+                    android:focusable="true"
+                    android:foreground="?android:attr/selectableItemBackground"
+                    android:longClickable="true"
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="11dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="11dp">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/author_info_fork_repo_label"
+                        android:textColor="@color/ios_text_secondary"
+                        android:textSize="12sp" />
+                    <TextView
+                        android:id="@+id/author_value_fork_repo"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/author_info_fork_repo_value"
+                        android:textColor="@color/ios_text_primary"
+                        android:textSize="14sp" />
+                </LinearLayout>
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1px"
+                    android:layout_marginStart="14dp"
+                    android:background="@color/ios_divider" />
+                <LinearLayout
                     android:id="@+id/author_row_bilibili"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

@@ -54,6 +54,9 @@ class FeedbackPolicyTest {
                 KeyType.SWITCH_SYMBOLS,
                 KeyType.SWITCH_ALPHA,
                 KeyType.LANGUAGE,
+                KeyType.T9_PINYIN,
+                KeyType.EMOJI_PAGE,
+                KeyType.KEYBOARD_STYLE,
                 -> {
                     assertEquals(FeedbackEvent.KEY_MODIFIER, event)
                     assertEquals(KeySound.MODIFIER, event.sound)

@@ -11,6 +11,7 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import com.copydeep.deepkey.ime.chinese.PendingChineseEngine
 import com.copydeep.deepkey.ime.chinese.RimeAssets
+import com.copydeep.deepkey.ime.chinese.T9Pinyin
 import com.copydeep.deepkey.ime.clipboard.ClipboardCoordinator
 import com.copydeep.deepkey.ime.clipboard.ClipboardEntry
 import com.copydeep.deepkey.ime.clipboard.ClipboardTab
@@ -56,6 +57,24 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     private lateinit var inputModeStore: InputModeStore
     private lateinit var settingsStore: KeyboardSettingsStore
     private var currentSettings: KeyboardSettings = KeyboardSettings.Default
+
+    // Nine-key Chinese (T9): the digits typed on the keypad, the pinyin
+    // readings they expand to, and which reading `选拼音` is currently showing.
+    private val t9Digits = StringBuilder()
+    private var t9Spellings: List<String> = emptyList()
+    private var t9SpellingIndex = 0
+
+    /** Readings as shown in the strip: the selected one first, so it is highlighted. */
+    private var t9StripReadings: List<String> = emptyList()
+
+    /** Digits covered by the reading currently shown (a prefix while typing). */
+    private var t9ReadingDigits = 0
+
+    private companion object {
+        /** Cap on the T9 digit buffer so a held key cannot grow it forever. */
+        const val MAX_T9_DIGITS = 24
+    }
+
     private val settingsListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (KeyboardSettingsStore.isSettingsKey(key)) {
@@ -225,6 +244,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
             connectionProvider = { currentInputConnection },
             inputTuning = tuning.input,
             chinesePredictorProvider = { chinesePredictor },
+            punctPickerActive = { punctPickerOpen },
         )
         navigation = NavigationStateController(
             host = object : NavigationStateController.Host {
@@ -401,10 +421,13 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
         chineseLearning.reset()
         keyboardShown = true
         chineseInput.onStartInputView(fieldKey)
+        resetT9()
 
         suggestions.onEditorInfoChanged(info)
         if (!::keyboardView.isInitialized) return
         keyboardView.exitKaomoji(notify = false)
+        // A new field never inherits the punctuation candidate picker.
+        keyboardView.dismissPunctCandidates()
         keyboardView.onEditorInfo(info)
         keyboardView.theme = KeyboardTheme.from(this)
         syncSettingsAndMode(settingsStore.load(), persistResolved = true, refreshView = true)
@@ -465,6 +488,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     override fun onFinishInputView(finishingInput: Boolean) {
         keyboardShown = false
         chineseInput.onFinishInputView()
+        resetT9()
         if (::keyboardView.isInitialized) {
             keyboardView.dismissToast()
             keyboardView.exitKaomoji(notify = false)
@@ -543,6 +567,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
             return
         }
         chineseLearning.reset()
+        resetT9()
         inputController.commit(text)
         suggestions.refresh()
     }
@@ -566,6 +591,12 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
 
     override fun onDelete(): Boolean {
         keyboardView.exitKaomoji(notify = false)
+        // Nine-key Chinese: dropping a digit re-expands the whole reading.
+        if (t9Digits.isNotEmpty()) {
+            t9Digits.setLength(t9Digits.length - 1)
+            applyT9Digits()
+            return true
+        }
         if (chineseInput.delete()) {
             suggestions.refresh()
             return true
@@ -578,6 +609,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
 
     override fun onSpace() {
         keyboardView.exitKaomoji(notify = false)
+        resetT9()
         if (chineseInput.space()) {
             suggestions.refresh()
             return
@@ -598,6 +630,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
 
     override fun onReturn() {
         keyboardView.exitKaomoji(notify = false)
+        resetT9()
         chineseLearning.reset()
         // The Chinese letters-page input state is iOS's 确认 key: commit only
         // the typed letters. No candidate, no editor action, no newline. On
@@ -661,6 +694,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
             chineseInput.commitTypedLetters()
             chineseInput.reset()
         }
+        resetT9()
         inputMode = next
         inputModeStore.save(next)
         if (::keyboardView.isInitialized) {
@@ -678,6 +712,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
 
     override fun onEmojiMenuSelected() {
         keyboardView.exitKaomoji(notify = false)
+        resetT9()
         // The emoji page has no composing/candidate UI. Commit the typed
         // letters exactly like the Chinese 确认 key: no candidate, no newline.
         chineseInput.commitTypedLetters()
@@ -698,6 +733,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
 
     override fun onHideKeyboardMenuSelected() {
         keyboardView.exitKaomoji(notify = false)
+        resetT9()
         chineseInput.commitTypedLetters()
         suggestions.refresh()
         requestHideSelf(0)
@@ -709,7 +745,72 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
      * keyboard restarts; the preference listener applies it to the live view.
      */
     override fun onNineKeyToggle() {
+        resetT9()
         settingsStore.saveNineKeyEnabled(!currentSettings.nineKeyEnabled)
+    }
+
+    /**
+     * Nine-key Chinese: appends one keypad digit and re-expands the buffer into
+     * pinyin spellings, driving the rime engine with the shortest reading.
+     */
+    override fun onT9Digit(digit: String) {
+        if (!keyboardView.isNineKeyActive || !inputMode.isChinese) return
+        if (digit.isEmpty() || t9Digits.length >= MAX_T9_DIGITS) return
+        t9Digits.append(digit)
+        applyT9Digits()
+    }
+
+    /** `选拼音`: cycle to the next pinyin reading of the same digit buffer. */
+    override fun onT9NextSpelling() {
+        if (t9Spellings.size <= 1) return
+        t9SpellingIndex = (t9SpellingIndex + 1) % t9Spellings.size
+        pushT9Spelling()
+    }
+
+    /** Picks one reading from the strip (the readings are listed before candidates). */
+    private fun selectT9Reading(reading: String) {
+        val index = t9Spellings.indexOf(reading)
+        if (index < 0 || index == t9SpellingIndex) return
+        t9SpellingIndex = index
+        pushT9Spelling()
+    }
+
+    private fun applyT9Digits() {
+        val readings = T9Pinyin.readings(t9Digits.toString())
+        t9Spellings = readings.map { it.first }
+        // While the last syllable is unfinished only a prefix segments, so the
+        // reading covers fewer digits than the buffer; a commit keeps the tail.
+        t9ReadingDigits = readings.firstOrNull()?.second ?: 0
+        t9SpellingIndex = 0
+        if (t9Spellings.isEmpty()) {
+            // No pinyin matches yet (e.g. a lone incompatible digit): keep the
+            // buffer and drop the composition so the next digit can match.
+            t9StripReadings = emptyList()
+            keyboardView.setPinyinReadings(emptyList())
+            chineseInput.setPinyin("")
+            suggestions.refresh()
+            return
+        }
+        pushT9Spelling()
+    }
+
+    private fun pushT9Spelling() {
+        val spelling = t9Spellings.getOrNull(t9SpellingIndex) ?: return
+        // The readings keep the order the expander produced; the row highlights
+        // the selected one, scrolls it into view and tapping another switches.
+        t9StripReadings = t9Spellings
+        keyboardView.setPinyinReadings(t9StripReadings, t9SpellingIndex)
+        chineseInput.setPinyin(spelling)
+        suggestions.refresh()
+    }
+
+    private fun resetT9() {
+        t9Digits.setLength(0)
+        t9Spellings = emptyList()
+        t9SpellingIndex = 0
+        t9ReadingDigits = 0
+        t9StripReadings = emptyList()
+        keyboardView.setPinyinReadings(emptyList())
     }
 
     override fun onEmoji(text: String) {
@@ -802,9 +903,49 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
         suggestions.refresh()
     }
 
+    /** True while the `,。?!` picker owns the candidate strip. */
+    private var punctPickerOpen = false
+
+    /**
+     * The nine-key `,。?!` key handed its four marks to the candidate strip. The
+     * picker owns the strip until a mark is committed or the user moves on, so
+     * `suggestions.refresh()` leaves it alone (see [punctPickerOpen]).
+     */
+    override fun onPunctPicker(marks: List<String>, selected: Int) {
+        if (marks.isEmpty()) return
+        punctPickerOpen = true
+        if (!keyboardView.suggestionBarVisible) keyboardView.setSuggestionBarVisible(true)
+        keyboardView.setChineseCandidates(marks)
+        keyboardView.selectStripCandidate(selected)
+    }
+
+    override fun onPunctPickerDismissed() {
+        if (!punctPickerOpen) return
+        punctPickerOpen = false
+        suggestions.refresh()
+    }
+
+    override fun onPinyinSelected(index: Int) {
+        keyboardView.resetNineKeyTap()
+        val reading = t9StripReadings.getOrNull(index) ?: return
+        selectT9Reading(reading)
+    }
     override fun onCandidate(index: Int) {
         keyboardView.resetNineKeyTap()
+        if (index < 0) return
         if (!chineseInput.selectCandidate(index)) return
+        // A partially typed syllable only matched its prefix: keep the tail so
+        // the next digits continue the same word instead of restarting.
+        val remaining = if (t9ReadingDigits in 1 until t9Digits.length) {
+            t9Digits.substring(t9ReadingDigits)
+        } else {
+            ""
+        }
+        resetT9()
+        if (remaining.isNotEmpty()) {
+            t9Digits.append(remaining)
+            applyT9Digits()
+        }
         suggestions.refresh()
     }
 
@@ -812,6 +953,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
         if (!inputMode.isChinese) return
         keyboardView.resetNineKeyTap()
         keyboardView.exitKaomoji(notify = false)
+        resetT9()
         val before = currentInputConnection?.getTextBeforeCursor(
             ChinesePredictor.CONTEXT_CHARS,
             0,

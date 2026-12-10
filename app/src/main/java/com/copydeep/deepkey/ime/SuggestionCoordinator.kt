@@ -24,6 +24,8 @@ class SuggestionCoordinator(
     private val connectionProvider: () -> InputConnection?,
     private val inputTuning: InputTuning = InputTuning(),
     private val chinesePredictorProvider: () -> ChinesePredictor? = { null },
+    /** True while the punctuation picker owns the candidate strip. */
+    private val punctPickerActive: () -> Boolean = { false },
 ) {
 
     fun onEditorInfoChanged(info: EditorInfo) {
@@ -95,12 +97,17 @@ class SuggestionCoordinator(
         if (chinese) {
             val eligible = SuggestionEligibility.allowsChinese(info.inputType)
             view.setSuggestionBarVisible(eligible)
+            // The punctuation picker borrowed the strip: keep its four marks
+            // instead of replacing them with candidates or predictions.
+            if (punctPickerActive()) return
             if (!eligible) {
                 view.setChineseCandidates(emptyList())
                 return
             }
             val composingCandidates = session?.chineseComposing?.candidates
             if (composingCandidates != null) {
+                // Only candidates that match the selected reading; the readings
+                // themselves live on their own row above the strip.
                 view.setChineseCandidates(composingCandidates)
             } else if (view.plane == Plane.LETTERS) {
                 val predictor = chinesePredictorProvider()

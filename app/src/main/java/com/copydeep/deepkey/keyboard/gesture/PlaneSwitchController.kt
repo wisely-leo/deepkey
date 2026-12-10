@@ -24,7 +24,8 @@ class PlaneSwitchController(private val host: Host) {
 
         fun keyTypeAt(index: Int): KeyType
         fun dismissPopup()
-        fun setPlane(plane: Plane)
+        /** [keyId] is the switch key that started the gesture (e.g. more_symbols). */
+        fun setPlane(plane: Plane, keyId: String? = null)
 
         /** Shows the character callout and schedules its long-press menu when present. */
         fun previewCharKey(pointerId: Int, keyIndex: Int, x: Float, y: Float)
@@ -38,6 +39,7 @@ class PlaneSwitchController(private val host: Host) {
     private data class State(
         val pointerId: Int,
         val returnPlane: Plane,
+        val keyId: String?,
         val downX: Float,
         val downY: Float,
         var targetIndex: Int = -1,
@@ -58,15 +60,22 @@ class PlaneSwitchController(private val host: Host) {
     /** Key index currently previewed by the slide, or -1. */
     val targetKeyIndex: Int get() = state?.targetIndex ?: -1
 
-    fun begin(pointerId: Int, targetPlane: Plane, x: Float, y: Float) {
+    fun begin(
+        pointerId: Int,
+        targetPlane: Plane,
+        x: Float,
+        y: Float,
+        keyId: String? = null,
+    ) {
         host.dismissPopup()
         state = State(
             pointerId = pointerId,
             returnPlane = host.currentPlane,
+            keyId = keyId,
             downX = x,
             downY = y,
         )
-        host.setPlane(targetPlane)
+        host.setPlane(targetPlane, keyId)
         host.invalidate()
     }
 
