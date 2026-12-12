@@ -44,13 +44,25 @@ interface ChineseEngine {
     companion object {
         const val MAX_BUFFER = 64
 
-        /** Keeps only lowercase ASCII pinyin letters, capped at [MAX_BUFFER]. */
+        /**
+         * Keeps lowercase ASCII pinyin letters and single syllable separators,
+         * capped at [MAX_BUFFER]. Repeated separators collapse and a leading or
+         * trailing one is dropped, so a buffer that carries a manual
+         * segmentation (`xi'an`) is still a valid rime spelling.
+         */
         fun sanitizePinyinBuffer(buffer: String): String =
             buildString(buffer.length.coerceAtMost(MAX_BUFFER)) {
                 for (ch in buffer) {
                     val lower = ch.lowercaseChar()
-                    if (lower in 'a'..'z' && length < MAX_BUFFER) append(lower)
+                    when {
+                        lower in 'a'..'z' -> {
+                            if (length < MAX_BUFFER) append(lower)
+                        }
+                        lower == '\'' && isNotEmpty() && last() != '\'' && length < MAX_BUFFER ->
+                            append(lower)
+                    }
                 }
+                while (isNotEmpty() && last() == '\'') setLength(length - 1)
             }
     }
 }

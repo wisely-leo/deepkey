@@ -17,6 +17,7 @@ import com.copydeep.deepkey.ime.clipboard.ClipboardTab
 import com.copydeep.deepkey.ime.emoji.EmojiCategory
 import com.copydeep.deepkey.ime.emoji.EmojiData
 import com.copydeep.deepkey.ime.emoji.EmojiSection
+import com.copydeep.deepkey.keyboard.gesture.DeleteHoldController
 import com.copydeep.deepkey.keyboard.gesture.DeleteRepeatController
 import com.copydeep.deepkey.keyboard.gesture.PlaneSwitchController
 import com.copydeep.deepkey.keyboard.gesture.ShiftController
@@ -30,6 +31,8 @@ import com.copydeep.deepkey.keyboard.render.CandidateStripPainter
 import com.copydeep.deepkey.keyboard.render.ChinesePanelPainter
 import com.copydeep.deepkey.keyboard.render.ClipboardPagePainter
 import com.copydeep.deepkey.keyboard.render.ClipboardRenderState
+import com.copydeep.deepkey.keyboard.render.ComposingCaretBubblePainter
+import com.copydeep.deepkey.keyboard.render.DeleteHoldBubblePainter
 import com.copydeep.deepkey.keyboard.render.EmojiPagePainter
 import com.copydeep.deepkey.keyboard.render.KeyLabels
 import com.copydeep.deepkey.keyboard.render.KeyPainter
@@ -45,6 +48,9 @@ private const val NINE_KEY_TAP_MS = 800L
 
 /** `更多` on the numeric nine-key pad opens the keypad-shaped symbol page. */
 private const val MORE_SYMBOLS_KEY = "more_symbols"
+
+/** Fraction of a key height the finger must travel to pick a hold action. */
+private const val DELETE_HOLD_SLIDE_RATIO = 0.75f
 
 class KeyboardView @JvmOverloads constructor(
     context: Context,
@@ -62,6 +68,12 @@ class KeyboardView @JvmOverloads constructor(
             onChar(text)
         }
         fun onDelete(): Boolean
+
+        /** Long-press on Delete, slid up: wipe the whole editor. */
+        fun onClearText() {}
+
+        /** Long-press on Delete, slid down: restore the last deleted run. */
+        fun onUndoDelete() {}
         fun onSpace()
         fun onReturn()
         fun onLanguageSwitch()
@@ -73,6 +85,9 @@ class KeyboardView @JvmOverloads constructor(
         fun onHideKeyboardMenuSelected() {}
         /** Nine-key / full-keyboard switch chosen from the globe long-press menu. */
         fun onNineKeyToggle() {}
+
+        /** Long-press on Shift: force or remove a syllable break in the pinyin. */
+        fun onSyllableBreak() {}
         /** Nine-key digit committed while typing Chinese; handled by the T9 engine. */
         fun onT9Digit(digit: String) {}
         /** Nine-key `选拼音` key: cycle to the next pinyin reading of the digits. */
@@ -113,6 +128,11 @@ class KeyboardView @JvmOverloads constructor(
         /** The picker let go of the strip, so normal candidates may return. */
         fun onPunctPickerDismissed() {}
         fun onCandidate(index: Int)
+        /**
+         * The clipboard chip parked at the head of the candidate strip was
+         * tapped. The service owns the full copied text and commits it.
+         */
+        fun onClipboardPeekSelected() {}
         /** One Chinese next-word prediction selected while not composing. */
         fun onChinesePredictionSelected(text: String) {}
         /** The active keyboard plane (letters / numbers / symbols) changed. */
@@ -187,6 +207,29 @@ class KeyboardView @JvmOverloads constructor(
         private set
     internal var stripMode = StripMode.QUICKTYPE
         private set
+    /**
+     * Normal strip contents without the clipboard chip. Rebuilt on every
+     * [setStripItems] so a copied text can be prepended without leaking into
+     * candidate indexes.
+     */
+    private var stripBaseItems: List<String> = emptyList()
+    /** Display label of the copied text parked at the head of the strip. */
+    private var clipboardPeekText: String? = null
+    /** True only when [suggestions] actually starts with the clipboard chip. */
+    private var clipboardPeekVisible = false
+    internal val hasClipboardPeek: Boolean get() = clipboardPeekVisible
+    /** UI strip index -> index in [stripBaseItems]. The clipboard chip owns the
+     * strip on its own, so it is the only reachable index while it is up. */
+    internal fun stripBaseIndex(index: Int): Int =
+        if (clipboardPeekVisible) index - 1 else index
+
+    /** Bounds of the chip while it owns the strip; null when none is parked. */
+    internal fun clipboardChipBounds(scrollPx: Float, barHeight: Float): RectF? =
+        candidateLayouts.clipboardChipBounds(metrics, stripMode, suggestions, scrollPx, barHeight)
+
+    /** Hit-test for the lone clipboard chip, ignoring [stripBaseIndex]. */
+    internal fun clipboardChipIndexAt(x: Float, scrollPx: Float): Int =
+        candidateLayouts.clipboardChipIndexAt(x, metrics, stripMode, suggestions, scrollPx)
     private var kaomojiActive = false
     /** Plane chosen for the current field; language switches preserve it. */
     private var editorInitialPlane = Plane.LETTERS
@@ -215,6 +258,13 @@ class KeyboardView @JvmOverloads constructor(
     private val isKeyPressedCallback: (KeyRect) -> Boolean = ::isKeyPressed
     private val keyRenderState = KeyRenderState(isPressed = isKeyPressedCallback)
     private val stripPainter = CandidateStripPainter(paints)
+    private val deleteHoldPainter = DeleteHoldBubblePainter()
+    private val deleteHoldAnchorRect = RectF()
+    private val composingCaretPainter = ComposingCaretBubblePainter()
+    private val composingCaretAnchorRect = RectF()
+    /** Pinyin shown above Space while its insertion point is being edited. */
+    private var composingCaretText: String? = null
+    private var composingCaretSplit = 0
     private val panelPainter = ChinesePanelPainter(paints, stripPainter)
     private val emojiPainter = EmojiPagePainter(paints)
     private val clipboardPainter = ClipboardPagePainter(paints)
@@ -279,6 +329,13 @@ class KeyboardView @JvmOverloads constructor(
     internal val planeSwitch = PlaneSwitchController(PlaneSwitchHost())
 
     internal val deleteRepeat = DeleteRepeatController(createDeleteRepeatHost(), tuning.deleteRepeat)
+
+    /** Long-press delete bubble and its up/down slide. */
+    internal val deleteHold = DeleteHoldController()
+
+    /** How far the finger must travel before the hold turns destructive. */
+    internal val deleteHoldSlidePx: Float
+        get() = metrics.keyHeightPx * DELETE_HOLD_SLIDE_RATIO
 
     internal val trackpad = SpaceTrackpadController(SpaceTrackpadHost(), tuning.gestures)
     private val trackpadFade = TrackpadFadeAnimator(
@@ -653,8 +710,14 @@ class KeyboardView @JvmOverloads constructor(
         if (!visible) {
             quickTypeFade.reset()
             candidates.collapsePanel()
+            // The chip is only meaningful while the strip is on screen.
+            clipboardPeekVisible = false
         }
         suggestionBarVisible = visible
+        // Re-applying on show restores the chip if it is still pending; the
+        // service clears the text as soon as the user types, so a dismissed
+        // chip never comes back.
+        if (visible) applyStripItems(stripMode)
         recomputeMetrics(rebuildKeys = true)
         requestLayout()
         invalidate()
@@ -663,6 +726,20 @@ class KeyboardView @JvmOverloads constructor(
     fun setSuggestions(list: List<String>) {
         if (isFullPageActive) return
         setStripItems(StripMode.QUICKTYPE, list)
+    }
+
+    /**
+     * Parks the most recently copied text at the head of the candidate strip.
+     * It stays there until the service clears it, a newer copy replaces it, or
+     * the strip is unavailable (non-letter plane, password field, full-page
+     * picker). The full text is owned by the service; only a short one-line
+     * label is drawn here.
+     */
+    fun setClipboardPeek(text: String?) {
+        val label = clipboardPeekLabel(text)
+        if (label == clipboardPeekText) return
+        clipboardPeekText = label
+        applyStripItems(stripMode)
     }
 
     /** Chinese candidates use the same 53pt strip with horizontal scrolling. */
@@ -814,28 +891,85 @@ class KeyboardView @JvmOverloads constructor(
         invalidate()
     }
 
+    /**
+     * Shows the pinyin editor chip above Space. [display] is the
+     * apostrophe-separated pinyin and [caretIndex] the offset of the insertion
+     * bar inside it; a null or empty [display] hides the chip.
+     */
+    fun setComposingCaret(display: String?, caretIndex: Int = 0) {
+        val next = display?.takeIf { it.isNotEmpty() }
+        val split = caretIndex.coerceIn(0, next?.length ?: 0)
+        if (composingCaretText == next && composingCaretSplit == split) return
+        composingCaretText = next
+        composingCaretSplit = split
+        invalidate()
+    }
+
     private fun setStripItems(mode: StripMode, list: List<String>) {
         // While the kaomoji picker owns the strip, normal candidate updates
         // must not replace it; exitKaomoji() clears the flag first.
         if (kaomojiActive && mode != StripMode.KAOMOJI) return
         if (mode == StripMode.KAOMOJI) kaomojiActive = true
-        val changed = stripMode != mode || suggestions != list
+        stripBaseItems = list
+        applyStripItems(mode)
+    }
+
+    /**
+     * One-line label for the clipboard chip. Newlines would break the single
+     * strip line, so they collapse to spaces. The text is kept in full: when
+     * it is longer than the bar it simply scrolls, exactly like a normal
+     * candidate.
+     */
+    private fun clipboardPeekLabel(text: String?): String? {
+        val raw = text?.replace('\n', ' ')?.replace('\r', ' ')?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        val collapsed = raw.replace(Regex("\\s+"), " ")
+        return "\uD83D\uDCCB $collapsed"
+    }
+
+    private fun canShowClipboardPeek(mode: StripMode): Boolean =
+        clipboardPeekText != null &&
+            suggestionBarVisible &&
+            !isFullPageActive &&
+            plane == Plane.LETTERS &&
+            punctCandidates.isEmpty() &&
+            mode != StripMode.KAOMOJI
+
+    /**
+     * Rebuilds [suggestions] from [stripBaseItems] plus the optional clipboard
+     * chip. Candidates stay at their original indexes behind the chip;
+     * [stripBaseIndex] removes the one-slot offset for listeners.
+     */
+    private fun applyStripItems(mode: StripMode) {
+        val peek = clipboardPeekText.takeIf { canShowClipboardPeek(mode) }
+        // The chip takes the whole strip: the base candidates are kept aside
+        // and only come back once the chip is dismissed, so the snippet is
+        // never mixed with (or scrolled past) normal candidates.
+        val effective = if (peek == null) stripBaseItems else listOf(peek)
+        val changed = stripMode != mode || suggestions != effective
         if (changed) {
             // Collapse against the old list before replacing it.
             candidates.collapsePanel()
             stripMode = mode
-            suggestions = list
+            suggestions = effective
             invalidateCandidateLayouts()
             if (mode == StripMode.QUICKTYPE) {
-                quickTypeFade.onSuggestionsChanged(list)
+                quickTypeFade.onSuggestionsChanged(effective)
             } else {
                 quickTypeFade.reset()
             }
         }
+        clipboardPeekVisible = peek != null
         candidates.onItemsChanged(
-            selectFirst = mode == StripMode.CHINESE,
+            // The chip is not a Chinese candidate: never let it become the
+            // highlighted (space-committed) first item.
+            selectFirst = mode == StripMode.CHINESE && peek == null,
             changed = changed,
         )
+        if (peek != null) {
+            // Nothing in the strip is committable while the chip owns it.
+            candidates.selectChineseCandidate(-1)
+        }
     }
 
     internal enum class ModalGesture {
@@ -862,7 +996,7 @@ class KeyboardView @JvmOverloads constructor(
         if (except != ModalGesture.CANDIDATE_PANEL) candidates.cancelTouch()
         if (except != ModalGesture.LANGUAGE_MENU) languageMenu.cancel()
         if (except != ModalGesture.ACCENT) popupController.dismiss()
-        deleteRepeat.cancel()
+        cancelDeleteGestures()
         if (except != ModalGesture.TRACKPAD) {
             trackpad.cancel()
         } else {
@@ -905,7 +1039,7 @@ class KeyboardView @JvmOverloads constructor(
         planeSwitch.cancel(revert = revertPlane)
         shift.cancelSlide()
         shift.cancelHold()
-        deleteRepeat.cancel()
+        cancelDeleteGestures()
         trackpad.cancel()
         if (resetTrackpadFade) trackpadFade.reset()
         popupController.dismiss()
@@ -1274,7 +1408,26 @@ class KeyboardView @JvmOverloads constructor(
                     }
                     // A Chinese candidate strip or the kaomoji list: both use
                     // the same scrollable strip and expandable panel layout.
-                    if (stripMode.isScrollable) {
+                    // A parked clipboard snippet owns the strip: it is drawn
+                    // alone and centered, and no normal candidate is shown
+                    // while it is up.
+                    if (clipboardPeekVisible) {
+                        val chip = clipboardChipBounds(candidates.stripScrollPx, barHeight)
+                        if (chip != null) {
+                            stripPainter.drawClipboardPeek(
+                                canvas = canvas,
+                                metrics = metrics,
+                                theme = theme,
+                                barHeight = barHeight,
+                                label = clipboardPeekText.orEmpty(),
+                                left = chip.left,
+                                width = chip.width(),
+                                chinese = stripMode.isScrollable,
+                                pressed = candidates.pressedSuggestion == 0,
+                                contentAlpha = stripContentAlpha,
+                            )
+                        }
+                    } else if (stripMode.isScrollable) {
                         stripPainter.drawChineseStrip(
                             canvas = canvas,
                             metrics = metrics,
@@ -1324,6 +1477,37 @@ class KeyboardView @JvmOverloads constructor(
                 state = keyRenderState,
             )
         }
+
+        // The hold bubble floats above the key caps, so it is painted after
+        // the keys rather than inside the key painter.
+        if (deleteHold.isBubbleVisible && deleteHold.writeAnchor(deleteHoldAnchorRect)) {
+            deleteHoldPainter.draw(
+                canvas = canvas,
+                metrics = metrics,
+                theme = theme,
+                anchor = deleteHoldAnchorRect,
+                action = deleteHold.action,
+            )
+        }
+
+        // The pinyin editor floats above Space while an unfinished buffer has
+        // an insertion point inside it. It is painted after the keys so the
+        // marked text stays visible over the row underneath.
+        val caretText = composingCaretText
+        if (caretText != null) {
+            val spaceRect = keyRects.firstOrNull { it.key.type == KeyType.SPACE }?.rect
+            if (spaceRect != null) {
+                composingCaretAnchorRect.set(spaceRect)
+                composingCaretPainter.draw(
+                    canvas = canvas,
+                    metrics = metrics,
+                    theme = theme,
+                    anchor = composingCaretAnchorRect,
+                    text = caretText,
+                    caretIndex = composingCaretSplit,
+                )
+            }
+        }
     }
 
     /** Visible for the touch tests; the panel is internal UI state. */
@@ -1360,8 +1544,12 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     internal fun dispatchQuickTypeSuggestion(index: Int) {
+        if (hasClipboardPeek && index == 0) {
+            listener?.onClipboardPeekSelected()
+            return
+        }
         quickTypeFade.armSelection(index, suggestions)
-        listener?.onSuggestion(index)
+        listener?.onSuggestion(stripBaseIndex(index))
     }
 
     internal fun feedback(event: FeedbackEvent) {
@@ -1684,6 +1872,10 @@ class KeyboardView @JvmOverloads constructor(
         override fun invalidate() {
             this@KeyboardView.invalidate()
         }
+
+        override fun onSyllableBreak() {
+            listener?.onSyllableBreak()
+        }
     }
 
     private inner class PlaneSwitchHost : PlaneSwitchController.Host {
@@ -1730,6 +1922,40 @@ class KeyboardView @JvmOverloads constructor(
         }
     }
 
+    /** Records the press that may raise the hold bubble. */
+    internal fun beginDeleteHold(pointerId: Int, anchor: RectF, downY: Float) {
+        deleteHold.begin(pointerId, anchor.left, anchor.top, anchor.right, anchor.bottom, downY)
+    }
+
+    /** Long press reached: open the bubble above the key. */
+    internal fun revealDeleteHold() {
+        if (deleteHold.reveal()) invalidate()
+    }
+
+    /**
+     * Moves the held delete finger. Returns true while the bubble owns the
+     * pointer, so sliding may not hand it to another key.
+     */
+    internal fun moveDeleteHold(y: Float): Boolean {
+        if (!deleteHold.isBubbleVisible) return false
+        if (deleteHold.update(y, deleteHoldSlidePx)) invalidate()
+        return true
+    }
+
+    /** Executes what the highlighted row promised. */
+    internal fun applyDeleteHoldAction(action: DeleteHoldController.Action) {
+        when (action) {
+            DeleteHoldController.Action.CLEAR_ALL -> listener?.onClearText()
+            DeleteHoldController.Action.UNDO_DELETE -> listener?.onUndoDelete()
+            DeleteHoldController.Action.NONE -> Unit
+        }
+    }
+
+    internal fun cancelDeleteGestures() {
+        deleteHold.cancel()
+        deleteRepeat.cancel()
+    }
+
     internal fun createDeleteRepeatHost(
         feedbackEvent: FeedbackEvent = FeedbackEvent.KEY_DELETE,
     ): DeleteRepeatController.Host =
@@ -1743,6 +1969,10 @@ class KeyboardView @JvmOverloads constructor(
             }
 
             override fun onDelete(): Boolean = listener?.onDelete() == true
+
+            override fun onHoldStarted() {
+                revealDeleteHold()
+            }
 
             override fun feedback() {
                 feedbackController.trigger(feedbackEvent)

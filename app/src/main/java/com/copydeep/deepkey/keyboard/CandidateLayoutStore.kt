@@ -161,6 +161,47 @@ internal class CandidateLayoutStore(private val paints: KeyboardPaints) {
         return y >= 0f && y <= height
     }
 
+    /**
+     * Bounds of the clipboard chip while it owns the strip. A snippet that
+     * fits the viewport is centered; a longer one is laid out left-aligned at
+     * the strip inset and scrolls exactly like a normal candidate cell, so
+     * the two cases join seamlessly at the width where the chip just fills
+     * the bar.
+     */
+    fun clipboardChipBounds(
+        metrics: KeyboardMetrics,
+        stripMode: KeyboardView.StripMode,
+        suggestions: List<String>,
+        scrollPx: Float,
+        barHeight: Float,
+    ): RectF? {
+        if (suggestions.isEmpty()) return null
+        val viewport = stripViewportWidth(metrics)
+        if (viewport <= 0f) return null
+        val layout = stripLayout(metrics, stripMode, suggestions)
+        val width = layout.cellWidth(0)
+        val left = if (layout.maxScrollPx <= 0f) {
+            metrics.contentLeftPx + (viewport - width) / 2f
+        } else {
+            layout.cellLeft(0, scrollPx)
+        }
+        return RectF(left, 0f, left + width, barHeight)
+    }
+
+    /** Hit-test for the lone clipboard chip; only [x] matters. */
+    fun clipboardChipIndexAt(
+        x: Float,
+        metrics: KeyboardMetrics,
+        stripMode: KeyboardView.StripMode,
+        suggestions: List<String>,
+        scrollPx: Float,
+    ): Int {
+        val bounds = clipboardChipBounds(metrics, stripMode, suggestions, scrollPx, 0f) ?: return -1
+        val viewRight = metrics.contentLeftPx + stripViewportWidth(metrics)
+        if (x < metrics.contentLeftPx || x > viewRight) return -1
+        return if (x >= bounds.left && x <= bounds.right) 0 else -1
+    }
+
     fun stripCellRect(
         index: Int,
         barHeight: Float,

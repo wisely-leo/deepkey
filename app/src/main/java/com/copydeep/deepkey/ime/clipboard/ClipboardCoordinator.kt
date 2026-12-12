@@ -18,6 +18,8 @@ internal class ClipboardCoordinator(
     private val ioExecutor: Executor,
     private val viewProvider: () -> KeyboardView?,
     private val isKeyboardShown: () -> Boolean,
+    /** A new text copy was recorded; the IME parks it in the candidate strip. */
+    private val onTextCopied: (String) -> Unit = {},
 ) {
 
     private val clipboardManager: ClipboardManager? =
@@ -45,7 +47,11 @@ internal class ClipboardCoordinator(
     )
 
     private val listener =
-        ClipboardManager.OnPrimaryClipChangedListener { syncFromSystem() }
+        ClipboardManager.OnPrimaryClipChangedListener {
+            // A fresh copy event counts even when the text equals the last one;
+            // the 15-second chip window restarts in that case.
+            syncFromSystem(notifyIfUnchanged = true)
+        }
 
     private var attached = false
 
@@ -78,18 +84,29 @@ internal class ClipboardCoordinator(
      * by the process-level clipboard listener (including while hidden) and on
      * input-view start to catch copies made while the IME process was not alive.
      */
-    fun syncFromSystem() {
-        val text = readClipboard() ?: return
-        if (text == lastClipText) return
+    fun syncFromSystem(notifyIfUnchanged: Boolean = false): String? {
+        val text = readClipboard() ?: return null
+        if (text == lastClipText) {
+            if (notifyIfUnchanged) {
+                store.record(text)
+                onTextCopied(text)
+            }
+            return text
+        }
         lastClipText = text
         store.record(text)
+        onTextCopied(text)
         val view = viewProvider()
         if (isKeyboardShown() && view != null && view.isClipboardPageActive) {
             syncEntriesToView()
         }
+        return text
     }
 
     fun entriesSnapshot(): List<ClipboardEntry> = store.allEntries()
+
+    /** Newest recent copy, used to restore the candidate-strip chip on focus. */
+    fun latestRecentEntry(): ClipboardEntry? = store.recentEntries().firstOrNull()
 
     /**
      * Clears every stored clipboard record (both recent and favorites) from the

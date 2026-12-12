@@ -37,4 +37,15 @@ class PendingChineseEngineTest {
         val capped = engine.restore("a".repeat(100))
         assertEquals(64, capped?.text?.length)
     }
+
+    @Test
+    fun restoreKeepsOneRealSeparatorButNeverLiteralQuotes() {
+        val engine = PendingChineseEngine()
+        // Doubled separators collapse and a leading/trailing one is dropped, so
+        // a manual segmentation survives without corrupting the spelling.
+        assertEquals("xi'an", engine.restore("Xi''An")?.text)
+        assertEquals("xian", engine.restore("'xian'")?.text)
+        // The separator is display sugar only: committing yields plain letters.
+        assertEquals("xian", engine.commit())
+    }
 }

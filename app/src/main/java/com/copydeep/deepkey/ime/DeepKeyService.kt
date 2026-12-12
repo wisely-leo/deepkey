@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import com.copydeep.deepkey.ime.chinese.ComposingCaret
 import com.copydeep.deepkey.ime.chinese.PendingChineseEngine
 import com.copydeep.deepkey.ime.chinese.RimeAssets
 import com.copydeep.deepkey.ime.chinese.T9Pinyin
@@ -61,8 +62,13 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     // Nine-key Chinese (T9): the digits typed on the keypad, the pinyin
     // readings they expand to, and which reading `选拼音` is currently showing.
     private val t9Digits = StringBuilder()
-    private var t9Spellings: List<String> = emptyList()
+    private var t9Readings: List<T9Pinyin.Reading> = emptyList()
     private var t9SpellingIndex = 0
+    /**
+     * Insertion point inside [t9Digits] while the user edits the nine-key
+     * buffer with the trackpad; null means "at the end".
+     */
+    private var t9Caret: Int? = null
 
     /** Readings as shown in the strip: the selected one first, so it is highlighted. */
     private var t9StripReadings: List<String> = emptyList()
@@ -70,9 +76,25 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     /** Digits covered by the reading currently shown (a prefix while typing). */
     private var t9ReadingDigits = 0
 
+    /**
+     * Newest copied text parked at the head of the candidate strip. The full
+     * text lives here; the view only draws a short one-line label.
+     */
+    private var clipboardPeekText: String? = null
+    /** Copy time + 15s: the chip is only offered inside this window. */
+    private var clipboardPeekDeadlineMs = 0L
+    /** The current copy has already been shown once; focus must not re-park it. */
+    private var clipboardPeekShown = false
+    /** The user typed, pasted or the window elapsed; never restore this copy. */
+    private var clipboardPeekDismissed = false
+    /** Invalidates the pending expiry runnable when a new copy or dismissal wins. */
+    private var clipboardPeekGeneration = 0
+
     private companion object {
         /** Cap on the T9 digit buffer so a held key cannot grow it forever. */
         const val MAX_T9_DIGITS = 24
+        /** A copied text is offered for 15 seconds, then it disappears for good. */
+        const val CLIPBOARD_PEEK_TTL_MS = 15_000L
     }
 
     private val settingsListener =
@@ -236,6 +258,11 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
                 )
             },
         )
+        // A tap inside the pinyin moves the editor caret; the nine-key path
+        // keeps its digit insertion point in step so the next key lands there.
+        chineseInput.onComposingCaretMoved = { letters ->
+            if (t9Digits.isNotEmpty()) t9Caret = letters.coerceIn(0, t9Digits.length)
+        }
         suggestions = SuggestionCoordinator(
             viewProvider = { if (::keyboardView.isInitialized) keyboardView else null },
             sessionProvider = { inputSession },
@@ -352,6 +379,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
             ioExecutor = HistorySaveScheduler::execute,
             viewProvider = { if (::keyboardView.isInitialized) keyboardView else null },
             isKeyboardShown = { keyboardShown },
+            onTextCopied = ::onClipboardTextCopied,
         ).apply { attach() }
         rime = RimeController(
             context = this,
@@ -467,6 +495,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
         // the process-level listener; if the process was restarted, compare the
         // system clipboard with the stored history instead.
         clipboard.syncFromSystem()
+        restoreClipboardPeek()
     }
 
     override fun onUpdateSelection(
@@ -478,7 +507,8 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        inputController.onSelectionChanged(newSelStart, newSelEnd)
+        inputController.onSelectionChanged(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        chineseInput.onEditorSelection(newSelStart, candidatesStart, candidatesEnd)
         // Do not reset composing on candidatesStart < 0: replacing a prefix
         // commits with commitText and immediately starts a new composing span,
         // and the transient callback would wipe the remaining candidates.
@@ -561,6 +591,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onChar(text: String) {
+        dismissClipboardPeekOnTyping()
         keyboardView.exitKaomoji(notify = false)
         if (chineseInput.inputChar(text)) {
             suggestions.refresh()
@@ -573,6 +604,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onAccentChar(text: String) {
+        dismissClipboardPeekOnTyping()
         keyboardView.exitKaomoji(notify = false)
         if (inputMode.isChinese) {
             // A tone-marked letter keeps the typed pinyin as literal text;
@@ -590,11 +622,25 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onDelete(): Boolean {
+        dismissClipboardPeekOnTyping()
         keyboardView.exitKaomoji(notify = false)
-        // Nine-key Chinese: dropping a digit re-expands the whole reading.
+        // Nine-key Chinese: dropping a digit re-expands the whole reading,
+        // and with an insertion point inside the buffer only the digit before
+        // it is removed.
         if (t9Digits.isNotEmpty()) {
-            t9Digits.setLength(t9Digits.length - 1)
-            applyT9Digits()
+            val caret = t9Caret
+            if (caret == null || caret >= t9Digits.length) {
+                t9Caret = null
+                t9Digits.setLength(t9Digits.length - 1)
+            } else if (caret > 0) {
+                t9Digits.deleteCharAt(caret - 1)
+                t9Caret = (caret - 1).takeIf { it < t9Digits.length }
+            }
+            if (t9Digits.isEmpty()) {
+                resetT9()
+            } else {
+                applyT9Digits()
+            }
             return true
         }
         if (chineseInput.delete()) {
@@ -607,7 +653,27 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
         return deleted
     }
 
+    /** Held delete slid up: drop everything in the editor. */
+    override fun onClearText() {
+        dismissClipboardPeekOnTyping()
+        keyboardView.exitKaomoji(notify = false)
+        resetT9()
+        chineseInput.reset()
+        inputController.clearAll()
+        suggestions.refresh()
+    }
+
+    /** Held delete slid down: put the last deleted run back. */
+    override fun onUndoDelete() {
+        dismissClipboardPeekOnTyping()
+        keyboardView.exitKaomoji(notify = false)
+        resetT9()
+        chineseInput.reset()
+        if (inputController.undoDelete()) suggestions.refresh()
+    }
+
     override fun onSpace() {
+        dismissClipboardPeekOnTyping()
         keyboardView.exitKaomoji(notify = false)
         resetT9()
         if (chineseInput.space()) {
@@ -629,6 +695,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onReturn() {
+        dismissClipboardPeekOnTyping()
         keyboardView.exitKaomoji(notify = false)
         resetT9()
         chineseLearning.reset()
@@ -750,44 +817,71 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     /**
+     * Long-press on Shift: force or remove a syllable break (`xian` → `xi'an`).
+     * Twenty-six key only; the nine-key reading row owns its own segmentation
+     * and has no letters to break.
+     */
+    override fun onSyllableBreak() {
+        if (keyboardView.isNineKeyActive) return
+        if (chineseInput.toggleSyllableBreak()) suggestions.refresh()
+    }
+
+    /**
      * Nine-key Chinese: appends one keypad digit and re-expands the buffer into
      * pinyin spellings, driving the rime engine with the shortest reading.
      */
     override fun onT9Digit(digit: String) {
         if (!keyboardView.isNineKeyActive || !inputMode.isChinese) return
         if (digit.isEmpty() || t9Digits.length >= MAX_T9_DIGITS) return
-        t9Digits.append(digit)
+        dismissClipboardPeekOnTyping()
+        val caret = t9Caret
+        if (caret != null && caret < t9Digits.length) {
+            // Editing inside the buffer: the new key joins at the insertion
+            // point and every reading is re-expanded from the edited digits.
+            t9Digits.insert(caret, digit)
+            t9Caret = (caret + 1).takeIf { it < t9Digits.length }
+        } else {
+            t9Caret = null
+            t9Digits.append(digit)
+        }
         applyT9Digits()
     }
 
     /** `选拼音`: cycle to the next pinyin reading of the same digit buffer. */
     override fun onT9NextSpelling() {
-        if (t9Spellings.size <= 1) return
-        t9SpellingIndex = (t9SpellingIndex + 1) % t9Spellings.size
+        if (t9Readings.size <= 1) return
+        dismissClipboardPeekOnTyping()
+        t9SpellingIndex = (t9SpellingIndex + 1) % t9Readings.size
         pushT9Spelling()
     }
 
     /** Picks one reading from the strip (the readings are listed before candidates). */
-    private fun selectT9Reading(reading: String) {
-        val index = t9Spellings.indexOf(reading)
-        if (index < 0 || index == t9SpellingIndex) return
+    private fun selectT9Reading(index: Int) {
+        if (t9Readings.getOrNull(index) == null || index == t9SpellingIndex) return
         t9SpellingIndex = index
         pushT9Spelling()
     }
 
     private fun applyT9Digits() {
-        val readings = T9Pinyin.readings(t9Digits.toString())
-        t9Spellings = readings.map { it.first }
+        val readings = T9Pinyin.composingReadings(t9Digits.toString())
+        t9Readings = readings
+        // The buffer may have shrunk under the insertion point (or grown past
+        // it); keep the caret inside the digits that exist, end included.
+        t9Caret = t9Caret?.coerceIn(0, t9Digits.length)
+        // The row separates syllables with `'` (pan'zi). Pending keys are never
+        // drawn as digits: the numeric nine-key layout owns digits, and an
+        // unmatched buffer falls back to its letters instead.
+        t9StripReadings = readings.map { it.display }
         // While the last syllable is unfinished only a prefix segments, so the
         // reading covers fewer digits than the buffer; a commit keeps the tail.
-        t9ReadingDigits = readings.firstOrNull()?.second ?: 0
+        t9ReadingDigits = readings.firstOrNull()?.digits ?: 0
         t9SpellingIndex = 0
-        if (t9Spellings.isEmpty()) {
-            // No pinyin matches yet (e.g. a lone incompatible digit): keep the
-            // buffer and drop the composition so the next digit can match.
-            t9StripReadings = emptyList()
+        if (readings.isEmpty()) {
+            // Only non-keypad input can get here; keep the buffer and drop the
+            // composition so the next digit can match.
             keyboardView.setPinyinReadings(emptyList())
             chineseInput.setPinyin("")
+            syncT9CaretBubble()
             suggestions.refresh()
             return
         }
@@ -795,25 +889,39 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     private fun pushT9Spelling() {
-        val spelling = t9Spellings.getOrNull(t9SpellingIndex) ?: return
+        val reading = t9Readings.getOrNull(t9SpellingIndex) ?: return
         // The readings keep the order the expander produced; the row highlights
         // the selected one, scrolls it into view and tapping another switches.
-        t9StripReadings = t9Spellings
         keyboardView.setPinyinReadings(t9StripReadings, t9SpellingIndex)
-        chineseInput.setPinyin(spelling)
+        if (reading.usable) {
+            // The digit insertion point maps one-to-one onto the reading's
+            // letters, so hand it over: when the editor hosts the real caret,
+            // the rebuild ends with the caret back at the same place.
+            chineseInput.setPinyin(reading.spelling, t9Caret)
+        } else {
+            // No syllable matched yet: drop the old composition but leave the
+            // raw keys in the row so the user sees their taps registered.
+            chineseInput.setPinyin("")
+        }
+        // setPinyin drops any old chip, so repaint the insertion point for the
+        // reading that is now selected.
+        syncT9CaretBubble()
         suggestions.refresh()
     }
 
     private fun resetT9() {
         t9Digits.setLength(0)
-        t9Spellings = emptyList()
+        t9Readings = emptyList()
         t9SpellingIndex = 0
         t9ReadingDigits = 0
         t9StripReadings = emptyList()
+        t9Caret = null
         keyboardView.setPinyinReadings(emptyList())
+        keyboardView.setComposingCaret(null)
     }
 
     override fun onEmoji(text: String) {
+        dismissClipboardPeekOnTyping()
         chineseLearning.reset()
         if (allowsPersonalizedLearning()) {
             emojiHistory.record(text)
@@ -826,7 +934,115 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
         suggestions.refresh()
     }
 
+    /**
+     * A fresh copy landed while the IME process is alive: start its 15-second
+     * one-shot window and park a short label at the head of the strip.
+     */
+    private fun onClipboardTextCopied(text: String) {
+        if (text.isBlank() || destroyed) return
+        clipboardPeekGeneration += 1
+        val generation = clipboardPeekGeneration
+        clipboardPeekText = text
+        clipboardPeekDeadlineMs = System.currentTimeMillis() + CLIPBOARD_PEEK_TTL_MS
+        clipboardPeekShown = false
+        clipboardPeekDismissed = false
+        handler.postDelayed(
+            {
+                if (clipboardPeekGeneration == generation) expireClipboardPeek()
+            },
+            CLIPBOARD_PEEK_TTL_MS,
+        )
+        if (keyboardShown && ::keyboardView.isInitialized) {
+            showClipboardPeekOnce()
+        }
+    }
+
+    /** True when the focused field may show text candidates at all. */
+    private fun clipboardPeekEligible(): Boolean {
+        val info = editorInfo ?: return false
+        return if (inputMode.isChinese) {
+            SuggestionEligibility.allowsChinese(info.inputType)
+        } else {
+            SuggestionEligibility.showsSuggestions(info.inputType)
+        }
+    }
+
+    /**
+     * Shows the current copy at most once. The view keeps the label across
+     * refreshes until [expireClipboardPeek] or [dismissClipboardPeek] clears
+     * it; a focus change must not park the same copy again.
+     */
+    private fun showClipboardPeekOnce() {
+        val text = clipboardPeekText ?: return
+        if (clipboardPeekDismissed || clipboardPeekShown) return
+        if (System.currentTimeMillis() > clipboardPeekDeadlineMs) {
+            expireClipboardPeek()
+            return
+        }
+        if (!::keyboardView.isInitialized || !clipboardPeekEligible()) return
+        clipboardPeekShown = true
+        keyboardView.setClipboardPeek(text)
+    }
+
+    /** Ends the current copy's offer without letting focus re-create it. */
+    private fun expireClipboardPeek() {
+        clipboardPeekGeneration += 1
+        clipboardPeekDismissed = true
+        clipboardPeekText = null
+        clipboardPeekShown = false
+        clipboardPeekDeadlineMs = 0L
+        if (::keyboardView.isInitialized) keyboardView.setClipboardPeek(null)
+    }
+
+    /**
+     * The user started typing (or otherwise chose normal input): drop the chip
+     * immediately and do not restore it for this copy.
+     */
+    private fun dismissClipboardPeekOnTyping() {
+        if (clipboardPeekText != null || clipboardPeekShown) dismissClipboardPeek()
+    }
+
+    private fun dismissClipboardPeek() {
+        clipboardPeekGeneration += 1
+        clipboardPeekDismissed = true
+        clipboardPeekText = null
+        clipboardPeekShown = false
+        clipboardPeekDeadlineMs = 0L
+        if (::keyboardView.isInitialized) keyboardView.setClipboardPeek(null)
+    }
+
+    /**
+     * On focus, only a copy that has not been shown yet may appear. A copy that
+     * already appeared, was dismissed by typing, or is older than 15 seconds is
+     * never restored.
+     */
+    private fun restoreClipboardPeek() {
+        if (!::keyboardView.isInitialized) return
+        if (clipboardPeekText == null || clipboardPeekDismissed) {
+            keyboardView.setClipboardPeek(null)
+            return
+        }
+        if (System.currentTimeMillis() > clipboardPeekDeadlineMs) {
+            expireClipboardPeek()
+            return
+        }
+        if (!clipboardPeekShown) showClipboardPeekOnce()
+    }
+
+    override fun onClipboardPeekSelected() {
+        val text = clipboardPeekText ?: return
+        dismissClipboardPeek()
+        keyboardView.resetNineKeyTap()
+        chineseLearning.reset()
+        // Pasting a copied text replaces any half-finished T9 composition.
+        resetT9()
+        chineseInput.setPinyin("")
+        inputController.commit(text)
+        suggestions.refresh()
+    }
+
     override fun onClipboardEntry(text: String) {
+        dismissClipboardPeek()
         chineseLearning.reset()
         // The page stays open so several records can be inserted in a row.
         inputController.commit(text)
@@ -864,6 +1080,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onKaomojiSelected(text: String) {
+        dismissClipboardPeekOnTyping()
         // Picking a candidate ends the nine-key multi-tap run.
         keyboardView.resetNineKeyTap()
         chineseLearning.reset()
@@ -881,12 +1098,56 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
 
     override fun onMoveCursor(direction: Int) {
         keyboardView.exitKaomoji(notify = false)
+        // An unfinished pinyin buffer stays editable. Every step moves the
+        // insertion point inside the buffer instead of the editor selection,
+        // which would finish the marked text and commit the letters.
+        if (t9Digits.isNotEmpty()) {
+            moveT9Caret(direction)
+            return
+        }
+        if (chineseInput.moveComposingCaret(direction)) return
         chineseLearning.reset()
-        val committedPinyin = chineseInput.commitTypedLetters()
-        val moved = inputController.moveCursor(direction, editorInfo)
-        if (committedPinyin || moved) {
+        if (inputController.moveCursor(direction, editorInfo)) {
             suggestions.refresh()
         }
+    }
+
+    /** Slides the nine-key insertion point, preferring the editor's own caret. */
+    private fun moveT9Caret(direction: Int) {
+        val length = t9Digits.length
+        if (length <= 0) return
+        val current = t9Caret ?: length
+        val next = ComposingCaret.move(current, length, direction)
+        t9Caret = next
+        // Standard editors keep the marked text when only the selection moves,
+        // so the caret lands right in the pinyin on screen. Refusing editors
+        // fall back to the chip.
+        if (chineseInput.placeEditorCaret(next)) {
+            keyboardView.setComposingCaret(null)
+            return
+        }
+        syncT9CaretBubble()
+    }
+
+    /**
+     * Shows the selected reading with the nine-key insertion point above Space.
+     * Digit offsets map one-to-one onto the reading's letters, so the same index
+     * can be used for the caret inside the displayed spelling.
+     */
+    private fun syncT9CaretBubble() {
+        // While the editor draws the real caret inside the pinyin a second
+        // marker would be confusing; the chip is only the fallback.
+        if (chineseInput.isUsingEditorCaret) {
+            keyboardView.setComposingCaret(null)
+            return
+        }
+        val caret = t9Caret
+        if (caret == null) {
+            keyboardView.setComposingCaret(null)
+            return
+        }
+        val display = t9Readings.getOrNull(t9SpellingIndex)?.display ?: return
+        keyboardView.setComposingCaret(display, ComposingCaret.splitIndex(display, caret))
     }
 
     override fun onTrackpadEnded() {
@@ -896,6 +1157,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     override fun onSuggestion(index: Int) {
         keyboardView.resetNineKeyTap()
         if (inputMode != InputMode.ENGLISH) return
+        dismissClipboardPeekOnTyping()
         val session = inputSession ?: return
         val suggestion = session.takeSuggestion(index) ?: return
         inputController.commitSuggestion(suggestion)
@@ -913,6 +1175,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
      */
     override fun onPunctPicker(marks: List<String>, selected: Int) {
         if (marks.isEmpty()) return
+        dismissClipboardPeekOnTyping()
         punctPickerOpen = true
         if (!keyboardView.suggestionBarVisible) keyboardView.setSuggestionBarVisible(true)
         keyboardView.setChineseCandidates(marks)
@@ -927,12 +1190,13 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
 
     override fun onPinyinSelected(index: Int) {
         keyboardView.resetNineKeyTap()
-        val reading = t9StripReadings.getOrNull(index) ?: return
-        selectT9Reading(reading)
+        dismissClipboardPeekOnTyping()
+        selectT9Reading(index)
     }
     override fun onCandidate(index: Int) {
         keyboardView.resetNineKeyTap()
         if (index < 0) return
+        dismissClipboardPeekOnTyping()
         if (!chineseInput.selectCandidate(index)) return
         // A partially typed syllable only matched its prefix: keep the tail so
         // the next digits continue the same word instead of restarting.
@@ -951,6 +1215,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
 
     override fun onChinesePredictionSelected(text: String) {
         if (!inputMode.isChinese) return
+        dismissClipboardPeekOnTyping()
         keyboardView.resetNineKeyTap()
         keyboardView.exitKaomoji(notify = false)
         resetT9()

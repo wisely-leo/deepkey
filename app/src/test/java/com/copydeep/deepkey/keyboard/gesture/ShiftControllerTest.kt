@@ -11,6 +11,7 @@ class ShiftControllerTest {
     private class FakeHost : ShiftController.Host {
         val states = mutableListOf<ShiftState>()
         var invalidations = 0
+        var syllableBreaks = 0
 
         override fun onStateChanged(state: ShiftState) {
             states += state
@@ -18,6 +19,10 @@ class ShiftControllerTest {
 
         override fun invalidate() {
             invalidations++
+        }
+
+        override fun onSyllableBreak() {
+            syllableBreaks++
         }
     }
 
@@ -259,5 +264,44 @@ class ShiftControllerTest {
 
         assertEquals(ShiftState.OFF, fixture.controller.state)
         assertFalse(fixture.controller.manual)
+    }
+
+    @Test
+    fun aLongPressAsksForASyllableBreakAndDoesNotArmShift() {
+        val fixture = Fixture()
+
+        fixture.controller.onShiftDown(1)
+        fixture.now += GestureTuning().longPressMs
+        fixture.controller.onShiftUp()
+
+        assertEquals(ShiftState.OFF, fixture.controller.state)
+        assertFalse(fixture.controller.manual)
+        assertEquals(1, fixture.host.syllableBreaks)
+    }
+
+    @Test
+    fun aPressJustUnderTheLongPressDelayStillTogglesShift() {
+        val fixture = Fixture()
+
+        fixture.controller.onShiftDown(1)
+        fixture.now += GestureTuning().longPressMs - 1
+        fixture.controller.onShiftUp()
+
+        assertEquals(ShiftState.SHIFT, fixture.controller.state)
+        assertTrue(fixture.controller.manual)
+        assertEquals(0, fixture.host.syllableBreaks)
+    }
+
+    @Test
+    fun aLongPressFromCapsLockKeepsCapsAndStillSegments() {
+        val fixture = Fixture()
+        fixture.controller.restore(ShiftState.CAPS, manual = false)
+
+        fixture.controller.onShiftDown(1)
+        fixture.now += GestureTuning().longPressMs
+        fixture.controller.onShiftUp()
+
+        assertEquals(ShiftState.CAPS, fixture.controller.state)
+        assertEquals(1, fixture.host.syllableBreaks)
     }
 }

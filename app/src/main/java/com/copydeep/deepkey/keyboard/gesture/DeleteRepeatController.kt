@@ -20,6 +20,13 @@ class DeleteRepeatController(
         fun onDelete(): Boolean
         fun feedback()
         fun invalidate()
+
+        /**
+         * The press lasted [DeleteRepeatTuning.startDelayMs], so the view may
+         * reveal the hold bubble. Optional, so gesture tests need no extra
+         * bookkeeping.
+         */
+        fun onHoldStarted() {}
     }
 
     private var pointerId = -1
@@ -67,6 +74,7 @@ class DeleteRepeatController(
         val runnable = Runnable {
             if (this.pointerId == pointerId && !started) {
                 started = true
+                host.onHoldStarted()
                 repeater.run()
             }
         }

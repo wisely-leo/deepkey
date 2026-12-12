@@ -27,13 +27,29 @@ class InputController internal constructor(
 
     private var trackedSelectionStart = -1
     private var trackedSelectionEnd = -1
+    /** Absolute bounds of the marked text reported by the editor, or -1. */
+    private var composingStart = -1
+    /** Runs of characters removed by [delete], oldest first, for the undo slide. */
+    private val deletedRuns = ArrayDeque<String>()
+    /** Current run, kept in commit order (deleting backwards prepends). */
+    private val pendingDeletion = StringBuilder()
 
-    fun onSelectionChanged(start: Int, end: Int) {
+    fun onSelectionChanged(
+        start: Int,
+        end: Int,
+        candidatesStart: Int = -1,
+        candidatesEnd: Int = -1,
+    ) {
         if (start >= 0 && end >= 0) {
             trackedSelectionStart = start
             trackedSelectionEnd = end
         } else {
             resetSelection()
+        }
+        if (candidatesStart >= 0 && candidatesEnd >= candidatesStart) {
+            composingStart = candidatesStart
+        } else {
+            composingStart = -1
         }
     }
 
@@ -42,7 +58,62 @@ class InputController internal constructor(
         trackedSelectionEnd = -1
     }
 
+    /**
+     * Puts the editor caret [offset] characters into the marked text. Standard
+     * editors keep the composing span when only the selection moves, which lets
+     * the user edit the pinyin with the real caret instead of a drawn marker.
+     * Returns false when the editor has not reported a composing span yet.
+     */
+    fun selectInComposing(offset: Int, composingLength: Int): Boolean {
+        val start = composingStart
+        if (start < 0 || composingLength <= 0) return false
+        val connection = ic ?: return false
+        val target = (start + offset).coerceIn(start, start + composingLength)
+        // Always send the selection: setComposingText has just moved the editor
+        // caret to the end of the buffer, so the locally tracked position is
+        // stale even when it happens to equal the target.
+        if (!connection.setSelection(target, target)) return false
+        trackedSelectionStart = target
+        trackedSelectionEnd = target
+        return true
+    }
+
+    /**
+     * Re-marks [start, end) as composing text without changing the characters.
+     * Used to rescue the pinyin when an editor ended the composition just
+     * because the caret was moved inside it.
+     */
+    fun markComposingRange(start: Int, end: Int, text: String): Boolean {
+        if (start < 0 || end < start || text.isEmpty()) return false
+        val connection = ic ?: return false
+        connection.beginBatchEdit()
+        try {
+            connection.setSelection(start, end)
+            connection.setComposingText(text, 1)
+        } finally {
+            connection.endBatchEdit()
+        }
+        composingStart = start
+        return true
+    }
+
+    /**
+     * Text of `[start, end)` rebuilt from the current caret, or null when the
+     * caret is outside the range. Used to verify a range before re-marking it.
+     */
+    fun textAround(start: Int, end: Int): String? {
+        if (start < 0 || end < start) return null
+        val caret = trackedSelectionStart
+        if (caret < start || caret > end) return null
+        val connection = ic ?: return null
+        val before = connection.getTextBeforeCursor(caret - start, 0)?.toString() ?: return null
+        val after = connection.getTextAfterCursor(end - caret, 0)?.toString() ?: return null
+        return before + after
+    }
+
     fun commit(text: String) {
+        flushDeletion()
+        clearComposingBounds()
         val connection = ic ?: return
         if (text.length <= COMMIT_CHUNK_SIZE) {
             connection.commitText(text, 1)
@@ -66,6 +137,7 @@ class InputController internal constructor(
 
     /** Shows or replaces the pinyin buffer as marked text in the editor. */
     fun setComposingText(text: String) {
+        flushDeletion()
         ic?.setComposingText(text, 1)
     }
 
@@ -76,6 +148,7 @@ class InputController internal constructor(
      * candidate replaces it instead of appending.
      */
     fun replaceWithComposing(text: String) {
+        flushDeletion()
         if (text.isEmpty()) return
         val connection = ic ?: return
         connection.beginBatchEdit()
@@ -95,6 +168,8 @@ class InputController internal constructor(
 
     /** Removes an empty composing span after the buffer has been cleared. */
     fun clearComposing() {
+        flushDeletion()
+        clearComposingBounds()
         val connection = ic ?: return
         connection.beginBatchEdit()
         try {
@@ -106,7 +181,12 @@ class InputController internal constructor(
     }
 
     fun finishComposing() {
+        clearComposingBounds()
         ic?.finishComposingText()
+    }
+
+    private fun clearComposingBounds() {
+        composingStart = -1
     }
 
     /**
@@ -114,6 +194,7 @@ class InputController internal constructor(
      * predictions may need a leading space after punctuation.
      */
     fun commitSuggestion(suggestion: Suggestion) {
+        flushDeletion()
         val connection = ic ?: return
         val text = buildString {
             if (suggestion.leadingSpace) append(' ')
@@ -140,12 +221,71 @@ class InputController internal constructor(
         }
     }
 
+    /**
+     * Ends the current run of deletes. Anything that is not a delete (typing,
+     * a candidate, return, cursor movement) seals the run, so a later undo
+     * slide restores that run as a whole instead of mixing it with new text.
+     */
+    private fun flushDeletion() {
+        if (pendingDeletion.isEmpty()) return
+        deletedRuns.addLast(pendingDeletion.toString())
+        pendingDeletion.setLength(0)
+        while (deletedRuns.size > DELETION_HISTORY_DEPTH) deletedRuns.removeFirst()
+    }
+
+    private fun rememberDeletion(text: String) {
+        if (text.isEmpty()) return
+        // Deletes walk backwards through the text, so a run is rebuilt by
+        // prepending each removed cluster.
+        pendingDeletion.insert(0, text)
+    }
+
+    /** Restores the last run of characters removed by [delete]. */
+    fun undoDelete(): Boolean {
+        if (ic == null) return false
+        flushDeletion()
+        if (deletedRuns.isEmpty()) return false
+        commit(deletedRuns.removeLast())
+        return true
+    }
+
+    /** Wipes the whole editor; used by the up-slide on the hold bubble. */
+    fun clearAll(): Boolean {
+        val connection = ic ?: return false
+        val before = connection.getTextBeforeCursor(CLEAR_CONTEXT, 0)?.length ?: 0
+        val after = connection.getTextAfterCursor(CLEAR_CONTEXT, 0)?.length ?: 0
+        if (before == 0 && after == 0) {
+            // Editors that hide their text from getTextBeforeCursor still
+            // honour Select All, which lets the wipe work there too.
+            connection.performContextMenuAction(android.R.id.selectAll)
+            return connection.commitText("", 1)
+        }
+        flushDeletion()
+        deletedRuns.clear()
+        connection.beginBatchEdit()
+        try {
+            // Selecting everything and committing an empty string is the only
+            // way to also drop the text after the cursor. Editors that reject
+            // setSelection fall back to the system Select All action.
+            if (!connection.setSelection(0, before + after) || !connection.commitText("", 1)) {
+                connection.performContextMenuAction(android.R.id.selectAll)
+                connection.commitText("", 1)
+            }
+        } finally {
+            connection.endBatchEdit()
+        }
+        return true
+    }
+
     fun delete(): Boolean {
         val connection = ic ?: return false
         // If text is currently selected (including Select All starting at 0),
         // delete the selection instead of trying to delete before it.
-        if (!connection.getSelectedText(0).isNullOrEmpty()) {
+        val selected = connection.getSelectedText(0)
+        if (!selected.isNullOrEmpty()) {
+            val removed = selected.toString()
             connection.commitText("", 1)
+            rememberDeletion(removed)
             return true
         }
         val before = connection.getTextBeforeCursor(DELETE_CONTEXT, 0) ?: return false
@@ -155,12 +295,19 @@ class InputController internal constructor(
         // emoji behind.
         val clusterLength = GraphemeText.lastClusterLength(before)
         if (clusterLength <= 0) return false
-        if (connection.deleteSurroundingText(clusterLength, 0)) return true
         val cluster = before.toString().takeLast(clusterLength)
+        if (connection.deleteSurroundingText(clusterLength, 0)) {
+            rememberDeletion(cluster)
+            return true
+        }
         val codePoints = cluster.codePointCount(0, cluster.length)
-        if (connection.deleteSurroundingTextInCodePoints(codePoints, 0)) return true
+        if (connection.deleteSurroundingTextInCodePoints(codePoints, 0)) {
+            rememberDeletion(cluster)
+            return true
+        }
         connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
         connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+        rememberDeletion(cluster)
         return true
     }
 
@@ -169,6 +316,7 @@ class InputController internal constructor(
     }
 
     fun performReturn(editorInfo: EditorInfo?) {
+        flushDeletion()
         val connection = ic ?: return
         dispatchReturn(
             behavior = ReturnKey.resolve(editorInfo, chinese = false).behavior,
@@ -190,6 +338,7 @@ class InputController internal constructor(
      * (`TYPE_NULL`) or connections that reject `setSelection`.
      */
     fun moveCursor(direction: Int, editorInfo: EditorInfo? = null): Boolean {
+        flushDeletion()
         if (direction == 0) return false
         val connection = ic ?: return false
         val isRawKeyInput = editorInfo?.inputType == InputType.TYPE_NULL
@@ -310,6 +459,12 @@ class InputController internal constructor(
     internal companion object {
         /** Enough context for any emoji grapheme cluster. */
         const val DELETE_CONTEXT = 64
+
+        /** Longest editor text inspected before Select All wipes it. */
+        const val CLEAR_CONTEXT = 100_000
+
+        /** Delete runs kept for the undo slide. */
+        const val DELETION_HISTORY_DEPTH = 8
 
         /** Surrounding text window inspected on each cursor trackpad step. */
         const val CURSOR_CONTEXT = 64

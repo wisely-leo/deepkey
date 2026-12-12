@@ -34,7 +34,9 @@ class PendingChineseEngine : ChineseEngine {
 
     override fun commit(): String? {
         if (buffer.isEmpty()) return null
-        val raw = buffer
+        // The buffer may carry manual syllable separators; they are display
+        // sugar, never literal text.
+        val raw = buffer.filter { it in 'a'..'z' }
         reset()
         return raw
     }

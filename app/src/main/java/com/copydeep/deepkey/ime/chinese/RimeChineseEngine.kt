@@ -66,7 +66,9 @@ class RimeChineseEngine private constructor(
             // nativeSelect -> CommitComposition so rime_ice.userdb is never touched.
             RimeNative.nativeSelect(session, originalIndex) ?: return null
         }
-        val remaining = buffer.substring(consumed)
+        // A consumed span can end right on a manual separator; the leftover
+        // spelling must not start with one.
+        val remaining = buffer.substring(consumed).trimStart('\'')
         if (remaining.isEmpty()) {
             clearState()
             RimeNative.nativeClear(session)
@@ -91,8 +93,8 @@ class RimeChineseEngine private constructor(
             }
         }
         // No candidate finished the input (or there were none): commit the
-        // remaining raw reading too.
-        out.append(state?.text.orEmpty())
+        // remaining raw reading too, without the manual separators.
+        out.append(state?.text.orEmpty().filter { it in 'a'..'z' })
         reset()
         return out.toString().ifEmpty { null }
     }
