@@ -969,6 +969,13 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
      * writes the same manual separator into the raw T9 buffer, so this gesture
      * stays a no-op there instead of fighting that key.
      */
+    /**
+     * The「分词」hint only makes sense when the gesture can actually break a
+     * multi-letter pinyin buffer; the nine-key grid has its own 分隔 key.
+     */
+    override fun canSyllableBreak(): Boolean =
+        !inputMode.isT9 && chineseInput.canSyllableBreak()
+
     override fun onSyllableBreak() {
         if (inputMode.isT9) return
         if (!chineseInput.toggleSyllableBreak()) return

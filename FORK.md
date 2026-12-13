@@ -13,8 +13,8 @@ Everything below is what this fork adds on top of v1.2.1.
 | Area | Change |
 |---|---|
 | Backdrop blur | Real Gaussian backdrop blur on ColorOS (OPPO / OnePlus / realme), plus a **Backdrop Blur** switch in Keyboard Appearance → Effects. |
-| Manual segmentation | The apostrophe key inserts a syllable separator in the 26-key pinyin buffer; long-pressing Shift inserts one at the caret. Also restores the fork's `sanitizePinyinBuffer` behaviour so the engine stops dropping apostrophes. |
-| Composing caret | The pinyin buffer can be edited in place: long-press Space moves a caret inside the uncommitted pinyin (sliding up/down at the ends continues into the editor), and a bubble above the Space key mirrors the buffer with the insertion point marked. Editors that reject a caret inside the composing span fall back to that bubble. |
+| Manual segmentation | The separator is the engine's own `'` delimiter, the same character the nine-key grid's 分隔 key writes. Long-pressing Shift inserts one at the caret and removes every manual separator on a second press; rime re-segments the spelling itself, so the fork owns no second segmentation engine. `sanitizePinyinBuffer` keeps the delimiter alive on the way in. |
+| Composing caret | The pinyin buffer is edited in place through the editor's own caret: long-press Space moves it inside the uncommitted pinyin (sliding up/down at the ends continues into the editor). Nothing is drawn above Space. If an editor refuses a caret inside its marked span, editing still happens on the buffer, just without a visible caret. Nine-key behaves the same way: its insertion point is a raw-token index, so 分隔 and Backspace act where that caret sits. |
 | Held Delete | Holding Delete and sliding up clears everything in the field; sliding down restores the last deleted run (8 runs of history). A bubble above the Delete key shows the pending action. |
 | Clipboard peek | A newly copied text is parked for 15 seconds as a single chip at the head of the candidate strip. Tapping it commits it, typing dismisses it, and it never reappears once shown or dismissed. |
 | Candidate commit feedback | Committing a candidate from the strip, the expanded panel or the landscape panel fires a dedicated `FeedbackEvent.CANDIDATE_COMMIT`, so the tap feels consistent with a key press. |
@@ -24,12 +24,13 @@ Everything below is what this fork adds on top of v1.2.1.
 | Path | Contents |
 |---|---|
 | `keyboard/theme/ColorOSBlur.kt`, `KeyboardBackdrop.kt` | Blur bridge and its tuning knobs. |
-| `ime/chinese/ComposingCaret.kt` | Pure insertion-point model for the pinyin buffer (leaves the hand-typed apostrophes untouched). |
+| `ime/chinese/ComposingCaret.kt` | Pure insertion-point model for the 26-key pinyin buffer (leaves the hand-typed apostrophes untouched). |
+| `ime/chinese/T9CaretMap.kt` | Maps a nine-key raw-token insertion point to a character offset in the composing text, and back. |
 | `ime/chinese/PinyinSegmentation.kt` | Display-only segmentation (`nihao` → `ni'hao`) built on the upstream syllable table. |
 | `ime/InputController.kt`, `ime/ChineseInputController.kt` | Selection tracking inside the composing span, deletion history, caret placement and rescue. |
 | `keyboard/gesture/DeleteHoldController.kt`, `KeyGestureCoordinator.kt` | Held-Delete gesture arbitration. |
-| `keyboard/theme/DeleteHoldBubblePainter.kt`, `ComposingCaretBubblePainter.kt` | The two bubbles drawn above the keys. |
-| `keyboard/core/ClipboardPeek.kt`, `FeedbackPolicy.kt` | Peek window/label rules and the commit feedback event. |
+| `keyboard/theme/DeleteHoldBubblePainter.kt` | The bubble drawn above Delete while it is held. |
+| `keyboard/core/ClipboardPeek.kt`, `FeedbackPolicy.kt` | Peek window/label rules, the commit feedback event and the silent syllable-break tick. |
 | `keyboard/KeyboardStripState.kt`, `candidate/*` | Strip ownership, the clipboard chip's layout/hit-test/painting, and strip dispatch. |
 
 ## Blur details
