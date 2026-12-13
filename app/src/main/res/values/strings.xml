@@ -109,12 +109,9 @@
     <string name="font_scale_default">Default · %d%%</string>
     <string name="font_scale_custom">%d%%</string>
 
-    <string name="settings_blur_title">Background Blur</string>
     <string name="settings_section_effects">Effects</string>
     <string name="blur_toggle_title">Backdrop Blur</string>
     <string name="blur_toggle_sub">ColorOS (OPPO / OnePlus / realme) only</string>
-    <string name="settings_blur_on">Background blur: On</string>
-    <string name="settings_blur_off">Background blur: Off</string>
     <string name="settings_reset_all">Reset Appearance</string>
     <string name="settings_reset_all_confirm">Reset bottom spacing and font sizes to defaults?</string>
     <string name="settings_reset_all_positive">Reset</string>
