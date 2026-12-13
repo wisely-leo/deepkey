@@ -90,7 +90,10 @@ class KeyGestureCoordinator(
             pendingText.put(pointerId, view.labelOf(key.key))
         }
         when (key.key.type) {
-            KeyType.DELETE -> view.deleteRepeat.start(pointerId)
+            KeyType.DELETE -> {
+                view.beginDeleteHold(pointerId, key.rect, y)
+                view.deleteRepeat.start(pointerId)
+            }
             KeyType.SPACE -> view.trackpad.start(pointerId, x)
             else -> Unit
         }
@@ -103,6 +106,11 @@ class KeyGestureCoordinator(
             val pointerId = event.getPointerId(i)
             val x = event.getX(i)
             val y = event.getY(i)
+            // A held delete owns its pointer: sliding up or down picks the
+            // bubble action instead of dragging to another key.
+            if (pointerId == view.deleteHold.activePointerId && view.moveDeleteHold(y)) {
+                continue
+            }
             // An open accent menu owns the gesture: move its highlight or
             // cancel the press, and ignore other pointers so a finger held
             // before the menu opened cannot slide into keys and dismiss it.
@@ -301,23 +309,31 @@ class KeyGestureCoordinator(
             return
         }
 
-        if (pointerId == view.deleteRepeat.activePointerId) {
+        if (pointerId == view.deleteHold.activePointerId ||
+            pointerId == view.deleteRepeat.activePointerId
+        ) {
             // The character was deleted on press; releasing only stops the
-            // repeat, it never deletes again.
+            // repeat, it never deletes again. A held bubble may turn the
+            // release into "clear text" or "restore deleted".
+            val holdAction = view.deleteHold.finish()
             view.deleteRepeat.cancel()
             if (key != null) retainPressHighlightIfNeeded(key, downAt)
             if (view.popupController.ownsCallout(pointerId)) {
                 view.popupController.dismissCallout()
             }
+            view.applyDeleteHoldAction(holdAction)
         } else if (pointerId == view.trackpad.activePointerId) {
             val wasTrackpad = view.trackpad.isActive
+            // A host may refuse the long press; the release is then swallowed so
+            // Space cannot commit a candidate behind the user's back.
+            val blocked = view.trackpad.consumeBlocked()
             view.trackpad.cancel()
             if (view.popupController.ownsCallout(pointerId)) {
                 view.popupController.dismissCallout()
             }
             if (wasTrackpad) {
                 view.onTrackpadEnded()
-            } else if (key != null) {
+            } else if (key != null && !blocked) {
                 view.performKey(key, pending)
             }
         } else if (key != null && !view.trackpad.isActive) {
@@ -335,6 +351,7 @@ class KeyGestureCoordinator(
     }
 
     fun clear() {
+        view.cancelDeleteGestures()
         clearLingeringPresses()
         pressed.clear()
         pressedDownAt.clear()
@@ -466,7 +483,7 @@ class KeyGestureCoordinator(
             return
         }
         if (view.isT9Grid || GesturePolicy.isIsolatedActionKey(from.key.type)) {
-            if (pointerId == view.deleteRepeat.activePointerId) view.deleteRepeat.cancel()
+            if (pointerId == view.deleteRepeat.activePointerId) view.cancelDeleteGestures()
             if (pointerId == view.languageMenu.activePointerId) view.languageMenu.cancel()
             if (pointerId == view.trackpad.activePointerId) view.trackpad.cancel()
             removePointer(pointerId)
@@ -568,7 +585,7 @@ class KeyGestureCoordinator(
             view.shift.restoreAfterSlide()
         }
         if (pointerId == view.planeSwitch.activePointerId) view.planeSwitch.cancel(revert = true)
-        if (pointerId == view.deleteRepeat.activePointerId) view.deleteRepeat.cancel()
+        if (pointerId == view.deleteRepeat.activePointerId) view.cancelDeleteGestures()
         if (pointerId == view.trackpad.activePointerId) view.trackpad.cancel()
         view.invalidate()
     }

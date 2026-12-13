@@ -28,6 +28,7 @@ import com.copydeep.deepkey.keyboard.core.KeyboardFeedback
 import com.copydeep.deepkey.keyboard.core.TrackpadFadeAnimator
 import com.copydeep.deepkey.keyboard.emoji.EmojiPageController
 import com.copydeep.deepkey.keyboard.emoji.EmojiPageLayout
+import com.copydeep.deepkey.keyboard.gesture.DeleteHoldController
 import com.copydeep.deepkey.keyboard.gesture.DeleteRepeatController
 import com.copydeep.deepkey.keyboard.gesture.KeyGestureCoordinator
 import com.copydeep.deepkey.keyboard.gesture.PlaneSwitchController
@@ -50,6 +51,9 @@ import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyLabels
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
 import com.copydeep.deepkey.keyboard.tuning.KeyboardTuning
+
+/** Fraction of a key height the finger must travel to pick a hold action. */
+private const val DELETE_HOLD_SLIDE_RATIO = 0.75f
 
 class KeyboardView @JvmOverloads constructor(
     context: Context,
@@ -75,6 +79,13 @@ class KeyboardView @JvmOverloads constructor(
         fun onDelete(isRepeat: Boolean): Boolean = onDelete()
         /** Called once when a press-and-hold delete repeat finishes or cancels. */
         fun onDeleteRepeatEnded() {}
+
+
+        /** Long-press on Delete, slid up: wipe the whole editor. */
+        fun onClearText() {}
+
+        /** Long-press on Delete, slid down: restore the last deleted run. */
+        fun onUndoDelete() {}
         fun onSpace()
         fun onReturn()
         fun onLanguageSwitch()
@@ -250,6 +261,19 @@ class KeyboardView @JvmOverloads constructor(
     )
     internal val planeSwitch = PlaneSwitchController(touch.createPlaneSwitchHost())
     internal val deleteRepeat = DeleteRepeatController(createDeleteRepeatHost(), tuning.deleteRepeat)
+
+    /** Long-press delete bubble and its up/down slide. */
+    internal val deleteHold = DeleteHoldController()
+
+    /** How far the finger must travel before the hold turns destructive. */
+    internal val deleteHoldSlidePx: Float
+        get() = metrics.keyHeightPx * DELETE_HOLD_SLIDE_RATIO
+
+    /** Pinyin shown above Space while its insertion point is being edited. */
+    internal var composingCaretText: String? = null
+        private set
+    internal var composingCaretSplit = 0
+        private set
     internal val trackpad = SpaceTrackpadController(touch.createSpaceTrackpadHost(), tuning.gestures)
     private val trackpadFade = TrackpadFadeAnimator(
         durationMs = tuning.animation.trackpadFadeMs,
@@ -602,6 +626,20 @@ class KeyboardView @JvmOverloads constructor(
     internal fun setChineseComposing(active: Boolean) =
         strip.setChineseComposing(active)
 
+    /**
+     * Shows the pinyin editor chip above Space. [display] is the
+     * apostrophe-separated pinyin and [caretIndex] the offset of the insertion
+     * bar inside it; a null or empty [display] hides the chip.
+     */
+    fun setComposingCaret(display: String?, caretIndex: Int = 0) {
+        val next = display?.takeIf { it.isNotEmpty() }
+        val split = caretIndex.coerceIn(0, next?.length ?: 0)
+        if (composingCaretText == next && composingCaretSplit == split) return
+        composingCaretText = next
+        composingCaretSplit = split
+        invalidate()
+    }
+
     internal fun hasExclusiveModalGesture(): Boolean = touch.hasExclusiveModalGesture()
 
     internal fun cancelCompetingGestures(except: ModalGesture, keepPointerId: Int = -1) =
@@ -819,6 +857,40 @@ class KeyboardView @JvmOverloads constructor(
     internal fun createDeleteRepeatHost(
         feedbackEvent: FeedbackEvent = FeedbackEvent.KEY_DELETE,
     ): DeleteRepeatController.Host = touch.createDeleteRepeatHost(feedbackEvent)
+
+    /** Records the press that may raise the hold bubble. */
+    internal fun beginDeleteHold(pointerId: Int, anchor: RectF, downY: Float) {
+        deleteHold.begin(pointerId, anchor.left, anchor.top, anchor.right, anchor.bottom, downY)
+    }
+
+    /** Long press reached: open the bubble above the key. */
+    internal fun revealDeleteHold() {
+        if (deleteHold.reveal()) invalidate()
+    }
+
+    /**
+     * Moves the held delete finger. Returns true while the bubble owns the
+     * pointer, so sliding may not hand it to another key.
+     */
+    internal fun moveDeleteHold(y: Float): Boolean {
+        if (!deleteHold.isBubbleVisible) return false
+        if (deleteHold.update(y, deleteHoldSlidePx)) invalidate()
+        return true
+    }
+
+    /** Executes what the highlighted row promised. */
+    internal fun applyDeleteHoldAction(action: DeleteHoldController.Action) {
+        when (action) {
+            DeleteHoldController.Action.CLEAR_ALL -> listener?.onClearText()
+            DeleteHoldController.Action.UNDO_DELETE -> listener?.onUndoDelete()
+            DeleteHoldController.Action.NONE -> Unit
+        }
+    }
+
+    internal fun cancelDeleteGestures() {
+        deleteHold.cancel()
+        deleteRepeat.cancel()
+    }
 
     // --- Test accessors ---
 

@@ -62,6 +62,10 @@ internal class KeyboardTouchHost(
                 view.listener?.onDeleteRepeatEnded()
             }
 
+            override fun onHoldStarted() {
+                view.revealDeleteHold()
+            }
+
             override fun feedback() {
                 view.feedback(feedbackEvent)
             }
@@ -132,9 +136,7 @@ internal class KeyboardTouchHost(
         ) {
             view.popupController.dismiss()
         }
-        if (except != KeyboardView.ModalGesture.DELETE_REPEAT) {
-            view.deleteRepeat.cancel()
-        }
+        view.cancelDeleteGestures()
         if (except != KeyboardView.ModalGesture.TRACKPAD) {
             view.trackpad.cancel()
         } else {

@@ -24,10 +24,18 @@ class SpaceTrackpadController(
         fun moveCursor(direction: Int)
         fun feedback()
         fun invalidate()
+
+        /**
+         * Whether this long press may take over the cursor. A host that needs
+         * the spacebar for another gesture (for example an unfinished pinyin
+         * buffer it edits itself) can refuse; the release is then swallowed.
+         */
+        fun canActivate(): Boolean = true
     }
 
     private var pointerId = -1
     private var active = false
+    private var blocked = false
     private var lastX = 0f
     private var accumulated = 0f
     private var longPress: Runnable? = null
@@ -36,13 +44,33 @@ class SpaceTrackpadController(
 
     val activePointerId: Int get() = pointerId
 
+    /**
+     * True when the last long press was refused by [Host.canActivate]. The
+     * release must then be swallowed instead of committing Space.
+     */
+    fun consumeBlocked(): Boolean {
+        val wasBlocked = blocked
+        blocked = false
+        return wasBlocked
+    }
+
     fun start(pointerId: Int, x: Float) {
         cancel()
         this.pointerId = pointerId
         lastX = x
         accumulated = 0f
+        blocked = false
+
         val runnable = Runnable {
             if (this.pointerId == pointerId) {
+                if (!host.canActivate()) {
+                    // The long press is recognised but kept inert: the host
+                    // refused the takeover. Swallow the release so Space does
+                    // not commit a candidate either.
+                    blocked = true
+                    host.invalidate()
+                    return@Runnable
+                }
                 active = true
                 host.setActive(true)
                 host.feedback()
@@ -73,6 +101,7 @@ class SpaceTrackpadController(
         longPress = null
         pointerId = -1
         active = false
+        blocked = false
         accumulated = 0f
         if (wasActive) host.setActive(false)
         host.invalidate()
