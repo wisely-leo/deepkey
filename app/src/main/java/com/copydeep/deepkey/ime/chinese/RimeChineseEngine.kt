@@ -118,7 +118,9 @@ class RimeChineseEngine internal constructor(
         } else {
             qwertyBuffer = qwertyBuffer.substring(consumed)
         }
-        val remaining = currentQuery()
+        // A consumed span can end right on a manual separator; the leftover
+        // spelling must not start with one.
+        val remaining = currentQuery().trimStart('\'')
         if (remaining.isEmpty()) {
             clearState()
             RimeNative.nativeClear(session)
@@ -146,8 +148,8 @@ class RimeChineseEngine internal constructor(
             }
         }
         // No candidate finished the input (or there were none): commit the
-        // remaining reading too.
-        out.append(state?.text.orEmpty())
+        // remaining raw reading too, without the manual separators.
+        out.append(state?.text.orEmpty().filter { it in 'a'..'z' })
         reset()
         return out.toString().ifEmpty { null }
     }
