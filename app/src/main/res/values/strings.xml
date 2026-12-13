@@ -93,7 +93,7 @@
     <string name="license_item_unicode_title">Unicode 17.0 Emoji</string>
     <string name="license_item_unicode_desc">Standard emoji catalog</string>
 
-    <string name="keyboard_settings_intro">Set keyboard bottom spacing and font sizes. Changes apply immediately.</string>
+    <string name="keyboard_settings_intro">Set keyboard bottom spacing, font sizes and backdrop blur. Changes apply immediately.</string>
     <string name="settings_reset">Reset</string>
     <string name="settings_section_layout">Bottom Spacing</string>
     <string name="bottom_spacing_title">Portrait</string>
@@ -110,6 +110,9 @@
     <string name="font_scale_custom">%d%%</string>
 
     <string name="settings_blur_title">Background Blur</string>
+    <string name="settings_section_effects">Effects</string>
+    <string name="blur_toggle_title">Backdrop Blur</string>
+    <string name="blur_toggle_sub">ColorOS (OPPO / OnePlus / realme) only</string>
     <string name="settings_blur_on">Background blur: On</string>
     <string name="settings_blur_off">Background blur: Off</string>
     <string name="settings_reset_all">Reset Appearance</string>
@@ -239,6 +242,10 @@
     <string name="author_info_email_value">realchiny57733@icloud.com</string>
     <string name="author_info_github_label">GitHub</string>
     <string name="author_info_github_value">https://github.com/CopyDeep</string>
+    <string name="author_info_fork_name_label">Fork Maintainer</string>
+    <string name="author_info_fork_name_value">wisely-leo</string>
+    <string name="author_info_fork_repo_label">Fork Repository</string>
+    <string name="author_info_fork_repo_value">https://github.com/wisely-leo/deepkey</string>
     <string name="author_info_bilibili_label">Bilibili</string>
     <string name="author_info_bilibili_value">https://space.bilibili.com/44988197</string>
     <string name="author_info_note_label">Author\'s Note</string>

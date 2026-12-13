@@ -199,30 +199,61 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- ColorOS backdrop blur -->
+            <!-- Effects -->
+            <TextView
+                style="@style/IosSectionHeader"
+                android:text="@string/settings_section_effects" />
+
             <LinearLayout
                 android:id="@+id/settings_blur_card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="24dp"
                 android:background="@drawable/bg_ios_card"
                 android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/settings_blur_row"
+                <LinearLayout
+                    android:id="@+id/blur_toggle_row"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_ios_card_single_ripple"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:orientation="horizontal"
                     android:paddingStart="16dp"
-                    android:paddingTop="14dp"
+                    android:paddingTop="12dp"
                     android:paddingEnd="16dp"
-                    android:paddingBottom="14dp"
-                    android:text="@string/settings_blur_on"
-                    android:textColor="@color/ios_text_primary"
-                    android:textSize="15sp" />
+                    android:paddingBottom="12dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:paddingEnd="12dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/blur_toggle_title"
+                            android:textColor="@color/ios_text_primary"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/blur_toggle_sub"
+                            android:textColor="@color/ios_text_tertiary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <com.copydeep.deepkey.IosSwitchView
+                        android:id="@+id/blur_toggle_switch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- Reset appearance -->

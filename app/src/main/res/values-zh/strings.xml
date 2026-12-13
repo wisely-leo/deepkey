@@ -93,7 +93,7 @@
     <string name="license_item_unicode_title">Unicode 17.0 Emoji</string>
     <string name="license_item_unicode_desc">标准 Emoji 目录数据</string>
 
-    <string name="keyboard_settings_intro">设定键盘底部空白与字号，调节后实时生效。</string>
+    <string name="keyboard_settings_intro">设定键盘底部空白、字号与背景模糊，调节后实时生效。</string>
     <string name="settings_reset">重置</string>
     <string name="settings_section_layout">底部空白</string>
     <string name="bottom_spacing_title">竖屏</string>
@@ -110,6 +110,9 @@
     <string name="font_scale_custom">%d%%</string>
 
     <string name="settings_blur_title">背景模糊</string>
+    <string name="settings_section_effects">效果</string>
+    <string name="blur_toggle_title">背景模糊</string>
+    <string name="blur_toggle_sub">仅 ColorOS、OPPO、一加、realme 生效</string>
     <string name="settings_blur_on">背景模糊：开</string>
     <string name="settings_blur_off">背景模糊：关</string>
     <string name="settings_reset_all">恢复默认</string>
@@ -230,6 +233,10 @@
     <string name="author_info_email_value">realchiny57733@icloud.com</string>
     <string name="author_info_github_label">GitHub</string>
     <string name="author_info_github_value">https://github.com/CopyDeep</string>
+    <string name="author_info_fork_name_label">改版维护</string>
+    <string name="author_info_fork_name_value">wisely-leo</string>
+    <string name="author_info_fork_repo_label">分支仓库</string>
+    <string name="author_info_fork_repo_value">https://github.com/wisely-leo/deepkey</string>
     <string name="author_info_bilibili_label">哔哩哔哩</string>
     <string name="author_info_bilibili_value">https://space.bilibili.com/44988197</string>
     <string name="author_info_note_label">作者寄语</string>
