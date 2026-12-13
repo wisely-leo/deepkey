@@ -176,7 +176,7 @@ class FeedbackPolicyTest {
 
         assertEquals(emptyList<HapticStyle>(), haptics)
         assertEquals(
-            listOf(KeySound.STANDARD, KeySound.MODIFIER, KeySound.DELETE),
+            FeedbackEvent.entries.mapNotNull { it.sound },
             player.played,
         )
     }

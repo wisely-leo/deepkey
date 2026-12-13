@@ -19,6 +19,8 @@ internal class ClipboardCoordinator(
     private val ioExecutor: Executor,
     private val viewProvider: () -> KeyboardView?,
     private val isKeyboardShown: () -> Boolean,
+    /** Invoked on the main thread whenever a fresh copy is recorded. */
+    private val onCopied: (String) -> Unit = {},
 ) {
 
     private val clipboardManager: ClipboardManager? =
@@ -99,6 +101,7 @@ internal class ClipboardCoordinator(
         lastClipText = clip.text
         lastClipTimestamp = clip.timestamp
         store.record(clip.text)
+        onCopied(clip.text)
         val view = viewProvider()
         if (isKeyboardShown() && view != null && view.isClipboardPageActive) {
             syncEntriesToView()

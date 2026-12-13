@@ -115,6 +115,8 @@ class KeyboardView @JvmOverloads constructor(
         fun onCandidate(index: Int)
         /** One Chinese next-word prediction selected while not composing. */
         fun onChinesePredictionSelected(text: String) {}
+        /** The parked clipboard chip was tapped: commit the copied text. */
+        fun onClipboardPeekSelected() {}
         /** T9 composing token (`2`–`9`, flicked `a`–`z`, or `'` delimiter). */
         fun onT9Token(token: Char) {}
         /** User tapped pinyin option [index] in the portrait T9 pinyin bar. */
@@ -310,6 +312,7 @@ class KeyboardView @JvmOverloads constructor(
     internal val moveSlopPx: Float get() = geometry.moveSlopPx
 
     internal val suggestionBarVisible: Boolean get() = strip.suggestionBarVisible
+    internal val hasClipboardPeek: Boolean get() = strip.hasClipboardPeek
     internal val suggestions: List<String> get() = strip.suggestions
     internal val stripMode: StripMode get() = strip.stripMode
     internal val chineseComposingActive: Boolean get() = strip.chineseComposingActive
@@ -803,6 +806,12 @@ class KeyboardView @JvmOverloads constructor(
 
     internal fun dispatchStripItemSelected(mode: StripMode, index: Int, text: String) =
         strip.dispatchStripItemSelected(mode, index, text)
+
+    /** Parks the newest copied text at the head of the strip, or clears it. */
+    fun setClipboardPeek(text: String?) = strip.setClipboardPeek(text)
+
+    internal fun clipboardChipIndexAt(x: Float, scrollPx: Float): Int =
+        strip.clipboardChipIndexAt(x, scrollPx)
 
     internal fun feedback(event: FeedbackEvent) {
         feedbackController.trigger(event)

@@ -28,6 +28,7 @@ import com.copydeep.deepkey.ime.prediction.FileChineseUserHistory
 import com.copydeep.deepkey.ime.prediction.FileUserHistory
 import com.copydeep.deepkey.ime.prediction.SuggestionEligibility
 import com.copydeep.deepkey.keyboard.InputMode
+import com.copydeep.deepkey.keyboard.core.ClipboardPeek
 import com.copydeep.deepkey.keyboard.KeyboardUiState
 import com.copydeep.deepkey.keyboard.KeyboardView
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
@@ -70,6 +71,24 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     private var destroyed = false
     private var keyboardShown = false
     private var composingObservedInEditor = false
+
+    /**
+     * Newest copied text parked at the head of the candidate strip. The full
+     * text lives here; the view only draws a short one-line label.
+     */
+    private var clipboardPeekText: String? = null
+
+    /** Copy time + 15s: the chip is only offered inside this window. */
+    private var clipboardPeekDeadlineMs = 0L
+
+    /** The current copy has already been shown once; focus must not re-park it. */
+    private var clipboardPeekShown = false
+
+    /** The user typed, pasted or the window elapsed; never restore this copy. */
+    private var clipboardPeekDismissed = false
+
+    /** Invalidates the pending expiry runnable when a new copy or dismissal wins. */
+    private var clipboardPeekGeneration = 0
 
     private val inputMode: InputMode get() = modeManager.inputMode
     private val currentSettings: KeyboardSettings get() = modeManager.currentSettings
@@ -250,6 +269,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
             ioExecutor = HistorySaveScheduler::execute,
             viewProvider = { if (::keyboardView.isInitialized) keyboardView else null },
             isKeyboardShown = { keyboardShown },
+            onCopied = ::onClipboardTextCopied,
         ).apply { attach() }
         rime = RimeController(
             context = this,
@@ -359,6 +379,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
         // the process-level listener; if the process was restarted, compare the
         // system clipboard with the stored history instead.
         clipboard.syncFromSystem()
+        restoreClipboardPeek()
     }
 
     override fun onUpdateSelection(
@@ -504,6 +525,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onChar(text: String) {
+        dismissClipboardPeekOnTyping()
         finishTransientInput()
         if (chineseInput.inputChar(text)) {
             suggestions.refresh()
@@ -515,6 +537,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onT9Token(token: Char) {
+        dismissClipboardPeekOnTyping()
         finishTransientInput()
         if (chineseInput.inputT9Token(token)) {
             suggestions.refresh()
@@ -522,6 +545,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onT9PunctuationTap(keyId: String) {
+        dismissClipboardPeekOnTyping()
         val set = T9PunctSet.forKeyId(keyId) ?: return
         finishTransientInput(
             confirmT9Punct = false,
@@ -536,6 +560,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onT9PunctuationCandidateSelected(text: String) {
+        dismissClipboardPeekOnTyping()
         chineseLearning.reset()
         if (!t9PunctCycler.selectCandidate(text)) {
             inputController.commit(text)
@@ -568,6 +593,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onAccentChar(text: String) {
+        dismissClipboardPeekOnTyping()
         // Tone-marked letters keep typed pinyin as literal text; punctuation
         // variants follow the standard "commit candidate first" rule.
         val commitMode = when {
@@ -581,6 +607,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onDelete(): Boolean {
+        dismissClipboardPeekOnTyping()
         keyboardView.exitKaomoji(notify = false)
         if (t9PunctCycler.backspace()) {
             suggestions.refresh()
@@ -598,6 +625,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
 
     /** Held delete slid up: drop everything in the editor. */
     override fun onClearText() {
+        dismissClipboardPeekOnTyping()
         keyboardView.exitKaomoji(notify = false)
         if (::t9PunctCycler.isInitialized) t9PunctCycler.reset()
         chineseInput.reset()
@@ -607,6 +635,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
 
     /** Held delete slid down: put the last deleted run back. */
     override fun onUndoDelete() {
+        dismissClipboardPeekOnTyping()
         keyboardView.exitKaomoji(notify = false)
         if (::t9PunctCycler.isInitialized) t9PunctCycler.reset()
         chineseInput.reset()
@@ -614,6 +643,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onSpace() {
+        dismissClipboardPeekOnTyping()
         finishTransientInput()
         if (chineseInput.space()) {
             suggestions.refresh()
@@ -634,6 +664,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onReturn() {
+        dismissClipboardPeekOnTyping()
         // Capture letters-page input state before commitTypedLetters() clears composing.
         val inChineseInputState = keyboardView.isChineseInputState()
         val committedPinyin = finishTransientInput(
@@ -674,6 +705,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onEmoji(text: String) {
+        dismissClipboardPeekOnTyping()
         chineseLearning.reset()
         if (allowsPersonalizedLearning()) {
             emojiHistory.record(text)
@@ -686,7 +718,115 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
         suggestions.refresh()
     }
 
+    /**
+     * A fresh copy landed while the IME process is alive: start its 15-second
+     * one-shot window and park a short label at the head of the strip.
+     */
+    private fun onClipboardTextCopied(text: String) {
+        if (text.isBlank() || destroyed) return
+        clipboardPeekGeneration += 1
+        val generation = clipboardPeekGeneration
+        clipboardPeekText = text
+        clipboardPeekDeadlineMs = System.currentTimeMillis() + ClipboardPeek.TTL_MS
+        clipboardPeekShown = false
+        clipboardPeekDismissed = false
+        handler.postDelayed(
+            {
+                if (clipboardPeekGeneration == generation) expireClipboardPeek()
+            },
+            ClipboardPeek.TTL_MS,
+        )
+        if (keyboardShown && ::keyboardView.isInitialized) {
+            showClipboardPeekOnce()
+        }
+    }
+
+    /** True when the focused field may show text candidates at all. */
+    private fun clipboardPeekEligible(): Boolean {
+        val info = editorInfo ?: return false
+        return if (inputMode.isChinese) {
+            SuggestionEligibility.allowsChinese(info.inputType)
+        } else {
+            SuggestionEligibility.showsSuggestions(info.inputType)
+        }
+    }
+
+    /**
+     * Shows the current copy at most once. The view keeps the label across
+     * refreshes until [expireClipboardPeek] or [dismissClipboardPeek] clears
+     * it; a focus change must not park the same copy again.
+     */
+    private fun showClipboardPeekOnce() {
+        val text = clipboardPeekText ?: return
+        if (clipboardPeekDismissed || clipboardPeekShown) return
+        if (!ClipboardPeek.isWithinWindow(System.currentTimeMillis(), clipboardPeekDeadlineMs)) {
+            expireClipboardPeek()
+            return
+        }
+        if (!::keyboardView.isInitialized || !clipboardPeekEligible()) return
+        clipboardPeekShown = true
+        keyboardView.setClipboardPeek(text)
+    }
+
+    /** Ends the current copy's offer without letting focus re-create it. */
+    private fun expireClipboardPeek() {
+        clipboardPeekGeneration += 1
+        clipboardPeekDismissed = true
+        clipboardPeekText = null
+        clipboardPeekShown = false
+        clipboardPeekDeadlineMs = 0L
+        if (::keyboardView.isInitialized) keyboardView.setClipboardPeek(null)
+    }
+
+    /**
+     * The user started typing (or otherwise chose normal input): drop the chip
+     * immediately and do not restore it for this copy.
+     */
+    private fun dismissClipboardPeekOnTyping() {
+        if (clipboardPeekText != null || clipboardPeekShown) dismissClipboardPeek()
+    }
+
+    private fun dismissClipboardPeek() {
+        clipboardPeekGeneration += 1
+        clipboardPeekDismissed = true
+        clipboardPeekText = null
+        clipboardPeekShown = false
+        clipboardPeekDeadlineMs = 0L
+        if (::keyboardView.isInitialized) keyboardView.setClipboardPeek(null)
+    }
+
+    /**
+     * On focus, only a copy that has not been shown yet may appear. A copy that
+     * already appeared, was dismissed by typing, or is older than 15 seconds is
+     * never restored.
+     */
+    private fun restoreClipboardPeek() {
+        if (!::keyboardView.isInitialized) return
+        if (clipboardPeekText == null || clipboardPeekDismissed) {
+            keyboardView.setClipboardPeek(null)
+            return
+        }
+        if (!ClipboardPeek.isWithinWindow(System.currentTimeMillis(), clipboardPeekDeadlineMs)) {
+            expireClipboardPeek()
+            return
+        }
+        if (!clipboardPeekShown) showClipboardPeekOnce()
+    }
+
+    override fun onClipboardPeekSelected() {
+        val text = clipboardPeekText ?: return
+        dismissClipboardPeek()
+        keyboardView.exitKaomoji(notify = false)
+        chineseLearning.reset()
+        // Pasting a copied text replaces any half-finished T9 composition.
+        if (::t9PunctCycler.isInitialized) t9PunctCycler.reset()
+        chineseInput.reset()
+        inputController.commit(text)
+        suggestions.refresh()
+    }
+
     override fun onClipboardEntry(text: String) {
+        dismissClipboardPeek()
         chineseLearning.reset()
         // The page stays open so several records can be inserted in a row.
         inputController.commit(text)
@@ -758,6 +898,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
 
     override fun onSuggestion(index: Int) {
         if (inputMode != InputMode.ENGLISH) return
+        dismissClipboardPeekOnTyping()
         val session = inputSession ?: return
         val suggestion = session.takeSuggestion(index) ?: return
         inputController.commitSuggestion(suggestion)
@@ -770,12 +911,14 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
         // transient candidatesStart = -1 callback on non-batching editors
         // cannot wipe the remaining composition.
         composingObservedInEditor = false
+        dismissClipboardPeekOnTyping()
         if (!chineseInput.selectCandidate(index)) return
         suggestions.refresh()
     }
 
     override fun onChinesePredictionSelected(text: String) {
         if (!inputMode.isChinese) return
+        dismissClipboardPeekOnTyping()
         finishTransientInput()
         val before = currentInputConnection?.getTextBeforeCursor(
             ChinesePredictor.CONTEXT_CHARS,
