@@ -89,8 +89,13 @@ object ComposingCaret {
      * ambiguous spelling. When the buffer already carries a manual separator the
      * whole segmentation is dropped, so the same press always toggles.
      *
-     * Returns null when nothing would change: fewer than two letters, or no
-     * split that reads as pinyin on both sides.
+     * The separator is the engine's own delimiter, so the gesture is never a
+     * no-op on a buffer the syllable table cannot parse (`zhapisbsbsb`): the
+     * first whole syllable wins, and a buffer without any syllable is cut in
+     * the middle.
+     *
+     * Returns null only when there is nothing to separate: fewer than two
+     * letters.
      */
     fun toggleBreak(buffer: String, letterIndex: Int?): BreakEdit? {
         val letters = letterCount(buffer)
@@ -104,7 +109,7 @@ object ComposingCaret {
         val split = if (caret in 1 until letters) {
             caret
         } else {
-            syllableBreakIndex(buffer) ?: return null
+            syllableBreakIndex(buffer) ?: forcedBreakIndex(buffer, letters)
         }
         val at = charIndex(buffer, split)
         return BreakEdit(
@@ -133,6 +138,23 @@ object ComposingCaret {
         return fallback
     }
 
+    /**
+     * Boundary used when no split reads as pinyin on both sides.
+     *
+     * Abbreviations (`s` for `shi`, `b` for `bu`) make long runs such as
+     * `zhapisbsbsb` readable to rime while the syllable table only knows whole
+     * spellings, so the table alone would drop the press. Keeping the first
+     * whole syllable is the closest readable boundary; when the buffer starts
+     * with letters that never form one, the middle keeps both halves usable
+     * for a later press.
+     */
+    private fun forcedBreakIndex(buffer: String, letters: Int): Int {
+        val plain = buffer.filter { it in 'a'..'z' }
+        for (split in 1 until letters) {
+            if (T9SyllableTable.isValidSyllable(plain.substring(0, split))) return split
+        }
+        return (letters / 2).coerceIn(1, letters - 1)
+    }
     /** Every leading fragment of a real syllable, so `fan|g` can be spotted. */
     private val SYLLABLE_PREFIXES: Set<String> = buildSet {
         for (syllable in T9SyllableTable.SYLLABLES) {

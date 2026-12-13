@@ -109,9 +109,15 @@ class ComposingCaretTest {
     }
 
     @Test
-    fun toggleBreakRefusesWhenNoSplitReadsAsPinyin() {
+    fun toggleBreakSeparatesEvenWhenNoSplitReadsAsPinyin() {
+        // One letter cannot be separated; everything else gets the delimiter.
         assertNull(ComposingCaret.toggleBreak("n", null))
-        assertNull(ComposingCaret.toggleBreak("abc", null))
+        // rime reads abbreviation runs (`s` = shi, `b` = bu) that the syllable
+        // table cannot, so the first whole syllable still gets a separator.
+        assertEquals("zha'pisbsbsb", ComposingCaret.toggleBreak("zhapisbsbsb", null)?.buffer)
+        assertEquals("a'bc", ComposingCaret.toggleBreak("abc", null)?.buffer)
+        // No syllable at all in `bsbs`: cut it in the middle.
+        assertEquals("bs'bs", ComposingCaret.toggleBreak("bsbs", null)?.buffer)
     }
 
     @Test
