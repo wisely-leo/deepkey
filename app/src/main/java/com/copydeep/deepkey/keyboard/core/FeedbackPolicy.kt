@@ -46,6 +46,8 @@ enum class FeedbackEvent(
     SELECTION_TICK(HapticStyle.SELECTION_TICK, null),
     /** Silent confirmation when a long-press modal or trackpad activates. */
     LONG_PRESS_OPEN(HapticStyle.KEY_TAP, null),
+    /** Silent confirmation when a long-press on Shift broke the pinyin. */
+    SYLLABLE_BREAK(HapticStyle.KEY_TAP, null),
 }
 
 /**

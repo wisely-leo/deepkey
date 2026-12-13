@@ -78,6 +78,8 @@ class FeedbackPolicyTest {
 
         assertNull(FeedbackEvent.LONG_PRESS_OPEN.sound)
         assertEquals(HapticStyle.KEY_TAP, FeedbackEvent.LONG_PRESS_OPEN.haptic)
+        assertNull(FeedbackEvent.SYLLABLE_BREAK.sound)
+        assertEquals(HapticStyle.KEY_TAP, FeedbackEvent.SYLLABLE_BREAK.haptic)
     }
 
     @Test

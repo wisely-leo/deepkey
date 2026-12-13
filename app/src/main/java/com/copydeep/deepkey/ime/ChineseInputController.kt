@@ -5,6 +5,7 @@ import com.copydeep.deepkey.ime.chinese.ChineseEngine
 import com.copydeep.deepkey.ime.chinese.ComposingCaret
 import com.copydeep.deepkey.ime.chinese.ComposingState
 import com.copydeep.deepkey.ime.chinese.PinyinSegmentation
+import com.copydeep.deepkey.ime.chinese.T9CaretMap
 import com.copydeep.deepkey.ime.prediction.ChineseLearningTracker
 import com.copydeep.deepkey.ime.prediction.ChinesePredictor
 import com.copydeep.deepkey.keyboard.KeyboardView
@@ -33,11 +34,17 @@ class ChineseInputController(
     private var pendingComposition: ComposingState? = null
     private var pendingFieldKey: EditorFieldKey? = null
     /**
-     * Insertion point inside the pinyin buffer, or null when the edit point sits
-     * at the end (the normal append case). The editor cannot host a cursor
-     * inside marked text, so the keyboard keeps this one itself.
+     * Insertion point inside the pinyin buffer (letters), or null when the edit
+     * point sits at the end (the normal append case). The editor cannot host a
+     * cursor inside marked text, so the keyboard keeps this one itself.
      */
     private var composingCaret: Int? = null
+    /**
+     * Nine-key digit insertion point in [ComposingState.rawBuffer] (raw tokens),
+     * or null at the end. Kept separately because T9 raw tokens (`2`-`9`) are
+     * not letters: the same position cannot be expressed as a letter index.
+     */
+    private var t9Caret: Int? = null
     /**
      * True while the nine-key path owns the buffer. That path already builds
      * its own reading with separators, and the editor must show exactly the
@@ -52,7 +59,7 @@ class ChineseInputController(
     private var editorCaretMode = false
     /** Waiting for the editor to confirm the first inside-composition move. */
     private var editorCaretProbe = false
-    /** The editor ended the composition on that probe; fall back to the chip. */
+    /** The editor ended the composition on that probe; stop probing it. */
     private var editorCaretRejected = false
     /** Absolute bounds of the marked text as last reported by the editor. */
     private var composingBounds: Pair<Int, Int>? = null
@@ -73,13 +80,12 @@ class ChineseInputController(
     }
     /**
      * Editors that ignore a selection inside marked text never answer; after
-     * this delay the keyboard stops waiting and uses its own chip instead.
+     * this delay the keyboard stops waiting and edits the buffer directly.
      */
     private val finishEditorCaretProbe = Runnable {
         if (!editorCaretProbe) return@Runnable
         editorCaretProbe = false
         editorCaretRejected = true
-        syncComposingCaret(sessionProvider()?.chineseComposing?.text)
     }
 
     /**
@@ -89,22 +95,21 @@ class ChineseInputController(
      * marked text and turn the pinyin into literal letters.
      */
     fun moveComposingCaret(direction: Int): Boolean {
-        // The nine-key path keeps its own digit insertion point; rebuilding
-        // its reading from here would desync the T9 buffer.
-        if (t9Composing || !isChineseMode()) return false
+        if (!isChineseMode()) return false
+        // The nine-key path moves its digit insertion point instead: the raw
+        // token buffer is edited directly and rime re-expands the reading.
+        if (t9Composing) return moveT9Caret(direction)
         val state = sessionProvider()?.chineseComposing ?: return false
         val length = ComposingCaret.letterCount(state.text)
         if (length <= 0) return false
         val current = composingCaret ?: length
         val next = ComposingCaret.move(current, length, direction)
-        if (next == current) {
-            syncComposingCaret(state.text)
-            return true
-        }
+        if (next == current) return true
         if (placeEditorCaret(next)) return true
-        // The editor cannot host a caret inside its marked text: draw the chip.
+        // The editor cannot host a caret inside its marked text. The insertion
+        // point still lives in the buffer: the next edit lands there even
+        // though no caret of its own can be shown for it.
         composingCaret = next
-        syncComposingCaret(state.text)
         return true
     }
 
@@ -114,7 +119,7 @@ class ChineseInputController(
      * only the selection moves, so the user edits the pinyin in the input field.
      *
      * Returns true when the real caret owns the position, false when the editor
-     * refuses and the caller must paint its own chip instead.
+     * refuses and the caller has to edit the buffer without a visible caret.
      */
     fun placeEditorCaret(letterIndex: Int): Boolean {
         if (!isChineseMode() || editorCaretRejected) return false
@@ -123,26 +128,29 @@ class ChineseInputController(
         if (buffer.isEmpty()) return false
         val target = letterIndex.coerceIn(0, ComposingCaret.letterCount(buffer))
         composingCaret = target
+        val display = displayComposing(buffer)
+        return placeEditorCaretAt(display, ComposingCaret.splitIndex(display, target))
+    }
+
+    /**
+     * Places the editor caret at [offset] inside [display]. The first inside
+     * move probes the editor: only a caret strictly between the marked-text
+     * bounds proves that the composition survives a selection move.
+     */
+    private fun placeEditorCaretAt(display: String, offset: Int): Boolean {
+        if (!isChineseMode() || editorCaretRejected) return false
         if (editorCaretMode || editorCaretProbe) {
             // Already proven (or still probing): every step is just another
             // selection move inside the marked text.
-            if (moveEditorCaret(buffer, target)) syncComposingCaret(buffer)
+            moveEditorCaretAt(display, offset)
             return true
         }
-        // First inside-composition move decides which caret the user sees. If
-        // the editor keeps the composition, its real caret becomes the editing
-        // point and the chip never appears.
-        if (!moveEditorCaret(buffer, target)) return false
+        if (!moveEditorCaretAt(display, offset)) return false
         editorCaretProbe = true
         handler.removeCallbacks(finishEditorCaretProbe)
         handler.postDelayed(finishEditorCaretProbe, EDITOR_CARET_PROBE_MS)
-        syncComposingCaret(buffer)
         return true
     }
-
-    /** True while the real editor caret is (or may be) the insertion point. */
-    val isUsingEditorCaret: Boolean
-        get() = editorCaretMode || editorCaretProbe
 
     /**
      * Mirrors the editor's own selection back into the pinyin buffer. The caller
@@ -173,10 +181,15 @@ class ChineseInputController(
             if (editorCaretMode && inside) {
                 val display = displayComposing(state.text)
                 val offset = (selStart - candidatesStart).coerceIn(0, display.length)
-                val moved = ComposingCaret.letterCount(display.substring(0, offset))
-                composingCaret = moved
-                syncComposingCaret(state.text)
-                onComposingCaretMoved?.invoke(moved)
+                if (t9Composing) {
+                    // Nine-key: keep the digit insertion point in raw tokens.
+                    val raw = t9RawIndex(state, offset, display)
+                    t9Caret = raw?.takeIf { it < state.rawBuffer.length }
+                } else {
+                    val moved = ComposingCaret.letterCount(display.substring(0, offset))
+                    composingCaret = moved
+                    onComposingCaretMoved?.invoke(moved)
+                }
             }
             return
         }
@@ -185,7 +198,7 @@ class ChineseInputController(
         composingBounds = null
         if (editorCaretProbe) {
             // Moving the caret killed the composition. Put the same characters
-            // back as marked text (verified first) and switch to the chip.
+            // back as marked text (verified first) if the editor allows it.
             editorCaretProbe = false
             editorCaretMode = false
             editorCaretRejected = true
@@ -195,7 +208,6 @@ class ChineseInputController(
                 sessionProvider()?.resetChinese()
                 clearPending()
             }
-            syncComposingCaret(sessionProvider()?.chineseComposing?.text)
         } else if (editorCaretMode && bounds != null) {
             // The composition ended outside the trackpad (the user tapped
             // elsewhere or the editor committed it). Drop stale candidates.
@@ -205,14 +217,11 @@ class ChineseInputController(
             sessionProvider()?.resetChinese()
             clearPending()
             composingCaret = null
-            syncComposingCaret(null)
         }
     }
 
-    private fun moveEditorCaret(buffer: String, target: Int): Boolean {
-        val display = displayComposing(buffer)
-        return editor.selectInComposing(ComposingCaret.splitIndex(display, target), display.length)
-    }
+    private fun moveEditorCaretAt(display: String, offset: Int): Boolean =
+        editor.selectInComposing(offset.coerceIn(0, display.length), display.length)
 
     /**
      * Re-marks the pinyin after an editor ended the composition on a caret
@@ -280,6 +289,23 @@ class ChineseInputController(
         if (!isChineseMode() || !canCompose()) return false
         val session = sessionProvider() ?: return false
         t9Composing = true
+        val state = session.chineseComposing
+        val caret = t9Caret
+        val lower = token.lowercaseChar()
+        val isToken = lower in '2'..'9' || lower in 'a'..'z' || lower == '\''
+        if (state != null && caret != null && isToken && caret < state.rawBuffer.length) {
+            // Editing inside the buffer: the new token joins at the digit
+            // insertion point and rime re-expands the whole reading, so a
+            // locked prefix sitting before the edit keeps its syllables.
+            val inserted = insertT9Token(state, caret, lower)
+            if (inserted != null) {
+                val locked = if (caret >= t9LockedRawCount(state)) state.lockedPinyin else null
+                t9Caret = (caret + 1).takeIf { it < inserted.length }
+                updateComposing(session.restoreChinese(inserted, locked))
+                return true
+            }
+        }
+        t9Caret = null
         updateComposing(session.inputChinese(token))
         return true
     }
@@ -289,6 +315,8 @@ class ChineseInputController(
         if (!isChineseMode() || !canCompose()) return false
         val session = sessionProvider() ?: return false
         if (session.chineseComposing == null) return false
+        // A new lock re-expands the reading, so the digit caret returns to the end.
+        t9Caret = null
         updateComposing(session.selectChinesePinyin(index))
         return true
     }
@@ -298,6 +326,8 @@ class ChineseInputController(
         if (!isChineseMode() || !canCompose()) return false
         val session = sessionProvider() ?: return false
         if (session.chineseComposing == null) return false
+        // Cycling changes the highlighted syllable, so the caret goes to the end.
+        t9Caret = null
         updateComposing(session.cycleChinesePinyin())
         return true
     }
@@ -307,6 +337,7 @@ class ChineseInputController(
         if (!isChineseMode()) return false
         val session = sessionProvider() ?: return false
         val state = session.chineseComposing ?: return false
+        if (t9Composing) return deleteT9Token(state, session)
         val caret = composingCaret
         val letters = ComposingCaret.letterCount(state.text)
         if (caret == null || caret >= letters) {
@@ -340,6 +371,74 @@ class ChineseInputController(
         val edited = ComposingCaret.insert(buffer, at, letter)
         composingCaret = (at + 1).takeIf { it < ComposingCaret.letterCount(edited) }
         updateComposing(session.restoreChinese(edited))
+    }
+
+    /**
+     * Nine-key: moves the digit insertion point inside the raw T9 buffer.
+     *
+     * The locked pinyin prefix is read-only here because its syllables were
+     * already confirmed from those digits; the editable region is the
+     * unlocked tail that rime still expands.
+     */
+    private fun moveT9Caret(direction: Int): Boolean {
+        val state = sessionProvider()?.chineseComposing ?: return false
+        val raw = state.rawBuffer
+        if (raw.isEmpty()) return false
+        val locked = t9LockedRawCount(state)
+        val current = t9Caret ?: raw.length
+        val next = (current + direction).coerceIn(locked, raw.length)
+        t9Caret = next.takeIf { it < raw.length }
+        val display = displayComposing(state.text)
+        val offset = t9CharOffset(state, next, display) ?: return true
+        placeEditorCaretAt(display, offset)
+        return true
+    }
+
+    /** Raw tokens covered by the locked nine-key pinyin prefix. */
+    private fun t9LockedRawCount(state: ComposingState): Int =
+        T9CaretMap.lockedRawCount(state.rawBuffer, state.lockedPinyin)
+
+    /** Character offset in [display] for [rawIndex] raw T9 tokens. */
+    private fun t9CharOffset(state: ComposingState, rawIndex: Int, display: String): Int? =
+        T9CaretMap.charOffset(state.rawBuffer, state.lockedPinyin, display, rawIndex)
+
+    /** Raw T9 token index for a character [offset] inside [display]. */
+    private fun t9RawIndex(state: ComposingState, offset: Int, display: String): Int? =
+        T9CaretMap.rawIndex(state.rawBuffer, state.lockedPinyin, display, offset)
+
+    /** Inserts one raw token at [caret]; null when the buffer cannot grow. */
+    private fun insertT9Token(state: ComposingState, caret: Int, token: Char): String? {
+        val raw = state.rawBuffer
+        if (raw.length >= ChineseEngine.MAX_BUFFER) return null
+        if (token == '\'' && (caret <= 0 || raw[caret - 1] == '\'')) return null
+        return raw.substring(0, caret) + token + raw.substring(caret)
+    }
+
+    /**
+     * Nine-key backspace: at the end it unwinds the T9 buffer normally (pinyin
+     * locks included), inside the buffer it drops the raw token before the
+     * digit insertion point and re-expands the reading.
+     */
+    private fun deleteT9Token(state: ComposingState, session: InputSession): Boolean {
+        val raw = state.rawBuffer
+        val caret = t9Caret
+        if (caret == null || caret >= raw.length) {
+            t9Caret = null
+            updateComposing(session.deleteChinese())
+            return true
+        }
+        if (caret <= 0) return true
+        val locked = if (caret - 1 >= t9LockedRawCount(state)) state.lockedPinyin else null
+        val edited = raw.removeRange(caret - 1, caret)
+        if (edited.isEmpty()) {
+            t9Caret = null
+            session.resetChinese()
+            updateComposing(null)
+            return true
+        }
+        t9Caret = (caret - 1).takeIf { it < edited.length }
+        updateComposing(session.restoreChinese(edited, locked))
+        return true
     }
 
     /**
@@ -574,50 +673,40 @@ class ChineseInputController(
     private fun updateComposing(state: ComposingState?) {
         if (state == null || state.text.isEmpty()) {
             composingCaret = null
+            t9Caret = null
             onComposingSpanEnded()
             editor.clearComposing()
             clearPending()
-            syncComposingCaret(null)
         } else {
             editor.setComposingText(displayComposing(state.text))
             remember(state)
             restoreEditorCaret(state.text)
-            syncComposingCaret(state.text)
         }
     }
 
     /** Puts the editor caret back at the buffer's insertion point after an edit. */
     private fun restoreEditorCaret(buffer: String) {
         if (!editorCaretMode) return
-        val caret = composingCaret ?: return
-        moveEditorCaret(buffer, caret)
-    }
-
-    /** Mirrors the pinyin insertion point into the chip above Space. */
-    private fun syncComposingCaret(buffer: String?) {
-        val view = viewProvider() ?: return
-        if (isUsingEditorCaret) {
-            // The editor draws the real caret inside the pinyin; no chip.
-            view.setComposingCaret(null)
-            return
-        }
-        val caret = composingCaret
-        if (buffer.isNullOrEmpty() || caret == null) {
-            view.setComposingCaret(null)
-            return
-        }
         val display = displayComposing(buffer)
-        view.setComposingCaret(display, ComposingCaret.splitIndex(display, caret))
+        if (t9Composing) {
+            val state = sessionProvider()?.chineseComposing ?: return
+            val caret = t9Caret ?: return
+            val offset = t9CharOffset(state, caret, display) ?: return
+            moveEditorCaretAt(display, offset)
+            return
+        }
+        val caret = composingCaret ?: return
+        moveEditorCaretAt(display, ComposingCaret.splitIndex(display, caret))
     }
 
-    /** Drops the pinyin insertion point and its chip. */
+    /** Drops the pinyin insertion point. */
     private fun clearComposingCaret() {
         composingCaret = null
+        t9Caret = null
         if (editorCaretProbe) {
             editorCaretProbe = false
             handler.removeCallbacks(finishEditorCaretProbe)
         }
-        viewProvider()?.setComposingCaret(null)
     }
 
     /** Forgets which caret the old field accepted; the next field probes again. */
