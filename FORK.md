@@ -26,7 +26,7 @@ Everything below is what this fork adds on top of v1.2.1.
 | `keyboard/theme/ColorOSBlur.kt`, `KeyboardBackdrop.kt` | Blur bridge and its tuning knobs. |
 | `ime/chinese/ComposingCaret.kt` | Pure insertion-point model for the 26-key pinyin buffer (leaves the hand-typed apostrophes untouched). |
 | `ime/chinese/T9CaretMap.kt` | Maps a nine-key raw-token insertion point to a character offset in the composing text, and back. |
-| `ime/chinese/PinyinSegmentation.kt` | Display-only segmentation (`nihao` → `ni'hao`) built on the upstream syllable table. |
+| `ime/chinese/PinyinSegmentation.kt` | Display-only segmentation (`nihao` → `ni'hao`) built on the upstream syllable table; a run the table cannot read (`zhapisbsbsb`) keeps its readable head and is cut once per initial (`zha'pi's'b's'b's'b`). |
 | `ime/InputController.kt`, `ime/ChineseInputController.kt` | Selection tracking inside the composing span, deletion history, caret placement and rescue. |
 | `keyboard/gesture/DeleteHoldController.kt`, `KeyGestureCoordinator.kt` | Held-Delete gesture arbitration. |
 | `keyboard/theme/DeleteHoldBubblePainter.kt` | The bubble drawn above Delete while it is held. |

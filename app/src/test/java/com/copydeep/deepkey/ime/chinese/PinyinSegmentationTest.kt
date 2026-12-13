@@ -54,11 +54,22 @@ class PinyinSegmentationTest {
     }
 
     @Test
-    fun aRunThatCannotBeReadAsPinyinStaysWhole() {
-        // No split reads as syllables, and two lone initials in a row are not
-        // a reading either, so the buffer is left alone instead of being
-        // peppered with separators.
-        assertEquals("zhx", PinyinSegmentation.segment("zhx"))
-        assertEquals("abc", PinyinSegmentation.segment("abc"))
+    fun aRunThatCannotBeReadAsPinyinStillGetsSeparators() {
+        // No reading covers these runs, but the marked text must still show
+        // where the syllables start instead of reading as one unsegmented blob.
+        assertEquals("zh'x", PinyinSegmentation.segment("zhx"))
+        assertEquals("a'b'c", PinyinSegmentation.segment("abc"))
+    }
+
+    @Test
+    fun aMixedRunKeepsItsReadableHeadAndCutsTheRestPerInitial() {
+        // `zhapisbsbsb`: the table reads `zha` and `pi`, rime then reads the
+        // abbreviation run `s b s b s b`. Previously the whole buffer fell back
+        // to no separators at all.
+        assertEquals(
+            "zha'pi's'b's'b's'b",
+            PinyinSegmentation.segment("zhapisbsbsb"),
+        )
+        assertEquals("n'h'n'h", PinyinSegmentation.segment("nhnh"))
     }
 }

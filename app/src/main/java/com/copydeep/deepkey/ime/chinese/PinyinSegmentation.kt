@@ -29,6 +29,12 @@ object PinyinSegmentation {
      * A reading made only of complete syllables always beats one that leaves a
      * single pending letter (`fang` stays `fang`, never `fan'g`); among equals
      * the reading with fewer segments wins, so no needless separators appear.
+     * A buffer that no reading covers (`zhapisbsbsb` mixes whole spellings with
+     * the abbreviations rime accepts but the syllable table does not) still gets
+     * separators: the longest readable head is kept and the rest is cut once per
+     * initial, so the marked text always shows where syllables start instead of
+     * reading as one run.
+     *
      * Anything that is not a plain `a`–`z` run (a manual `xi'an`, Latin text,
      * digits) is returned as-is.
      */
@@ -76,6 +82,42 @@ object PinyinSegmentation {
         val split = done.minWithOrNull(
             compareBy<Split> { it.cost }.thenBy { it.segments },
         )
-        return split?.text ?: letters
+        if (split != null) return split.text
+        // No reading covers the whole buffer. Keep the longest head the table
+        // can read as complete syllables (`zha|pi`), then cut the rest once per
+        // initial (`s|b|s|b|s|b`), which is how rime itself reads the run.
+        var head = length
+        while (head > 0 && best[head][0] == null) head--
+        val readable = best[head][0]?.text ?: ""
+        val tail = segmentInitials(letters.substring(head))
+        return when {
+            readable.isEmpty() -> tail
+            tail.isEmpty() -> readable
+            else -> readable + "'" + tail
+        }
+    }
+
+    /** Two-letter initials, which stay together instead of splitting per letter. */
+    private val INITIAL_CLUSTERS = setOf("zh", "ch", "sh")
+
+    /**
+     * One separator per initial in [text], the fallback reading for a run the
+     * syllable table cannot parse (`sbsbsb` → `s'b's'b's'b`, `zhx` → `zh'x`).
+     */
+    private fun segmentInitials(text: String): String {
+        val out = StringBuilder(text.length * 2)
+        var index = 0
+        while (index < text.length) {
+            if (out.isNotEmpty()) out.append('\'')
+            val cluster = if (index + 1 < text.length) text.substring(index, index + 2) else ""
+            if (cluster in INITIAL_CLUSTERS) {
+                out.append(cluster)
+                index += 2
+            } else {
+                out.append(text[index])
+                index++
+            }
+        }
+        return out.toString()
     }
 }
