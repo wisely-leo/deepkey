@@ -1,0 +1,127 @@
+package com.copydeep.deepkey.ime.chinese
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Editing rules for the insertion point kept inside an unfinished pinyin. */
+class ComposingCaretTest {
+
+    @Test
+    fun moveStopsAtBothEnds() {
+        assertEquals(4, ComposingCaret.move(3, 5, 1))
+        assertEquals(2, ComposingCaret.move(3, 5, -1))
+        assertEquals(5, ComposingCaret.move(5, 5, 1))
+        assertEquals(0, ComposingCaret.move(0, 5, -1))
+        assertEquals(0, ComposingCaret.move(4, 0, -1))
+    }
+
+    @Test
+    fun insertLandsAtTheCaret() {
+        assertEquals("nihaoo", ComposingCaret.insert("nihao", 5, 'o'))
+        assertEquals("nhiao", ComposingCaret.insert("nhao", 2, 'i'))
+        assertEquals("anihao", ComposingCaret.insert("nihao", 0, 'a'))
+        // Out-of-range indices append instead of crashing.
+        assertEquals("nihaoa", ComposingCaret.insert("nihao", 99, 'a'))
+    }
+
+    @Test
+    fun deleteBeforeRemovesOnlyThePrecedingLetter() {
+        assertEquals("nhao", ComposingCaret.deleteBefore("nihao", 2))
+        assertEquals("niao", ComposingCaret.deleteBefore("nihao", 3))
+        assertEquals("niha", ComposingCaret.deleteBefore("nihao", 5))
+        assertNull(ComposingCaret.deleteBefore("nihao", 0))
+        assertEquals("niha", ComposingCaret.deleteBefore("nihao", 99))
+    }
+
+    @Test
+    fun splitIndexSkipsApostrophes() {
+        val display = "ni'hao"
+        assertEquals(0, ComposingCaret.splitIndex(display, 0))
+        assertEquals(1, ComposingCaret.splitIndex(display, 1))
+        // The separator belongs to the syllable that follows it.
+        assertEquals(3, ComposingCaret.splitIndex(display, 2))
+        assertEquals(4, ComposingCaret.splitIndex(display, 3))
+        assertEquals(display.length, ComposingCaret.splitIndex(display, 5))
+    }
+
+    @Test
+    fun letterCountIgnoresSeparators() {
+        assertEquals(5, ComposingCaret.letterCount("ni'hao"))
+        assertEquals(3, ComposingCaret.letterCount("ni'h"))
+        assertEquals(0, ComposingCaret.letterCount("'"))
+    }
+
+    @Test
+    fun onlyACaretStrictlyInsideProvesTheEditorCanHostOne() {
+        val span = "ni'hao"
+        val start = 10
+        val end = start + span.length
+
+        assertTrue(ComposingCaret.isInsideComposing(start + 1, start, end))
+        assertTrue(ComposingCaret.isInsideComposing(end - 1, start, end))
+        // `setComposingText` parks the caret at the end: not a user position.
+        assertFalse(ComposingCaret.isInsideComposing(start, start, end))
+        assertFalse(ComposingCaret.isInsideComposing(end, start, end))
+        assertFalse(ComposingCaret.isInsideComposing(start - 1, start, end))
+        assertFalse(ComposingCaret.isInsideComposing(end + 1, start, end))
+        // No span at all, and a single character has no inside position.
+        assertFalse(ComposingCaret.isInsideComposing(5, -1, 9))
+        assertFalse(ComposingCaret.isInsideComposing(5, 5, 6))
+    }
+
+    @Test
+    fun digitOffsetsRoundTripThroughTheDisplayedReading() {
+        // Nine-key digits map one-to-one onto the reading's letters, so a digit
+        // offset must survive the trip to a display offset and back.
+        for (display in listOf("pan'zi", "ni'hao", "gao'p")) {
+            val letters = ComposingCaret.letterCount(display)
+            for (digit in 0..letters) {
+                val offset = ComposingCaret.splitIndex(display, digit)
+                assertEquals(digit, ComposingCaret.letterCount(display.substring(0, offset)))
+                assertTrue(offset in 0..display.length)
+            }
+        }
+    }
+
+    @Test
+    fun toggleBreakInsertsAndRemovesAManualSeparator() {
+        val inserted = ComposingCaret.toggleBreak("xian", null)
+        assertEquals("xi'an", inserted?.buffer)
+        assertEquals(2, inserted?.caret)
+
+        // A second press on the same buffer takes the segmentation away.
+        val removed = ComposingCaret.toggleBreak("xi'an", 2)
+        assertEquals("xian", removed?.buffer)
+        assertEquals(2, removed?.caret)
+    }
+
+    @Test
+    fun toggleBreakHonoursAnExplicitInsertionPoint() {
+        // The space trackpad parked the caret: honour it even when the
+        // automatic split would have chosen another boundary.
+        assertEquals("xia'n", ComposingCaret.toggleBreak("xian", 3)?.buffer)
+        // At either edge there is nothing to honour, so the best split wins.
+        assertEquals("xi'an", ComposingCaret.toggleBreak("xian", 0)?.buffer)
+        assertEquals("xi'an", ComposingCaret.toggleBreak("xian", 4)?.buffer)
+    }
+
+    @Test
+    fun toggleBreakRefusesWhenNoSplitReadsAsPinyin() {
+        assertNull(ComposingCaret.toggleBreak("n", null))
+        assertNull(ComposingCaret.toggleBreak("abc", null))
+    }
+
+    @Test
+    fun letterIndicesSkipManualSeparators() {
+        // `xi'an`: x=0, i=1, a=3, n=4 in characters but 0,1,2,3 in letters.
+        assertEquals(3, ComposingCaret.charIndex("xi'an", 2))
+        assertEquals(5, ComposingCaret.charIndex("xi'an", 4))
+        assertEquals("xi'ang", ComposingCaret.insert("xi'an", 4, 'g'))
+        assertEquals("xi'zan", ComposingCaret.insert("xi'an", 2, 'z'))
+        assertEquals("x'an", ComposingCaret.deleteBefore("xi'an", 2))
+        assertEquals("xi'n", ComposingCaret.deleteBefore("xi'an", 3))
+    }
+}
