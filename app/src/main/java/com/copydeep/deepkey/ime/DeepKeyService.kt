@@ -370,7 +370,8 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        inputController.onSelectionChanged(newSelStart, newSelEnd)
+        inputController.onSelectionChanged(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        chineseInput.onEditorSelection(newSelStart, candidatesStart, candidatesEnd)
         val hasLocalComposing = (::chineseInput.isInitialized && chineseInput.isComposing) ||
             (::t9PunctCycler.isInitialized && t9PunctCycler.isActive)
         if (hasLocalComposing) {
@@ -595,6 +596,23 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
         return deleted
     }
 
+    /** Held delete slid up: drop everything in the editor. */
+    override fun onClearText() {
+        keyboardView.exitKaomoji(notify = false)
+        if (::t9PunctCycler.isInitialized) t9PunctCycler.reset()
+        chineseInput.reset()
+        inputController.clearAll()
+        suggestions.refresh()
+    }
+
+    /** Held delete slid down: put the last deleted run back. */
+    override fun onUndoDelete() {
+        keyboardView.exitKaomoji(notify = false)
+        if (::t9PunctCycler.isInitialized) t9PunctCycler.reset()
+        chineseInput.reset()
+        if (inputController.undoDelete()) suggestions.refresh()
+    }
+
     override fun onSpace() {
         finishTransientInput()
         if (chineseInput.space()) {
@@ -720,6 +738,10 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onMoveCursor(direction: Int) {
+        // An unfinished pinyin buffer stays editable: every step moves the
+        // insertion point inside the buffer instead of the editor selection,
+        // which would finish the marked text and commit the letters.
+        if (chineseInput.moveComposingCaret(direction)) return
         val committedPinyin = finishTransientInput(
             chineseCommit = ChineseCommit.TYPED_LETTERS,
             resetLearning = true,

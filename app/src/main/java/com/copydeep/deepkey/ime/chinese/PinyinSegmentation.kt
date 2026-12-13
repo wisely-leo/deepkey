@@ -1,0 +1,81 @@
+package com.copydeep.deepkey.ime.chinese
+
+/**
+ * Display segmentation for an unfinished pinyin buffer.
+ *
+ * Rime receives the spelling as one string (`nihao`) and re-segments it
+ * itself, but the marked text shown in the editor reads much better with an
+ * apostrophe between syllables (`ni'hao`). The split is only cosmetic: the
+ * committed text never contains the separators, and a buffer that already
+ * carries a manual separator is returned untouched so the long-press gesture
+ * always wins over this automatic pass.
+ *
+ * Pure Kotlin over [T9SyllableTable], so the rules are unit tested without an
+ * engine.
+ */
+object PinyinSegmentation {
+    /** One reading of the buffer: text with separators, plus its cost. */
+    private data class Split(val text: String, val cost: Int, val segments: Int)
+
+    private val SYLLABLE_SET: Set<String> = T9SyllableTable.SYLLABLES.toHashSet()
+
+    /** First letters of every syllable, so a lone pending letter still counts. */
+    private val SYLLABLE_INITIALS: Set<Char> =
+        T9SyllableTable.SYLLABLES.mapTo(HashSet()) { it[0] }
+
+    /**
+     * Splits [letters] into syllables separated by `'`.
+     *
+     * A reading made only of complete syllables always beats one that leaves a
+     * single pending letter (`fang` stays `fang`, never `fan'g`); among equals
+     * the reading with fewer segments wins, so no needless separators appear.
+     * Anything that is not a plain `a`–`z` run (a manual `xi'an`, Latin text,
+     * digits) is returned as-is.
+     */
+    fun segment(letters: String): String {
+        if (letters.length <= 1) return letters
+        if (letters.any { it !in 'a'..'z' }) return letters
+        val length = letters.length
+        // best[end][lastPending]: the split for each end position, keyed by
+        // whether its final segment was a single pending letter.
+        val best = Array(length + 1) { arrayOfNulls<Split>(2) }
+        best[0][0] = Split("", 0, 0)
+        for (start in 0 until length) {
+            for (lastPending in 0..1) {
+                val base = best[start][lastPending] ?: continue
+                val maxPiece = minOf(T9SyllableTable.MAX_SYLLABLE_LENGTH, length - start)
+                for (pieceLength in 1..maxPiece) {
+                    val end = start + pieceLength
+                    val piece = letters.substring(start, end)
+                    val complete = piece in SYLLABLE_SET
+                    // A single letter can stand for an unfinished syllable, but
+                    // never right after another pending letter.
+                    val pending = !complete &&
+                        pieceLength == 1 &&
+                        piece[0] in SYLLABLE_INITIALS &&
+                        lastPending == 0
+                    if (!complete && !pending) continue
+                    val text = if (base.text.isEmpty()) piece else base.text + "'" + piece
+                    val candidate = Split(
+                        text = text,
+                        cost = base.cost + if (complete) 0 else 1,
+                        segments = base.segments + 1,
+                    )
+                    val slot = if (pending) 1 else 0
+                    val existing = best[end][slot]
+                    if (existing == null ||
+                        candidate.cost < existing.cost ||
+                        (candidate.cost == existing.cost && candidate.segments < existing.segments)
+                    ) {
+                        best[end][slot] = candidate
+                    }
+                }
+            }
+        }
+        val done = listOfNotNull(best[length][0], best[length][1])
+        val split = done.minWithOrNull(
+            compareBy<Split> { it.cost }.thenBy { it.segments },
+        )
+        return split?.text ?: letters
+    }
+}

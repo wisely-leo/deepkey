@@ -1,6 +1,7 @@
 package com.copydeep.deepkey.keyboard
 
 import android.graphics.Canvas
+import android.graphics.RectF
 import com.copydeep.deepkey.keyboard.candidate.CandidateStripPainter
 import com.copydeep.deepkey.keyboard.candidate.ChinesePanelPainter
 import com.copydeep.deepkey.keyboard.clipboard.ClipboardPageLayout
@@ -10,6 +11,8 @@ import com.copydeep.deepkey.keyboard.emoji.EmojiPagePainter
 import com.copydeep.deepkey.keyboard.t9.T9LandscapePanelPainter
 import com.copydeep.deepkey.keyboard.t9.T9Page
 import com.copydeep.deepkey.keyboard.t9.T9PinyinBarPainter
+import com.copydeep.deepkey.keyboard.theme.ComposingCaretBubblePainter
+import com.copydeep.deepkey.keyboard.theme.DeleteHoldBubblePainter
 import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyPainter
 import com.copydeep.deepkey.keyboard.theme.KeyRenderState
@@ -34,6 +37,10 @@ internal class KeyboardCanvasRenderer(
     private val emojiPainter = EmojiPagePainter(paints)
     private val clipboardPainter = ClipboardPagePainter(paints)
     private val clipboardRenderState = ClipboardRenderState()
+    private val deleteHoldPainter = DeleteHoldBubblePainter()
+    private val deleteHoldAnchorRect = RectF()
+    private val composingCaretPainter = ComposingCaretBubblePainter()
+    private val composingCaretAnchorRect = RectF()
 
     fun clipboardViewerMaxScrollPx(text: String, layout: ClipboardPageLayout): Float =
         clipboardPainter.viewerMaxScrollPx(text, view.metrics.emojiPage, layout)
@@ -107,7 +114,49 @@ internal class KeyboardCanvasRenderer(
                 theme = theme,
                 state = keyRenderState,
             )
+            // The hold bubble and the pinyin chip float above the key caps,
+            // so they are painted after the keys rather than inside the key
+            // painter.
+            drawDeleteHoldBubble(canvas, metrics, theme)
+            drawComposingCaretBubble(canvas, metrics, theme)
         }
+    }
+
+    private fun drawDeleteHoldBubble(
+        canvas: Canvas,
+        metrics: KeyboardMetrics,
+        theme: KeyboardTheme,
+    ) {
+        if (!view.deleteHold.isBubbleVisible) return
+        if (!view.deleteHold.writeAnchor(deleteHoldAnchorRect)) return
+        deleteHoldPainter.draw(
+            canvas = canvas,
+            metrics = metrics,
+            theme = theme,
+            anchor = deleteHoldAnchorRect,
+            action = view.deleteHold.action,
+        )
+    }
+
+    private fun drawComposingCaretBubble(
+        canvas: Canvas,
+        metrics: KeyboardMetrics,
+        theme: KeyboardTheme,
+    ) {
+        val text = view.composingCaretText ?: return
+        val spaceRect = view.geometry.keyRects
+            .firstOrNull { it.key.type == KeyType.SPACE }
+            ?.rect
+            ?: return
+        composingCaretAnchorRect.set(spaceRect)
+        composingCaretPainter.draw(
+            canvas = canvas,
+            metrics = metrics,
+            theme = theme,
+            anchor = composingCaretAnchorRect,
+            text = text,
+            caretIndex = view.composingCaretSplit,
+        )
     }
 
     private fun drawEmojiPage(canvas: Canvas) {
