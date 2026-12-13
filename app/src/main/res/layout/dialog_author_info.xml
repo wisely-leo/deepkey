@@ -75,6 +75,30 @@
             </LinearLayout>
 
             <View style="@style/IosAuthorDivider" />
+            <LinearLayout
+                android:id="@+id/author_row_fork_name"
+                style="@style/IosAuthorRow">
+                <TextView
+                    style="@style/IosAuthorLabel"
+                    android:text="@string/author_info_fork_name_label" />
+                <TextView
+                    android:id="@+id/author_value_fork_name"
+                    style="@style/IosAuthorValue"
+                    android:text="@string/author_info_fork_name_value" />
+            </LinearLayout>
+            <View style="@style/IosAuthorDivider" />
+            <LinearLayout
+                android:id="@+id/author_row_fork_repo"
+                style="@style/IosAuthorRow">
+                <TextView
+                    style="@style/IosAuthorLabel"
+                    android:text="@string/author_info_fork_repo_label" />
+                <TextView
+                    android:id="@+id/author_value_fork_repo"
+                    style="@style/IosAuthorValue"
+                    android:text="@string/author_info_fork_repo_value" />
+            </LinearLayout>
+            <View style="@style/IosAuthorDivider" />
 
             <LinearLayout
                 android:id="@+id/author_row_bilibili"
