@@ -274,7 +274,31 @@ internal class KeyboardCanvasRenderer(
         if (stripTop > 0f) canvas.translate(0f, stripTop)
         // A Chinese candidate strip or the kaomoji list: both use
         // the same scrollable strip and expandable panel layout.
-        if (view.stripMode.isScrollable) {
+        // A parked clipboard snippet owns the strip: it is drawn alone and
+        // centered, and no normal candidate is shown while it is up.
+        if (view.hasClipboardPeek) {
+            val chip = view.candidateLayouts.clipboardChipBounds(
+                metrics = metrics,
+                stripMode = view.stripMode,
+                suggestions = view.suggestions,
+                scrollPx = view.candidates.stripScrollPx,
+                barHeight = stripHeight,
+            )
+            if (chip != null) {
+                stripPainter.drawClipboardPeek(
+                    canvas = canvas,
+                    metrics = metrics,
+                    theme = theme,
+                    barHeight = stripHeight,
+                    label = view.suggestions.firstOrNull().orEmpty(),
+                    left = chip.left,
+                    width = chip.width,
+                    chinese = view.stripMode.isScrollable,
+                    pressed = view.candidates.pressedSuggestion == 0,
+                    contentAlpha = stripContentAlpha,
+                )
+            }
+        } else if (view.stripMode.isScrollable) {
             stripPainter.drawChineseStrip(
                 canvas = canvas,
                 metrics = metrics,

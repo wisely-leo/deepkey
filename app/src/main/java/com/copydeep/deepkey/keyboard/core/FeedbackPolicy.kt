@@ -38,6 +38,8 @@ enum class FeedbackEvent(
     KEY_MODIFIER(HapticStyle.KEY_TAP, KeySound.MODIFIER),
     /** Delete key press or repeat tick on the main keyboard. */
     KEY_DELETE(HapticStyle.KEY_TAP, KeySound.DELETE),
+    /** Candidate / prediction commit from the strip or expanded panel. */
+    CANDIDATE_COMMIT(HapticStyle.KEY_TAP, KeySound.STANDARD),
     /** Silent tap haptic (e.g. Emoji and Clipboard full pages). */
     HAPTIC_TAP(HapticStyle.KEY_TAP, null),
     /** Lighter silent tick when sliding across accent/menu/category options. */

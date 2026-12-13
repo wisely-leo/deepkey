@@ -2,6 +2,7 @@ package com.copydeep.deepkey.keyboard.candidate
 
 import android.view.MotionEvent
 import com.copydeep.deepkey.keyboard.KeyboardView
+import com.copydeep.deepkey.keyboard.core.FeedbackEvent
 import com.copydeep.deepkey.keyboard.core.FlingScroller
 import com.copydeep.deepkey.keyboard.gesture.GesturePolicy
 import kotlin.math.abs
@@ -251,6 +252,12 @@ class CandidateTouchController(private val view: KeyboardView) {
             collapsePanel(animated = true)
             return
         } else if (!scrolled && pressedIndex in view.suggestions.indices) {
+            if (view.hasClipboardPeek && pressedIndex == 0) {
+                collapsePanel()
+                view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
+                view.listener?.onClipboardPeekSelected()
+                return
+            }
             val mode = view.stripMode
             val text = view.suggestions[pressedIndex]
             collapsePanel()
@@ -287,6 +294,21 @@ class CandidateTouchController(private val view: KeyboardView) {
 
         val x = event.getX(index)
         val y = localY
+        if (view.hasClipboardPeek) {
+            // No chevron while the chip owns the strip (there is nothing to
+            // expand), but a snippet wider than the bar still scrolls, so the
+            // press goes straight into the normal drag tracking.
+            suggestionPointer = pointerId
+            stripScrolled = false
+            stripCancelledByVerticalDrag = false
+            stripDownX = x
+            stripDownY = y
+            stripFling.startTracking(event)
+            val hit = stripIndexAt(x)
+            pressedSuggestion = if (hit == 0) 0 else -1
+            view.invalidate()
+            return true
+        }
         if (view.suggestions.isNotEmpty() && chevronHit(x, y, expanded = false)) {
             if (!GesturePolicy.allowsCandidatePanelExpand(view.planeSwitch.mode)) {
                 if (view.stripMode.isScrollable) {
@@ -356,7 +378,9 @@ class CandidateTouchController(private val view: KeyboardView) {
             stripFling.addMovement(event)
             val x = event.getX(idx)
             var dirty = false
-            if (view.stripMode.isScrollable) {
+            // The clipboard chip scrolls even on the QuickType bar: it is a
+            // single, variable-width cell rather than three fixed slots.
+            if (view.stripMode.isScrollable || view.hasClipboardPeek) {
                 if (stripCancelledByVerticalDrag) return true
                 val y = event.getY(idx) - view.candidateStripTopPx
                 val dx = x - stripDownX
@@ -449,6 +473,11 @@ class CandidateTouchController(private val view: KeyboardView) {
         resetSuggestionTouch()
         view.invalidate()
         if (!scrolled && !cancelled && commitIndex in view.suggestions.indices) {
+            if (view.hasClipboardPeek && commitIndex == 0) {
+                view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
+                view.listener?.onClipboardPeekSelected()
+                return true
+            }
             view.dispatchStripItemSelected(mode, commitIndex, view.suggestions[commitIndex])
         }
         if (scrolled) {
@@ -462,6 +491,13 @@ class CandidateTouchController(private val view: KeyboardView) {
             stripFling.springBackIfOverscrolled(stripScrollPx, maxStripScroll())
         }
         return true
+    }
+
+    /** Clears the highlighted candidate, e.g. while the clipboard chip owns the strip. */
+    fun clearSelectedChineseCandidate() {
+        if (selectedChineseCandidate == -1) return
+        selectedChineseCandidate = -1
+        view.invalidate()
     }
 
     /** Called after the view updates strip mode/suggestions. */
@@ -644,8 +680,13 @@ class CandidateTouchController(private val view: KeyboardView) {
     private fun panelViewportHeightPx(): Float =
         max(0f, view.candidatePanelBottomPx - view.candidateStripTopPx - view.candidateStripHeightPx)
 
-    private fun stripIndexAt(x: Float): Int =
-        layouts.stripIndexAt(
+    private fun stripIndexAt(x: Float): Int {
+        // The chip is a single cell that is either centered (fits) or
+        // scrolled (too long); its bounds ignore the normal per-cell layout.
+        if (view.hasClipboardPeek) {
+            return view.clipboardChipIndexAt(x, stripScrollPx)
+        }
+        return layouts.stripIndexAt(
             x = x,
             scrollPx = stripScrollPx,
             metrics = view.metrics,
@@ -653,6 +694,7 @@ class CandidateTouchController(private val view: KeyboardView) {
             stripMode = view.stripMode,
             suggestions = view.suggestions,
         )
+    }
 
     private fun quickTypeIndexAt(x: Float): Int =
         layouts.quickTypeIndexAt(

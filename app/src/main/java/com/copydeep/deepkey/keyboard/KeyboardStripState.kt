@@ -1,5 +1,7 @@
 package com.copydeep.deepkey.keyboard
 
+import com.copydeep.deepkey.keyboard.core.ClipboardPeek
+import com.copydeep.deepkey.keyboard.core.FeedbackEvent
 import com.copydeep.deepkey.keyboard.t9.T9Page
 import com.copydeep.deepkey.keyboard.tuning.KeyboardStrings
 
@@ -30,6 +32,16 @@ internal class KeyboardStripState(
         private set
 
     private var stripOwner: StripOwner = StripOwner.NONE
+
+    /** Real strip items; the clipboard chip temporarily replaces them. */
+    private var baseItems: List<String> = emptyList()
+
+    /** Short one-line label of the newest copy, or null while nothing is parked. */
+    private var clipboardPeekText: String? = null
+
+    /** True while [clipboardPeekText] owns the strip instead of [baseItems]. */
+    var clipboardPeekVisible: Boolean = false
+        private set
     val kaomojiActive: Boolean get() = stripOwner == StripOwner.KAOMOJI
     val t9PunctuationStripActive: Boolean get() = stripOwner == StripOwner.T9_PUNCTUATION
 
@@ -47,14 +59,13 @@ internal class KeyboardStripState(
         stripOwner = StripOwner.NONE
         t9ActivePunctKeyId = null
         view.t9PinyinBar.setOptions(emptyList(), -1, null)
-        suggestions = emptyList()
+        baseItems = emptyList()
         stripMode = if (view.inputMode.isChinese) {
             KeyboardView.StripMode.CHINESE
         } else {
             KeyboardView.StripMode.QUICKTYPE
         }
-        view.candidateLayouts.invalidate()
-        view.candidates.onItemsChanged(selectFirst = false, changed = true)
+        applyStripItems(stripMode)
         view.t9LandscapePanel.onCandidatesChanged()
     }
 
@@ -64,8 +75,8 @@ internal class KeyboardStripState(
         t9ActivePunctKeyId = null
         view.t9PinyinBar.setOptions(emptyList(), -1, null)
         resetReturnKey()
-        suggestions = emptyList()
-        view.candidates.onItemsChanged(selectFirst = false, changed = true)
+        baseItems = emptyList()
+        applyStripItems(stripMode)
         view.t9LandscapePanel.onCandidatesChanged()
     }
 
@@ -160,8 +171,14 @@ internal class KeyboardStripState(
             view.t9PinyinBar.cancel()
             view.quickTypeFade.reset()
             view.candidates.collapsePanel()
+            // The chip is only meaningful while the strip is on screen.
+            clipboardPeekVisible = false
         }
         suggestionBarVisible = visible
+        // Re-applying on show restores the chip if it is still pending; the
+        // service clears the text as soon as the user types, so a dismissed
+        // chip never comes back.
+        if (visible) applyStripItems(stripMode)
         if (view.isLandscapeT9) {
             // Landscape T9 has no top suggestion strip; eligibility only toggles
             // left-panel content without resizing the constant 521px frame.
@@ -212,9 +229,57 @@ internal class KeyboardStripState(
         if (stripOwner == StripOwner.KAOMOJI && mode != KeyboardView.StripMode.KAOMOJI) return
         if (stripOwner == StripOwner.T9_PUNCTUATION && mode != KeyboardView.StripMode.T9_PUNCTUATION) return
         if (mode == KeyboardView.StripMode.KAOMOJI) stripOwner = StripOwner.KAOMOJI
+        baseItems = list
+        applyStripItems(mode)
+    }
+
+    /**
+     * Parks the most recently copied text at the head of the candidate strip.
+     * It stays there until the service clears it, a newer copy replaces it, or
+     * the strip is unavailable (non-letter plane, password field, full-page
+     * picker). The full text is owned by the service; only a short one-line
+     * label is drawn here.
+     */
+    fun setClipboardPeek(text: String?) {
+        val label = ClipboardPeek.label(text)
+        if (label == clipboardPeekText) return
+        clipboardPeekText = label
+        applyStripItems(stripMode)
+    }
+
+    /** True while the clipboard chip owns the strip instead of the candidates. */
+    val hasClipboardPeek: Boolean get() = clipboardPeekVisible
+
+    /** Hit-test for the lone clipboard chip, ignoring the per-cell layout. */
+    internal fun clipboardChipIndexAt(x: Float, scrollPx: Float): Int =
+        view.candidateLayouts.clipboardChipIndexAt(
+            x = x,
+            metrics = view.metrics,
+            stripMode = stripMode,
+            suggestions = suggestions,
+            scrollPx = scrollPx,
+        )
+
+    private fun canShowClipboardPeek(mode: KeyboardView.StripMode): Boolean =
+        clipboardPeekText != null &&
+            suggestionBarVisible &&
+            !view.isFullPageActive &&
+            view.plane == Plane.LETTERS &&
+            !t9PunctuationStripActive &&
+            mode != KeyboardView.StripMode.KAOMOJI
+
+    /**
+     * Rebuilds [suggestions] from [baseItems] plus the optional clipboard chip.
+     * The chip takes the whole strip: the base candidates are kept aside and
+     * only come back once the chip is dismissed, so the snippet is never mixed
+     * with (or scrolled past) normal candidates.
+     */
+    private fun applyStripItems(mode: KeyboardView.StripMode) {
+        val peek = clipboardPeekText.takeIf { canShowClipboardPeek(mode) }
+        val effective = if (peek == null) baseItems else listOf(peek)
         val keepPanel = preserveExpandedPanelOnNextUpdate && mode == KeyboardView.StripMode.CHINESE
         preserveExpandedPanelOnNextUpdate = false
-        val changed = stripMode != mode || suggestions != list
+        val changed = stripMode != mode || suggestions != effective
         if (changed) {
             val previousMode = stripMode
             val previousList = suggestions
@@ -222,14 +287,14 @@ internal class KeyboardStripState(
             // candidates live from a portrait T9 pinyin-bar selection).
             if (!keepPanel) view.candidates.collapsePanel()
             stripMode = mode
-            suggestions = list
+            suggestions = effective
             view.candidateLayouts.invalidate()
             view.t9LandscapePanel.onCandidatesChanged()
             if (mode == KeyboardView.StripMode.QUICKTYPE &&
                 previousMode == KeyboardView.StripMode.QUICKTYPE &&
                 suggestionBarVisible
             ) {
-                view.quickTypeFade.onSuggestionsChanged(previousList, list)
+                view.quickTypeFade.onSuggestionsChanged(previousList, effective)
             } else {
                 view.quickTypeFade.reset()
             }
@@ -237,11 +302,18 @@ internal class KeyboardStripState(
             view.quickTypeFade.consumeSuppression()
             view.quickTypeFade.clearArm()
         }
+        clipboardPeekVisible = peek != null
         view.candidates.onItemsChanged(
-            selectFirst = mode == KeyboardView.StripMode.CHINESE,
+            // The chip is not a Chinese candidate: never let it become the
+            // highlighted (space-committed) first item.
+            selectFirst = mode == KeyboardView.StripMode.CHINESE && peek == null,
             changed = changed,
             keepPanelExpanded = keepPanel,
         )
+        if (peek != null) {
+            // Nothing in the strip is committable while the chip owns it.
+            view.candidates.clearSelectedChineseCandidate()
+        }
     }
 
     fun dispatchQuickTypeSuggestion(index: Int) {
@@ -252,10 +324,19 @@ internal class KeyboardStripState(
     fun dispatchStripItemSelected(mode: KeyboardView.StripMode, index: Int, text: String) {
         when (mode) {
             KeyboardView.StripMode.KAOMOJI -> view.listener?.onKaomojiSelected(text)
-            KeyboardView.StripMode.CHINESE_PREDICTION -> view.listener?.onChinesePredictionSelected(text)
-            KeyboardView.StripMode.T9_PUNCTUATION -> view.listener?.onT9PunctuationCandidateSelected(text)
+            KeyboardView.StripMode.CHINESE_PREDICTION -> {
+                view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
+                view.listener?.onChinesePredictionSelected(text)
+            }
+            KeyboardView.StripMode.T9_PUNCTUATION -> {
+                view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
+                view.listener?.onT9PunctuationCandidateSelected(text)
+            }
             KeyboardView.StripMode.QUICKTYPE -> dispatchQuickTypeSuggestion(index)
-            KeyboardView.StripMode.CHINESE -> view.listener?.onCandidate(index)
+            KeyboardView.StripMode.CHINESE -> {
+                view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
+                view.listener?.onCandidate(index)
+            }
         }
     }
 
