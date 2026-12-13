@@ -6,6 +6,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import com.copydeep.deepkey.ime.KeyboardSettingsStore
+import com.copydeep.deepkey.keyboard.theme.ColorOSBlur
 import com.copydeep.deepkey.keyboard.style.KeyboardEnvironment
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
 import com.copydeep.deepkey.keyboard.style.LandscapeStyle
@@ -23,6 +24,7 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
     private lateinit var settingsStore: KeyboardSettingsStore
     private val sliderSyncs = mutableListOf<(KeyboardSettings) -> Unit>()
     private lateinit var resetAllRow: View
+    private lateinit var blurRow: TextView
     private var isButtonNavigation = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,6 +41,8 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         settingsStore = KeyboardSettingsStore(this)
         isButtonNavigation = KeyboardEnvironment.isButtonNavigation(this)
         resetAllRow = findViewById(R.id.settings_reset_all_row)
+        blurRow = findViewById(R.id.settings_blur_row)
+        bindBlurToggle()
 
         bindAllSettingsSliders()
         resetAllRow.setOnClickListener {
@@ -283,6 +287,31 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
             sync(settings)
         }
         refreshResetAllState(settings)
+        syncBlurRow(settings)
+    }
+
+    /** Hides the blur row entirely on ROMs without the ColorOS private API. */
+    private fun bindBlurToggle() {
+        if (!ColorOSBlur.isSupported()) {
+            findViewById<View>(R.id.settings_blur_card).visibility = View.GONE
+            return
+        }
+        blurRow.setOnClickListener {
+            val current = settingsStore.load()
+            settingsStore.saveColorOSBlurEnabled(!current.colorOSBlurEnabled)
+            syncSettingsUi()
+        }
+    }
+
+    private fun syncBlurRow(settings: KeyboardSettings) {
+        if (!ColorOSBlur.isSupported()) return
+        blurRow.setText(
+            if (settings.colorOSBlurEnabled) {
+                R.string.settings_blur_on
+            } else {
+                R.string.settings_blur_off
+            },
+        )
     }
 
     private fun refreshResetAllState(settings: KeyboardSettings) {

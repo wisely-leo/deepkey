@@ -12,6 +12,7 @@ import com.copydeep.deepkey.keyboard.KeyboardMetrics
 import com.copydeep.deepkey.keyboard.core.EmojiPageMetrics
 import com.copydeep.deepkey.keyboard.core.FullPageBottomBar
 import com.copydeep.deepkey.keyboard.style.ClipboardPageSpec
+import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyCapMetrics
 import com.copydeep.deepkey.keyboard.theme.KeyIcons
 import com.copydeep.deepkey.keyboard.theme.KeyboardPaints
@@ -67,10 +68,11 @@ class ClipboardPagePainter(private val paints: KeyboardPaints) {
         theme: KeyboardTheme,
         layout: ClipboardPageLayout,
         state: ClipboardRenderState,
+        backgroundAlpha: Int = 255,
     ) {
         val metrics = keyboardMetrics.emojiPage
         val cap = keyboardMetrics.appearance.cap
-        canvas.drawColor(theme.emojiBackground)
+        canvas.drawColor(KeyboardBackdrop.withAlpha(theme.emojiBackground, backgroundAlpha))
         val spec = layout.spec
 
         val viewingText = state.viewingText

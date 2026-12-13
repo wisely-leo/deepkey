@@ -27,6 +27,10 @@ class KeyboardSettingsStore(context: Context) {
             KEY_HAPTIC_FEEDBACK_ENABLED,
             FeedbackSettings.DEFAULT_HAPTIC_FEEDBACK_ENABLED,
         ),
+        colorOSBlurEnabled = loadBoolean(
+            KEY_BLUR_ENABLED,
+            KeyboardSettings.DEFAULT_COLOROS_BLUR_ENABLED,
+        ),
     ).sanitized()
 
     fun saveChineseLayout(layout: ChineseLayout?) {
@@ -99,6 +103,13 @@ class KeyboardSettingsStore(context: Context) {
         }.apply()
     }
 
+    /** Backdrop blur is a feature toggle, so it survives [resetAppearance]. */
+    fun saveColorOSBlurEnabled(enabled: Boolean) {
+        saveBoolean(KEY_BLUR_ENABLED, enabled)
+    }
+
+    fun resetColorOSBlurEnabled() = removeKey(KEY_BLUR_ENABLED)
+
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         preferences.registerOnSharedPreferenceChangeListener(listener)
     }
@@ -152,6 +163,7 @@ class KeyboardSettingsStore(context: Context) {
         const val KEY_CHINESE_CANDIDATE_FONT_SCALE = "chinese_candidate_font_scale"
         const val KEY_SOUND_ENABLED = "key_sound_enabled"
         const val KEY_HAPTIC_FEEDBACK_ENABLED = "haptic_feedback_enabled"
+        const val KEY_BLUR_ENABLED = "coloros_blur_enabled"
 
         internal fun parseChineseLayout(stored: String?): ChineseLayout? = when (stored) {
             VALUE_CHINESE_NONE -> null
@@ -184,7 +196,8 @@ class KeyboardSettingsStore(context: Context) {
             KEY_HAPTIC_FEEDBACK_ENABLED,
         )
 
-        private val ALL_KEYS = LANGUAGE_KEYS + APPEARANCE_KEYS + FEEDBACK_KEYS
+        private val ALL_KEYS =
+            LANGUAGE_KEYS + APPEARANCE_KEYS + FEEDBACK_KEYS + setOf(KEY_BLUR_ENABLED)
 
         /** True when [key] belongs to this store (or prefs were cleared). */
         fun isSettingsKey(key: String?): Boolean = key == null || key in ALL_KEYS

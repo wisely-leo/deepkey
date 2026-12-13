@@ -10,6 +10,7 @@ import com.copydeep.deepkey.keyboard.emoji.EmojiPagePainter
 import com.copydeep.deepkey.keyboard.t9.T9LandscapePanelPainter
 import com.copydeep.deepkey.keyboard.t9.T9Page
 import com.copydeep.deepkey.keyboard.t9.T9PinyinBarPainter
+import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyPainter
 import com.copydeep.deepkey.keyboard.theme.KeyRenderState
 import com.copydeep.deepkey.keyboard.theme.KeyboardPaints
@@ -52,7 +53,13 @@ internal class KeyboardCanvasRenderer(
 
         val theme = view.theme
         val metrics = view.metrics
-        canvas.drawColor(theme.background)
+        canvas.drawColor(
+            if (view.backdropActive()) {
+                KeyboardBackdrop.scrim(theme.background)
+            } else {
+                theme.background
+            },
+        )
 
         val stripTop = view.candidateStripTopPx
         val stripHeight = view.candidateStripHeightPx
@@ -117,6 +124,7 @@ internal class KeyboardCanvasRenderer(
             emptyHistoryLabel = view.emojiPage.emptyHistoryLabel(chinese),
             returnPressed = view.emojiPage.isReturnPressed,
             deletePressed = view.emojiPage.isDeletePressed,
+            backgroundAlpha = view.backdropBackgroundAlpha(),
         )
     }
 
@@ -134,6 +142,7 @@ internal class KeyboardCanvasRenderer(
             theme = view.theme,
             layout = layout,
             state = clipboardRenderState,
+            backgroundAlpha = view.backdropBackgroundAlpha(),
         )
     }
 
@@ -199,6 +208,7 @@ internal class KeyboardCanvasRenderer(
             panelHeightPx = panelHeight,
             headerHeightPx = stripHeight,
             rowHeightPx = view.candidatePanelRowHeightPx,
+            backgroundAlpha = view.backdropBackgroundAlpha(),
         )
         canvas.restore()
     }

@@ -199,6 +199,32 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- ColorOS backdrop blur -->
+            <LinearLayout
+                android:id="@+id/settings_blur_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:background="@drawable/bg_ios_card"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/settings_blur_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_ios_card_single_ripple"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="14dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="14dp"
+                    android:text="@string/settings_blur_on"
+                    android:textColor="@color/ios_text_primary"
+                    android:textSize="15sp" />
+            </LinearLayout>
+
             <!-- Reset appearance -->
             <LinearLayout
                 android:layout_width="match_parent"
