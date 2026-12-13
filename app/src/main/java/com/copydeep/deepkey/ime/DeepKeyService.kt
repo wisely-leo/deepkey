@@ -29,6 +29,7 @@ import com.copydeep.deepkey.ime.prediction.FileUserHistory
 import com.copydeep.deepkey.ime.prediction.SuggestionEligibility
 import com.copydeep.deepkey.keyboard.InputMode
 import com.copydeep.deepkey.keyboard.core.ClipboardPeek
+import com.copydeep.deepkey.keyboard.core.FeedbackEvent
 import com.copydeep.deepkey.keyboard.KeyboardUiState
 import com.copydeep.deepkey.keyboard.KeyboardView
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
@@ -959,6 +960,20 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
 
     override fun onShiftStateChanged() {
         suggestions.refresh(refreshAutoCaps = false)
+    }
+
+    /**
+     * Long-press on Shift: force or remove a syllable break (`xian` -> `xi'an`).
+     *
+     * Twenty-six key only: the nine-key grid ships its own「分隔」key, which
+     * writes the same manual separator into the raw T9 buffer, so this gesture
+     * stays a no-op there instead of fighting that key.
+     */
+    override fun onSyllableBreak() {
+        if (inputMode.isT9) return
+        if (!chineseInput.toggleSyllableBreak()) return
+        keyboardView.feedback(FeedbackEvent.SYLLABLE_BREAK)
+        suggestions.refresh()
     }
 
     private fun createModeManagerHost(): InputModeManager.Host =

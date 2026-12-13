@@ -613,6 +613,10 @@ internal class KeyboardTouchHost(
             syncT9PopupOverlay()
             view.invalidate()
         }
+
+        override fun onSyllableBreak() {
+            view.listener?.onSyllableBreak()
+        }
     }
 
     private inner class PlaneSwitchHost : PlaneSwitchController.Host<KeyboardView.SwitchPage> {

@@ -11,7 +11,6 @@ import com.copydeep.deepkey.keyboard.emoji.EmojiPagePainter
 import com.copydeep.deepkey.keyboard.t9.T9LandscapePanelPainter
 import com.copydeep.deepkey.keyboard.t9.T9Page
 import com.copydeep.deepkey.keyboard.t9.T9PinyinBarPainter
-import com.copydeep.deepkey.keyboard.theme.ComposingCaretBubblePainter
 import com.copydeep.deepkey.keyboard.theme.DeleteHoldBubblePainter
 import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyPainter
@@ -39,8 +38,6 @@ internal class KeyboardCanvasRenderer(
     private val clipboardRenderState = ClipboardRenderState()
     private val deleteHoldPainter = DeleteHoldBubblePainter()
     private val deleteHoldAnchorRect = RectF()
-    private val composingCaretPainter = ComposingCaretBubblePainter()
-    private val composingCaretAnchorRect = RectF()
 
     fun clipboardViewerMaxScrollPx(text: String, layout: ClipboardPageLayout): Float =
         clipboardPainter.viewerMaxScrollPx(text, view.metrics.emojiPage, layout)
@@ -117,7 +114,6 @@ internal class KeyboardCanvasRenderer(
             // so they are painted after the keys rather than inside the key
             // painter.
             drawDeleteHoldBubble(canvas, metrics, theme)
-            drawComposingCaretBubble(canvas, metrics, theme)
         }
     }
 
@@ -134,27 +130,6 @@ internal class KeyboardCanvasRenderer(
             theme = theme,
             anchor = deleteHoldAnchorRect,
             action = view.deleteHold.action,
-        )
-    }
-
-    private fun drawComposingCaretBubble(
-        canvas: Canvas,
-        metrics: KeyboardMetrics,
-        theme: KeyboardTheme,
-    ) {
-        val text = view.composingCaretText ?: return
-        val spaceRect = view.geometry.keyRects
-            .firstOrNull { it.key.type == KeyType.SPACE }
-            ?.rect
-            ?: return
-        composingCaretAnchorRect.set(spaceRect)
-        composingCaretPainter.draw(
-            canvas = canvas,
-            metrics = metrics,
-            theme = theme,
-            anchor = composingCaretAnchorRect,
-            text = text,
-            caretIndex = view.composingCaretSplit,
         )
     }
 

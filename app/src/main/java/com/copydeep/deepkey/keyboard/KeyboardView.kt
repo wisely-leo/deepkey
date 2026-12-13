@@ -95,6 +95,8 @@ class KeyboardView @JvmOverloads constructor(
         fun onEmojiMenuSelected() {}
         /** Hide was chosen from the globe long-press menu. */
         fun onHideKeyboardMenuSelected() {}
+        /** Long-press on Shift: force or remove a syllable break in the pinyin. */
+        fun onSyllableBreak() {}
         /** Inserts one emoji from the emoji page. */
         fun onEmoji(text: String) {}
         /** The emoji page returned to the letters page. */
@@ -271,11 +273,6 @@ class KeyboardView @JvmOverloads constructor(
     internal val deleteHoldSlidePx: Float
         get() = metrics.keyHeightPx * DELETE_HOLD_SLIDE_RATIO
 
-    /** Pinyin shown above Space while its insertion point is being edited. */
-    internal var composingCaretText: String? = null
-        private set
-    internal var composingCaretSplit = 0
-        private set
     internal val trackpad = SpaceTrackpadController(touch.createSpaceTrackpadHost(), tuning.gestures)
     private val trackpadFade = TrackpadFadeAnimator(
         durationMs = tuning.animation.trackpadFadeMs,
@@ -629,19 +626,6 @@ class KeyboardView @JvmOverloads constructor(
     internal fun setChineseComposing(active: Boolean) =
         strip.setChineseComposing(active)
 
-    /**
-     * Shows the pinyin editor chip above Space. [display] is the
-     * apostrophe-separated pinyin and [caretIndex] the offset of the insertion
-     * bar inside it; a null or empty [display] hides the chip.
-     */
-    fun setComposingCaret(display: String?, caretIndex: Int = 0) {
-        val next = display?.takeIf { it.isNotEmpty() }
-        val split = caretIndex.coerceIn(0, next?.length ?: 0)
-        if (composingCaretText == next && composingCaretSplit == split) return
-        composingCaretText = next
-        composingCaretSplit = split
-        invalidate()
-    }
 
     internal fun hasExclusiveModalGesture(): Boolean = touch.hasExclusiveModalGesture()
 
