@@ -45,6 +45,7 @@ import com.copydeep.deepkey.keyboard.t9.T9LandscapePanelController
 import com.copydeep.deepkey.keyboard.t9.T9Metrics
 import com.copydeep.deepkey.keyboard.t9.T9Page
 import com.copydeep.deepkey.keyboard.t9.T9PinyinBarController
+import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyLabels
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
 import com.copydeep.deepkey.keyboard.tuning.KeyboardTuning
@@ -157,6 +158,7 @@ class KeyboardView @JvmOverloads constructor(
         set(value) {
             field = value
             touch.syncT9PopupOverlay()
+            syncBackdrop()
             invalidate()
         }
 
@@ -634,6 +636,7 @@ class KeyboardView @JvmOverloads constructor(
         super.onAttachedToWindow()
         geometry.environmentDirty = true
         feedbackController.attach()
+        syncBackdrop()
     }
 
     override fun onDetachedFromWindow() {
@@ -646,6 +649,7 @@ class KeyboardView @JvmOverloads constructor(
         )
         feedbackController.detach()
         handler.removeCallbacksAndMessages(null)
+        KeyboardBackdrop.release(this)
         super.onDetachedFromWindow()
     }
 
@@ -656,10 +660,40 @@ class KeyboardView @JvmOverloads constructor(
         geometry.environmentDirty = true
         requestLayout()
         invalidate()
+        syncBackdrop()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == View.VISIBLE) syncBackdrop()
+    }
+
+    /** True while the ColorOS backdrop blur layer is attached to this view. */
+    internal fun backdropActive(): Boolean = KeyboardBackdrop.isActive(this)
+
+    /** Alpha for canvas backgrounds so an active blur stays visible underneath. */
+    internal fun backdropBackgroundAlpha(): Int =
+        if (backdropActive()) KeyboardBackdrop.SCRIM_ALPHA else 255
+
+    /**
+     * Installs, refreshes or releases the blur layer behind the keyboard.
+     * A no-op on ROMs that do not expose the ColorOS private API.
+     */
+    private fun syncBackdrop() {
+        if (!geometry.settings.colorOSBlurEnabled) {
+            KeyboardBackdrop.release(this)
+            return
+        }
+        KeyboardBackdrop.sync(this, theme)
     }
 
     fun setSettings(newSettings: KeyboardSettings) {
-        if (!geometry.updateSettings(newSettings)) return
+        val blurToggled =
+            geometry.settings.colorOSBlurEnabled != newSettings.sanitized().colorOSBlurEnabled
+        val relayout = geometry.updateSettings(newSettings)
+        // Attach or drop the blur layer immediately so the toggle feels instant.
+        if (blurToggled) syncBackdrop()
+        if (!relayout) return
         requestLayout()
         invalidate()
     }

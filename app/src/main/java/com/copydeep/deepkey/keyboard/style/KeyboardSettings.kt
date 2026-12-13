@@ -61,6 +61,11 @@ data class KeyboardSettings(
     val keySoundEnabled: Boolean = FeedbackSettings.DEFAULT_KEY_SOUND_ENABLED,
     /** Whether key-press haptic feedback is enabled (default on). */
     val hapticFeedbackEnabled: Boolean = FeedbackSettings.DEFAULT_HAPTIC_FEEDBACK_ENABLED,
+    /**
+     * Whether the keyboard canvas draws over a ColorOS backdrop blur layer.
+     * Only has an effect on OPPO / OnePlus / realme ROMs; a no-op elsewhere.
+     */
+    val colorOSBlurEnabled: Boolean = DEFAULT_COLOROS_BLUR_ENABLED,
 ) {
     /** English QWERTY is always enabled so passwords, URLs, and Latin input stay reliable. */
     val englishEnabled: Boolean
@@ -162,6 +167,8 @@ data class KeyboardSettings(
 
     companion object {
         val Default = KeyboardSettings()
+        /** Backdrop blur is on by default and degrades to a no-op off ColorOS. */
+        const val DEFAULT_COLOROS_BLUR_ENABLED = true
 
         // Unified bottom blank area in reference pt (step 2 pt).
         const val MIN_BOTTOM_PT = 0
