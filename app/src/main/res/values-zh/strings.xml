@@ -109,12 +109,9 @@
     <string name="font_scale_default">默认 · %d%%</string>
     <string name="font_scale_custom">%d%%</string>
 
-    <string name="settings_blur_title">背景模糊</string>
     <string name="settings_section_effects">效果</string>
     <string name="blur_toggle_title">背景模糊</string>
     <string name="blur_toggle_sub">仅 ColorOS、OPPO、一加、realme 生效</string>
-    <string name="settings_blur_on">背景模糊：开</string>
-    <string name="settings_blur_off">背景模糊：关</string>
     <string name="settings_reset_all">恢复默认</string>
     <string name="settings_reset_all_confirm">确定将底部空白与字号恢复为默认值吗？</string>
     <string name="settings_reset_all_positive">恢复</string>
