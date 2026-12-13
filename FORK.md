@@ -1,54 +1,84 @@
-# DeepKey · ColorOS blur fork
+# DeepKey · ColorOS blur & typing-comfort fork
 
-Personal fork of [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey), based on
-upstream `main` (`33da8d8`, the v1.0.0 release plus its README promo update) with a
-small set of local features on top.
+Personal fork of [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey), rebased onto
+upstream **v1.2.1** (`d24ebd6`). Upstream now ships a complete nine-key T9 (flick
+gestures, pinyin bar, 416-syllable table, landscape panel, punctuation cycling), so this
+fork no longer carries a T9 implementation of its own: the T9 keyboard, the pinyin bar
+and the landscape panel are all upstream code.
+
+Everything below is what this fork adds on top of v1.2.1.
 
 ## What is on top of upstream
 
-| Commit | Change |
+| Area | Change |
 |---|---|
-| `feat(haptics)` | Vibrates when a candidate is committed, in both the candidate strip and the expanded Chinese panel. Uses the vibration-only path, so no key-click sound is played. |
-| `feat(blur)` | Real Gaussian backdrop blur on ColorOS (OPPO / OnePlus / realme), plus a **Backdrop Blur** switch in Keyboard Appearance → Effects. |
-| `docs` | This file. |
+| Backdrop blur | Real Gaussian backdrop blur on ColorOS (OPPO / OnePlus / realme), plus a **Backdrop Blur** switch in Keyboard Appearance → Effects. |
+| Manual segmentation | The apostrophe key inserts a syllable separator in the 26-key pinyin buffer; long-pressing Shift inserts one at the caret. Also restores the fork's `sanitizePinyinBuffer` behaviour so the engine stops dropping apostrophes. |
+| Composing caret | The pinyin buffer can be edited in place: long-press Space moves a caret inside the uncommitted pinyin (sliding up/down at the ends continues into the editor), and a bubble above the Space key mirrors the buffer with the insertion point marked. Editors that reject a caret inside the composing span fall back to that bubble. |
+| Held Delete | Holding Delete and sliding up clears everything in the field; sliding down restores the last deleted run (8 runs of history). A bubble above the Delete key shows the pending action. |
+| Clipboard peek | A newly copied text is parked for 15 seconds as a single chip at the head of the candidate strip. Tapping it commits it, typing dismisses it, and it never reappears once shown or dismissed. |
+| Candidate commit feedback | Committing a candidate from the strip, the expanded panel or the landscape panel fires a dedicated `FeedbackEvent.CANDIDATE_COMMIT`, so the tap feels consistent with a key press. |
+
+## Where the changes live
+
+| Path | Contents |
+|---|---|
+| `keyboard/theme/ColorOSBlur.kt`, `KeyboardBackdrop.kt` | Blur bridge and its tuning knobs. |
+| `ime/chinese/ComposingCaret.kt` | Pure insertion-point model for the pinyin buffer (leaves the hand-typed apostrophes untouched). |
+| `ime/chinese/PinyinSegmentation.kt` | Display-only segmentation (`nihao` → `ni'hao`) built on the upstream syllable table. |
+| `ime/InputController.kt`, `ime/ChineseInputController.kt` | Selection tracking inside the composing span, deletion history, caret placement and rescue. |
+| `keyboard/gesture/DeleteHoldController.kt`, `KeyGestureCoordinator.kt` | Held-Delete gesture arbitration. |
+| `keyboard/theme/DeleteHoldBubblePainter.kt`, `ComposingCaretBubblePainter.kt` | The two bubbles drawn above the keys. |
+| `keyboard/core/ClipboardPeek.kt`, `FeedbackPolicy.kt` | Peek window/label rules and the commit feedback event. |
+| `keyboard/KeyboardStripState.kt`, `candidate/*` | Strip ownership, the clipboard chip's layout/hit-test/painting, and strip dispatch. |
 
 ## Blur details
 
-- Reflection bridge over the whitelisted `com.oplus.view.ViewRootManager`; no root,
-  no LSPosed, no extra permission, no network.
-- One class lookup per process. On any other ROM the lookup fails once and every
-  entry point becomes a permanent no-op, so the fork stays pixel-identical to
-  upstream there.
+- Reflection bridge over the whitelisted `com.oplus.view.ViewRootManager`; no root, no
+  LSPosed, no extra permission, no network.
+- One class lookup per process. On any other ROM the lookup fails once and every entry
+  point becomes a permanent no-op, so the fork stays pixel-identical to upstream there.
 - Covers four surfaces: main keyboard, emoji page, clipboard page and the expanded
   Chinese candidate panel. They all draw a `0xB4` scrim over the blur instead of an
   opaque background.
 - Turning the switch off releases the blur drawable, restores the view's original
-  background and repaints the opaque theme colors. The change is applied live
-  through `KeyboardSettingsStore` → `DeepKeyService` → `KeyboardView.setSettings`.
-- Tuning knobs live in `keyboard/appearance/KeyboardBackdrop.kt`:
-  `RADIUS_DP` (40dp), `SCRIM_ALPHA` (0xB4), `TINT_LIGHT` / `TINT_DARK`.
+  background and repaints the opaque theme colors. The change is applied live through
+  `KeyboardSettingsStore` → `DeepKeyService` → `KeyboardView.setSettings`.
+- Tuning knobs live in `keyboard/theme/KeyboardBackdrop.kt`: `RADIUS_DP` (40dp),
+  `SCRIM_ALPHA` (0xB4), `TINT_LIGHT` / `TINT_DARK`.
 
 ## Build
 
-Same requirements as upstream: JDK 25, `compileSdk 37`, `build-tools 36.0.0`,
-Gradle 9.x via the wrapper.
+Same requirements as upstream: JDK 25, `compileSdk 37`, `build-tools 36.0.0`, Gradle 9.x
+via the wrapper.
 
 ```bash
 ./gradlew :app:assembleDebug
 ```
 
-Note for ARM64 build hosts: the SDK ships x86_64 `aapt2` / `aidl` / `zipalign`.
-Replace them with the ARM64 builds from `Commit451/android-arm-build-tools` and set
+Note for ARM64 build hosts: the SDK ships x86_64 `aapt2` / `aidl` / `zipalign`. Replace
+them with the ARM64 builds from `Commit451/android-arm-build-tools` and set
 `android.aapt2FromMavenOverride` in `~/.gradle/gradle.properties`.
+`settings.gradle.kts` in this fork is the unmodified upstream file. If Maven Central or
+`dl.google.com` is slow on your network, add mirrors locally and keep them out of commits.
 
-`settings.gradle.kts` in this fork is the unmodified upstream file. If Maven Central
-or `dl.google.com` is slow on your network, add mirrors locally and keep them out of
-commits.
+## Release signing
+
+The release build reads four environment variables; without all of them Gradle silently
+falls back to the debug key.
+
+```bash
+export DEEPKEY_STORE_FILE=/path/to/deepkey-release.jks \
+       DEEPKEY_STORE_PASSWORD=*** \
+       DEEPKEY_KEY_ALIAS=deepkey \
+       DEEPKEY_KEY_PASSWORD=***
+./gradlew :app:assembleRelease
+```
 
 ## Installing
 
-The debug APK is signed with the debug key, which does not match the official
-release. Uninstall the official build first (this clears input-method preferences):
+The debug APK is signed with the debug key, which does not match the release build.
+Uninstall the official build first (this clears input-method preferences):
 
 ```bash
 adb uninstall com.copydeep.deepkey
@@ -70,11 +100,10 @@ git fetch upstream
 git merge upstream/main
 ```
 
-The blur code is isolated in `keyboard/appearance/` plus one switch row in the
-appearance screen, so upstream refactors of layout or painting code are the only
-places that should ever conflict.
+The fork keeps its additions in separate files wherever possible (blur, caret model,
+segmentation, DeleteHold, clipboard peek), so upstream refactors of the layout or the
+painting code are the only places that should ever conflict.
 
 ## License
 
-GPL-3.0, same as upstream. Original work © CopyDeep; fork changes carry the same
-license.
+GPL-3.0, same as upstream. Original work © CopyDeep; fork changes carry the same license.
