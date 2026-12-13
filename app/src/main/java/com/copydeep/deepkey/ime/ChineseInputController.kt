@@ -486,6 +486,13 @@ class ChineseInputController(
      *
      * Returns true when the buffer changed.
      */
+    /** True when a long-press on Shift has a pinyin buffer worth breaking. */
+    fun canSyllableBreak(): Boolean {
+        if (!isChineseMode() || !canCompose()) return false
+        val state = sessionProvider()?.chineseComposing ?: return false
+        return ComposingCaret.letterCount(state.text) >= 2
+    }
+
     fun toggleSyllableBreak(): Boolean {
         if (!isChineseMode() || !canCompose()) return false
         t9Composing = false

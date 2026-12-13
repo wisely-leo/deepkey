@@ -162,6 +162,7 @@ internal class KeyboardTouchHost(
         resetTrackpadFade: Boolean,
         detaching: Boolean = false,
     ) {
+        view.disarmSyllableBreakHint()
         when {
             detaching -> {
                 view.quickTypeFade.reset()

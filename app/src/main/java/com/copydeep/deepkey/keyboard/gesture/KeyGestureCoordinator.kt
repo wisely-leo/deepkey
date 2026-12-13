@@ -81,6 +81,7 @@ class KeyGestureCoordinator(
         }
         if (key.key.type == KeyType.SHIFT) {
             view.shift.onShiftDown(pointerId)
+            view.armSyllableBreakHint(key.rect)
         }
         if (!view.isT9Grid) {
             if (key.key.type == KeyType.CHAR) {
@@ -293,6 +294,7 @@ class KeyGestureCoordinator(
         }
 
         if (pointerId == view.shift.holdPointerId) {
+            view.disarmSyllableBreakHint()
             view.shift.onShiftUp()
             if (view.popupController.ownsCallout(pointerId)) {
                 view.popupController.dismissCallout()
@@ -469,6 +471,7 @@ class KeyGestureCoordinator(
             // Leaving Shift starts a temporary uppercase slide. Keep the Shift
             // state until release and let the Shift-slide handler process the
             // entered key identically to subsequent moves.
+            view.disarmSyllableBreakHint()
             view.shift.beginSlide(pointerId)
             removePointer(pointerId)
             handleShiftSlideMove(pointerId, x, y, to)
@@ -572,6 +575,7 @@ class KeyGestureCoordinator(
     private fun cleanupSecondaryPointer(pointerId: Int, releaseShiftHold: Boolean) {
         removePointer(pointerId)
         if (pointerId == view.shift.holdPointerId) {
+            view.disarmSyllableBreakHint()
             if (releaseShiftHold) view.shift.onShiftUp() else view.shift.cancelHold()
         } else if (pointerId == view.shift.slidePointerId) {
             view.shift.restoreAfterSlide()
