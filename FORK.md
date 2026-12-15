@@ -1,12 +1,12 @@
 # DeepKey · ColorOS blur & typing-comfort fork
 
 Personal fork of [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey), rebased onto
-upstream **v1.2.1** (`d24ebd6`). Upstream now ships a complete nine-key T9 (flick
+upstream **v1.2.5** (`01bbe4a`). Upstream now ships a complete nine-key T9 (flick
 gestures, pinyin bar, 416-syllable table, landscape panel, punctuation cycling), so this
 fork no longer carries a T9 implementation of its own: the T9 keyboard, the pinyin bar
 and the landscape panel are all upstream code.
 
-Everything below is what this fork adds on top of v1.2.1.
+Everything below is what this fork adds on top of v1.2.5.
 
 ## What is on top of upstream
 
