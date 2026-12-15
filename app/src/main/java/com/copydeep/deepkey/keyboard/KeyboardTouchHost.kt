@@ -56,14 +56,12 @@ internal class KeyboardTouchHost(
                     except = KeyboardView.ModalGesture.DELETE_REPEAT,
                     keepPointerId = pointerId,
                 )
+                // The hold bubble rides the upstream repeat-start signal.
+                view.revealDeleteHold()
             }
 
             override fun onDeleteRepeatEnded() {
                 view.listener?.onDeleteRepeatEnded()
-            }
-
-            override fun onHoldStarted() {
-                view.revealDeleteHold()
             }
 
             override fun feedback() {
@@ -136,7 +134,9 @@ internal class KeyboardTouchHost(
         ) {
             view.popupController.dismiss()
         }
-        view.cancelDeleteGestures()
+        if (except != KeyboardView.ModalGesture.DELETE_REPEAT) {
+            view.cancelDeleteGestures()
+        }
         if (except != KeyboardView.ModalGesture.TRACKPAD) {
             view.trackpad.cancel()
         } else {
