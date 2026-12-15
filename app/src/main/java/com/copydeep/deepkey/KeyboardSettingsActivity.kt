@@ -13,6 +13,7 @@ import com.copydeep.deepkey.keyboard.style.LandscapeStyle
 import com.copydeep.deepkey.keyboard.style.PortraitStyle
 import com.copydeep.deepkey.ui.chrome.AppLocaleActivity
 import com.copydeep.deepkey.ui.chrome.IosScreenChrome
+import com.copydeep.deepkey.ui.chrome.TrackpadDragDialog
 import kotlin.math.roundToInt
 
 /**
@@ -25,6 +26,8 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
     private val sliderSyncs = mutableListOf<(KeyboardSettings) -> Unit>()
     private lateinit var resetAllRow: View
     private lateinit var blurSwitch: IosSwitchView
+    private lateinit var trackpadDragRow: View
+    private lateinit var trackpadDragValue: TextView
     private var isButtonNavigation = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,7 +45,10 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         isButtonNavigation = KeyboardEnvironment.isButtonNavigation(this)
         resetAllRow = findViewById(R.id.settings_reset_all_row)
         blurSwitch = findViewById(R.id.blur_toggle_switch)
+        trackpadDragRow = findViewById(R.id.trackpad_drag_row)
+        trackpadDragValue = findViewById(R.id.trackpad_drag_value)
         bindBlurToggle()
+        bindTrackpadDragRow()
 
         bindAllSettingsSliders()
         resetAllRow.setOnClickListener {
@@ -288,6 +294,17 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         }
         refreshResetAllState(settings)
         syncBlurRow(settings)
+        syncTrackpadDragRow(settings)
+    }
+
+    private fun bindTrackpadDragRow() {
+        trackpadDragRow.setOnClickListener {
+            TrackpadDragDialog.show(this) { syncTrackpadDragRow(settingsStore.load()) }
+        }
+    }
+
+    private fun syncTrackpadDragRow(settings: KeyboardSettings) {
+        trackpadDragValue.setText(TrackpadDragDialog.titleResOf(settings.trackpadDragMode))
     }
 
     /** Hides the blur card entirely on ROMs without the ColorOS private API. */

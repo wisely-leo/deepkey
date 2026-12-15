@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.copydeep.deepkey.keyboard.style.ChineseLayout
 import com.copydeep.deepkey.keyboard.style.FeedbackSettings
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
+import com.copydeep.deepkey.keyboard.style.TrackpadDragMode
 
 /**
  * Local-only persistence for [KeyboardSettings]. Shares the `keyboard`
@@ -31,6 +32,7 @@ class KeyboardSettingsStore(context: Context) {
             KEY_BLUR_ENABLED,
             KeyboardSettings.DEFAULT_COLOROS_BLUR_ENABLED,
         ),
+        trackpadDragMode = loadTrackpadDragMode(),
     ).sanitized()
 
     fun saveChineseLayout(layout: ChineseLayout?) {
@@ -110,6 +112,18 @@ class KeyboardSettingsStore(context: Context) {
 
     fun resetColorOSBlurEnabled() = removeKey(KEY_BLUR_ENABLED)
 
+    /** Trackpad drag style is a feature toggle, so it survives [resetAppearance]. */
+    fun saveTrackpadDragMode(mode: TrackpadDragMode) {
+        preferences.edit().putString(KEY_TRACKPAD_DRAG_MODE, mode.name).apply()
+    }
+
+    fun resetTrackpadDragMode() {
+        preferences.edit()
+            .remove(KEY_TRACKPAD_DRAG_MODE)
+            .remove(KEY_LEGACY_PREVIEW_CURSOR_ENABLED)
+            .apply()
+    }
+
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         preferences.registerOnSharedPreferenceChangeListener(listener)
     }
@@ -131,6 +145,17 @@ class KeyboardSettingsStore(context: Context) {
 
     private fun loadBoolean(key: String, default: Boolean): Boolean =
         runCatching { preferences.getBoolean(key, default) }.getOrDefault(default)
+
+    private fun loadTrackpadDragMode(): TrackpadDragMode {
+        val stored = runCatching { preferences.getString(KEY_TRACKPAD_DRAG_MODE, null) }.getOrNull()
+        if (stored != null) return parseTrackpadDragMode(stored)
+        // Migrate the earlier on/off switch: on was the preview overlay, off the live move.
+        return if (loadBoolean(KEY_LEGACY_PREVIEW_CURSOR_ENABLED, false)) {
+            TrackpadDragMode.PREVIEW
+        } else {
+            KeyboardSettings.DEFAULT_TRACKPAD_DRAG_MODE
+        }
+    }
 
     private fun loadOptionalFloat(key: String): Float? {
         if (!preferences.contains(key)) return null
@@ -164,6 +189,8 @@ class KeyboardSettingsStore(context: Context) {
         const val KEY_SOUND_ENABLED = "key_sound_enabled"
         const val KEY_HAPTIC_FEEDBACK_ENABLED = "haptic_feedback_enabled"
         const val KEY_BLUR_ENABLED = "coloros_blur_enabled"
+        const val KEY_TRACKPAD_DRAG_MODE = "trackpad_drag_mode"
+        private const val KEY_LEGACY_PREVIEW_CURSOR_ENABLED = "preview_cursor_enabled"
 
         internal fun parseChineseLayout(stored: String?): ChineseLayout? = when (stored) {
             VALUE_CHINESE_NONE -> null
@@ -171,6 +198,10 @@ class KeyboardSettingsStore(context: Context) {
             ChineseLayout.QWERTY.name, null -> ChineseLayout.QWERTY
             else -> ChineseLayout.QWERTY
         }
+
+        internal fun parseTrackpadDragMode(stored: String?): TrackpadDragMode =
+            TrackpadDragMode.entries.firstOrNull { it.name == stored }
+                ?: KeyboardSettings.DEFAULT_TRACKPAD_DRAG_MODE
 
         private val LEGACY_KEYS = setOf(
             LEGACY_KEY_PORTRAIT_BOTTOM_DP,
@@ -197,7 +228,8 @@ class KeyboardSettingsStore(context: Context) {
         )
 
         private val ALL_KEYS =
-            LANGUAGE_KEYS + APPEARANCE_KEYS + FEEDBACK_KEYS + setOf(KEY_BLUR_ENABLED)
+            LANGUAGE_KEYS + APPEARANCE_KEYS + FEEDBACK_KEYS +
+                setOf(KEY_BLUR_ENABLED, KEY_TRACKPAD_DRAG_MODE)
 
         /** True when [key] belongs to this store (or prefs were cleared). */
         fun isSettingsKey(key: String?): Boolean = key == null || key in ALL_KEYS

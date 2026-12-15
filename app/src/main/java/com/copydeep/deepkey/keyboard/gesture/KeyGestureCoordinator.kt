@@ -95,7 +95,12 @@ class KeyGestureCoordinator(
                 view.beginDeleteHold(pointerId, key.rect, y)
                 view.deleteRepeat.start(pointerId)
             }
-            KeyType.SPACE -> view.trackpad.start(pointerId, x)
+            KeyType.SPACE -> {
+                // Give the listener a chance to fetch the editor's cursor
+                // anchor while the long-press timer is still running.
+                view.listener?.onTrackpadPending()
+                view.trackpad.start(pointerId, x, y)
+            }
             else -> Unit
         }
         view.invalidate()
@@ -145,7 +150,7 @@ class KeyGestureCoordinator(
             // other pointers must not interfere.
             if (view.trackpad.isActive) {
                 if (pointerId == view.trackpad.activePointerId) {
-                    view.trackpad.move(x)
+                    view.trackpad.move(x, y)
                 }
                 continue
             }
@@ -179,7 +184,7 @@ class KeyGestureCoordinator(
                 // regular slide; returning to Space will not re-arm trackpad.
                 if (target != null && target.key.id == key.key.id) {
                     pressed.put(pointerId, target)
-                    view.trackpad.move(x)
+                    view.trackpad.move(x, y)
                     continue
                 }
             }
@@ -326,16 +331,13 @@ class KeyGestureCoordinator(
             view.applyDeleteHoldAction(holdAction)
         } else if (pointerId == view.trackpad.activePointerId) {
             val wasTrackpad = view.trackpad.isActive
-            // A host may refuse the long press; the release is then swallowed so
-            // Space cannot commit a candidate behind the user's back.
-            val blocked = view.trackpad.consumeBlocked()
             view.trackpad.cancel()
             if (view.popupController.ownsCallout(pointerId)) {
                 view.popupController.dismissCallout()
             }
             if (wasTrackpad) {
                 view.onTrackpadEnded()
-            } else if (key != null && !blocked) {
+            } else if (key != null) {
                 view.performKey(key, pending)
             }
         } else if (key != null && !view.trackpad.isActive) {

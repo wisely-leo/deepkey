@@ -19,9 +19,6 @@ class SpaceTrackpadControllerTest {
         val cursorMoves = mutableListOf<Int>()
         var feedbacks = 0
         var invalidations = 0
-        var allowActivation = true
-
-        override fun canActivate(): Boolean = allowActivation
 
         override fun postDelayed(runnable: Runnable, delayMs: Long) {
             tasks += Task(now + delayMs, runnable)
@@ -155,41 +152,5 @@ class SpaceTrackpadControllerTest {
         host.advance(1)
         assertTrue(controller.isActive)
         assertEquals(2, controller.activePointerId)
-    }
-
-    @Test
-    fun aRefusedLongPressStaysInertAndSwallowsTheRelease() {
-        val host = FakeHost()
-        host.allowActivation = false
-        val controller = SpaceTrackpadController(host)
-
-        controller.start(1, 0f)
-        host.advance(GestureTuning().longPressMs)
-
-        assertFalse(controller.isActive)
-        assertTrue(host.activeChanges.isEmpty())
-        assertTrue(host.cursorMoves.isEmpty())
-        assertTrue(controller.consumeBlocked())
-        assertFalse(controller.consumeBlocked())
-
-        controller.move(500f)
-        assertTrue(host.cursorMoves.isEmpty())
-    }
-
-    @Test
-    fun aNewPressClearsTheRefusal() {
-        val host = FakeHost()
-        host.allowActivation = false
-        val controller = SpaceTrackpadController(host)
-
-        controller.start(1, 0f)
-        host.advance(GestureTuning().longPressMs)
-        assertTrue(controller.consumeBlocked())
-
-        host.allowActivation = true
-        controller.start(2, 0f)
-        host.advance(GestureTuning().longPressMs)
-        assertTrue(controller.isActive)
-        assertFalse(controller.consumeBlocked())
     }
 }

@@ -731,11 +731,19 @@ internal class KeyboardTouchHost(
                 )
             }
             view.animateTrackpadFade(if (active) 1f else 0f)
+            if (active) {
+                view.listener?.onTrackpadStarted()
+            } else {
+                view.listener?.onTrackpadStopped()
+            }
         }
 
         override fun moveCursor(direction: Int) {
             view.listener?.onMoveCursor(direction)
         }
+
+        override fun drag(x: Float, y: Float): Boolean =
+            view.listener?.onTrackpadDrag(x, y) == true
 
         override fun feedback() {
             view.feedback(FeedbackEvent.LONG_PRESS_OPEN)

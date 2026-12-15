@@ -120,6 +120,19 @@ class KeyboardView @JvmOverloads constructor(
         /** The kaomoji strip was dismissed by a normal key or plane switch. */
         fun onKaomojiClosed() {}
         fun onMoveCursor(direction: Int)
+        /** Space was pressed and may still become the trackpad after a long press. */
+        fun onTrackpadPending() {}
+        /** The spacebar trackpad became active; the listener may draw its own preview cursor. */
+        fun onTrackpadStarted() {}
+        /**
+         * One spacebar-trackpad drag sample in view-local pixels. Returning
+         * true means the listener owns cursor movement for this gesture (a
+         * preview overlay or a direct caret move), so the step-by-step
+         * cursor moves are skipped.
+         */
+        fun onTrackpadDrag(x: Float, y: Float): Boolean = false
+        /** The spacebar trackpad deactivated (released or cancelled). */
+        fun onTrackpadStopped() {}
         /** The spacebar trackpad ended after moving or holding the cursor. */
         fun onTrackpadEnded() {}
         fun onSuggestion(index: Int)

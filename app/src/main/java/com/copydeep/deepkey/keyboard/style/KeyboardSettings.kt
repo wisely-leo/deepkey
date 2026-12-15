@@ -34,6 +34,23 @@ enum class ChineseLayout {
 }
 
 /**
+ * Space-bar trackpad drag style. The two drag styles are mutually exclusive
+ * and off by default: [NONE] keeps the original stepping caret movement.
+ */
+enum class TrackpadDragMode {
+    /** Dragging steps the caret left/right, one character at a time. */
+    NONE,
+    /** Moves the editor's real caret live while the finger drags. */
+    DIRECT,
+    /** Draws an IME preview cursor and drops it onto the text on release. */
+    PREVIEW;
+
+    /** True when the IME takes the drag over instead of stepping the caret. */
+    val isActive: Boolean
+        get() = this != NONE
+}
+
+/**
  * User-adjustable keyboard preferences. Null appearance fields use the built-in
  * default (or automatic policy for bottom blank areas) so "reset to default"
  * and future default tuning stay exact.
@@ -66,6 +83,12 @@ data class KeyboardSettings(
      * Only has an effect on OPPO / OnePlus / realme ROMs; a no-op elsewhere.
      */
     val colorOSBlurEnabled: Boolean = DEFAULT_COLOROS_BLUR_ENABLED,
+    /**
+     * How the space-bar trackpad drags the caret (default [TrackpadDragMode.NONE]).
+     * [TrackpadDragMode.DIRECT] and [TrackpadDragMode.PREVIEW] are mutually
+     * exclusive; the default keeps the original character-by-character move.
+     */
+    val trackpadDragMode: TrackpadDragMode = DEFAULT_TRACKPAD_DRAG_MODE,
 ) {
     /** English QWERTY is always enabled so passwords, URLs, and Latin input stay reliable. */
     val englishEnabled: Boolean
@@ -166,6 +189,8 @@ data class KeyboardSettings(
     )
 
     companion object {
+        /** Space trackpad drag is off by default. */
+        val DEFAULT_TRACKPAD_DRAG_MODE = TrackpadDragMode.NONE
         val Default = KeyboardSettings()
         /** Backdrop blur is on by default and degrades to a no-op off ColorOS. */
         const val DEFAULT_COLOROS_BLUR_ENABLED = true

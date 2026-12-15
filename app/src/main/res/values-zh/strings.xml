@@ -112,6 +112,16 @@
     <string name="settings_section_effects">效果</string>
     <string name="blur_toggle_title">背景模糊</string>
     <string name="blur_toggle_sub">仅 ColorOS、OPPO、一加、realme 生效</string>
+    <string name="settings_section_trackpad">空格拖动</string>
+    <string name="trackpad_drag_title">拖动方式</string>
+    <string name="trackpad_drag_sub">长按空格拖动时的光标移动方式</string>
+    <string name="trackpad_drag_dialog_sub">三选一，两种拖动方式互斥</string>
+    <string name="trackpad_drag_mode_none">关闭</string>
+    <string name="trackpad_drag_mode_none_sub">拖动时逐字符左右移动光标（默认）</string>
+    <string name="trackpad_drag_mode_direct">直接移动真实光标</string>
+    <string name="trackpad_drag_mode_direct_sub">拖动时实时移动编辑器的真实光标</string>
+    <string name="trackpad_drag_mode_preview">预览光标</string>
+    <string name="trackpad_drag_mode_preview_sub">拖动时显示跟随的预览光标，松手落位</string>
     <string name="settings_reset_all">恢复默认</string>
     <string name="settings_reset_all_confirm">确定将底部空白与字号恢复为默认值吗？</string>
     <string name="settings_reset_all_positive">恢复</string>

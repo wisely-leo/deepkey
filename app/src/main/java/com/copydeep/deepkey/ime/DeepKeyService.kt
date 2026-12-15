@@ -7,7 +7,9 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import com.copydeep.deepkey.ime.chinese.PendingChineseEngine
 import com.copydeep.deepkey.ime.chinese.RimeAssets
 import com.copydeep.deepkey.ime.chinese.T9PunctSet
@@ -33,6 +35,7 @@ import com.copydeep.deepkey.keyboard.core.FeedbackEvent
 import com.copydeep.deepkey.keyboard.KeyboardUiState
 import com.copydeep.deepkey.keyboard.KeyboardView
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
+import com.copydeep.deepkey.keyboard.style.TrackpadDragMode
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
 import com.copydeep.deepkey.keyboard.tuning.KeyboardStrings
 import com.copydeep.deepkey.keyboard.tuning.KeyboardTuning
@@ -73,6 +76,36 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     private var keyboardShown = false
     private var composingObservedInEditor = false
 
+    /** Owns the space-trackpad cursor gesture: drag mode, anchors, overlay. */
+    private val trackpadCursor: TrackpadCursorController by lazy {
+        TrackpadCursorController(object : TrackpadCursorController.Host {
+            override val dragMode: TrackpadDragMode
+                get() = currentSettings.trackpadDragMode
+            override val connection: InputConnection?
+                get() = currentInputConnection
+            override val chineseComposing: Boolean
+                get() = ::chineseInput.isInitialized && chineseInput.isComposing
+            override val cursorIndex: Int
+                get() = inputController.cursorIndex
+            override val overlayHost: View?
+                get() = if (::keyboardView.isInitialized) keyboardView else null
+            override val accentColor: Int
+                get() = if (::keyboardView.isInitialized) keyboardView.theme.accentSelected else 0
+            override fun post(runnable: Runnable) {
+                handler.post(runnable)
+            }
+            override fun postDelayed(runnable: Runnable, delayMs: Long) {
+                handler.postDelayed(runnable, delayMs)
+            }
+            override fun removeCallbacks(runnable: Runnable) {
+                handler.removeCallbacks(runnable)
+            }
+            override fun applyOffset(anchor: PreviewCursorAnchor, offset: Int, refresh: Boolean) {
+                applyPreviewCursorOffset(anchor, offset, refresh)
+            }
+        })
+    }
+
     /**
      * Newest copied text parked at the head of the candidate strip. The full
      * text lives here; the view only draws a short one-line label.
@@ -93,6 +126,9 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
 
     private val inputMode: InputMode get() = modeManager.inputMode
     private val currentSettings: KeyboardSettings get() = modeManager.currentSettings
+    /** Space-bar trackpad drag style chosen in settings (off by default). */
+    private val trackpadDragMode: TrackpadDragMode
+        get() = currentSettings.trackpadDragMode
 
     override fun onCreate() {
         super.onCreate()
@@ -122,6 +158,13 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
                 )
             },
             onComposingSpanEnded = { composingObservedInEditor = false },
+            // Terminals and games (`TYPE_NULL`) cannot host a caret inside
+            // marked text: keep the in-pinyin editing off so a cursor move
+            // falls back to finishing the composition and sending DPAD.
+            rawKeyInput = { InputController.isRawKeyInput(editorInfo) },
+            // The in-pinyin caret swaps the bar for the prefix candidates even
+            // while the trackpad keeps refresh() from running.
+            onCandidatesChanged = { suggestions.showChineseCandidates() },
         )
         t9PunctCycler = T9PunctuationCycler(
             host = createT9PunctCyclerHost(),
@@ -135,6 +178,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
             connectionProvider = { currentInputConnection },
             inputTuning = tuning.input,
             chinesePredictorProvider = { chinesePredictor },
+            chineseCaretPreviewProvider = { chineseInput.caretPreviewCandidates },
         )
         navigation = NavigationStateController(
             host = object : NavigationStateController.Host {
@@ -306,6 +350,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onCreateInputView(): View {
+        trackpadCursor.discard()
         extendWindowIntoCutout()
         modeManager.syncFromStore(persistResolved = true, refreshView = false)
         keyboardView = KeyboardView(this, tuning = tuning).apply {
@@ -327,6 +372,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        trackpadCursor.discard()
         // Capture the old view before super/onEditorInfo resets or rebuilds it.
         val previousFieldKey = editorInfo?.let(EditorFieldKey::from)
         val fieldKey = EditorFieldKey.from(info)
@@ -401,7 +447,9 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         inputController.onSelectionChanged(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        chineseInput.onEditorSelection(newSelStart, candidatesStart, candidatesEnd)
+        // True when the pinyin text was still intact and the keyboard re-marked
+        // it: the -1/-1 report is then a dropped marking, not a commit.
+        val composingRescued = chineseInput.onEditorSelection(newSelStart, candidatesStart, candidatesEnd)
         val hasLocalComposing = (::chineseInput.isInitialized && chineseInput.isComposing) ||
             (::t9PunctCycler.isInitialized && t9PunctCycler.isActive)
         if (hasLocalComposing) {
@@ -411,12 +459,14 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
                 // Editor previously acknowledged our composing span and now
                 // explicitly cleared it (e.g. user tapped elsewhere in the field).
                 composingObservedInEditor = false
-                if (::t9PunctCycler.isInitialized && t9PunctCycler.isActive) {
-                    t9PunctCycler.reset()
-                }
-                if (::chineseInput.isInitialized && chineseInput.isComposing) {
-                    chineseInput.reset()
-                    chineseLearning.reset()
+                if (!composingRescued) {
+                    if (::t9PunctCycler.isInitialized && t9PunctCycler.isActive) {
+                        t9PunctCycler.reset()
+                    }
+                    if (::chineseInput.isInitialized && chineseInput.isComposing) {
+                        chineseInput.reset()
+                        chineseLearning.reset()
+                    }
                 }
             }
         } else {
@@ -425,7 +475,69 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
         suggestions.refresh()
     }
 
+    override fun onUpdateCursorAnchorInfo(cursorAnchorInfo: CursorAnchorInfo?) {
+        trackpadCursor.onCursorAnchor(cursorAnchorInfo)
+    }
+
+    override fun onTrackpadPending() = trackpadCursor.onPending()
+
+    override fun onTrackpadStarted() = trackpadCursor.onStarted()
+
+    override fun onTrackpadDrag(x: Float, y: Float): Boolean = trackpadCursor.onDrag(x, y)
+
+    override fun onTrackpadStopped() = trackpadCursor.onStopped()
+
+    private fun applyPreviewCursorOffset(
+        anchor: PreviewCursorAnchor,
+        offset: Int,
+        refresh: Boolean = true,
+    ) {
+        val composingStart = anchor.composingStart
+        val composingLength = anchor.composingLength
+        val insideComposing = composingStart >= 0 &&
+            composingLength > 0 &&
+            offset in composingStart..(composingStart + composingLength)
+        if (insideComposing && chineseInput.isComposing) {
+            val displayOffset = offset - composingStart
+            if (chineseInput.setComposingCaretAtDisplayOffset(displayOffset)) {
+                if (refresh) suggestions.refresh()
+                return
+            }
+        }
+        var target = offset
+        if (chineseInput.isComposing) {
+            target = offsetAfterComposingCommit(anchor, offset)
+            finishTransientInput(
+                chineseCommit = ChineseCommit.TYPED_LETTERS,
+                resetLearning = true,
+            )
+        }
+        if (inputController.setCursorAt(target)) {
+            if (refresh) suggestions.refresh()
+        }
+    }
+
+    /**
+     * Re-maps [offset] after `commitTypedLetters` rewrites the marked text as
+     * plain letters (dropping syllable separators), so the inserted text's
+     * length change does not leave the selection off by the separators.
+     */
+    private fun offsetAfterComposingCommit(anchor: PreviewCursorAnchor, offset: Int): Int {
+        val start = anchor.composingStart
+        val length = anchor.composingLength
+        if (start < 0 || length <= 0) return offset
+        val text = anchor.composingText
+        val plain = text.count { it in 'a'..'z' }
+        val end = start + length
+        return when {
+            offset < start -> offset
+            offset >= end -> offset - (length - plain)
+            else -> start + text.substring(0, offset - start).count { it in 'a'..'z' }
+        }
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
+        trackpadCursor.discard()
         keyboardShown = false
         composingObservedInEditor = false
         t9PunctCycler.confirm()
@@ -441,6 +553,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
+        trackpadCursor.discard()
         // Capture rotation-sensitive state before the framework resets or
         // rebuilds the input view inside super.onConfigurationChanged().
         if (::t9PunctCycler.isInitialized) t9PunctCycler.confirm()
@@ -454,6 +567,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onFinishInput() {
+        trackpadCursor.discard()
         inputController.resetSelection()
         composingObservedInEditor = false
         if (::t9PunctCycler.isInitialized) t9PunctCycler.reset()
@@ -463,6 +577,7 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onDestroy() {
+        trackpadCursor.discard()
         destroyed = true
         if (::userDataBridge.isInitialized) UserDataManager.detach(userDataBridge)
         if (::modeManager.isInitialized) modeManager.unregister()
@@ -624,9 +739,18 @@ class DeepKeyService : InputMethodService(), KeyboardView.Listener {
             suggestions.refresh()
             return true
         }
-        if (chineseInput.delete(isRepeat = isRepeat)) {
-            suggestions.refresh()
-            return true
+        when (chineseInput.delete(isRepeat = isRepeat)) {
+            ChineseInputController.DeleteOutcome.Handled -> {
+                suggestions.refresh()
+                return true
+            }
+            ChineseInputController.DeleteOutcome.StopRepeat -> {
+                // Consumed, but nothing was removed: tell the repeat controller
+                // to stop instead of spinning on a successful no-op.
+                suggestions.refresh()
+                return false
+            }
+            ChineseInputController.DeleteOutcome.NotHandled -> Unit
         }
         chineseLearning.reset()
         val deleted = inputController.delete(editorInfo, isRepeat = isRepeat)

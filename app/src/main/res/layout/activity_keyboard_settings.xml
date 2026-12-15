@@ -256,6 +256,57 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- Trackpad cursor -->
+            <TextView
+                style="@style/IosSectionHeader"
+                android:text="@string/settings_section_trackpad" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_ios_card"
+                android:orientation="vertical">
+                <LinearLayout
+                    android:id="@+id/trackpad_drag_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_ios_card_single_ripple"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="12dp">
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:paddingEnd="12dp">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/trackpad_drag_title"
+                            android:textColor="@color/ios_text_primary"
+                            android:textSize="15sp" />
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/trackpad_drag_sub"
+                            android:textColor="@color/ios_text_tertiary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                    <TextView
+                        android:id="@+id/trackpad_drag_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:textColor="@color/ios_text_tertiary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </LinearLayout>
             <!-- Reset appearance -->
             <LinearLayout
                 android:layout_width="match_parent"

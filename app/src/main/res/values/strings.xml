@@ -112,6 +112,16 @@
     <string name="settings_section_effects">Effects</string>
     <string name="blur_toggle_title">Backdrop Blur</string>
     <string name="blur_toggle_sub">ColorOS (OPPO / OnePlus / realme) only</string>
+    <string name="settings_section_trackpad">Space Trackpad</string>
+    <string name="trackpad_drag_title">Drag Style</string>
+    <string name="trackpad_drag_sub">How dragging on the space bar moves the caret</string>
+    <string name="trackpad_drag_dialog_sub">Pick one; the two drag styles are mutually exclusive</string>
+    <string name="trackpad_drag_mode_none">Off</string>
+    <string name="trackpad_drag_mode_none_sub">Dragging steps the caret one character at a time (default)</string>
+    <string name="trackpad_drag_mode_direct">Move Real Cursor</string>
+    <string name="trackpad_drag_mode_direct_sub">The editor caret follows the finger while dragging</string>
+    <string name="trackpad_drag_mode_preview">Preview Cursor</string>
+    <string name="trackpad_drag_mode_preview_sub">Show a floating caret while dragging; it drops on release</string>
     <string name="settings_reset_all">Reset Appearance</string>
     <string name="settings_reset_all_confirm">Reset bottom spacing and font sizes to defaults?</string>
     <string name="settings_reset_all_positive">Reset</string>
