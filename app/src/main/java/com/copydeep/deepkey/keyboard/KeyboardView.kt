@@ -50,7 +50,6 @@ import com.copydeep.deepkey.keyboard.t9.T9PinyinBarController
 import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyLabels
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
-import com.copydeep.deepkey.keyboard.tuning.KeyboardStrings
 import com.copydeep.deepkey.keyboard.tuning.KeyboardTuning
 
 /** Fraction of a key height the finger must travel to pick a hold action. */
@@ -802,32 +801,24 @@ class KeyboardView @JvmOverloads constructor(
         strip.dispatchStripItemSelected(mode, index, text)
 
     private var syllableBreakAnchor: RectF? = null
-    private val showSyllableBreakHint = Runnable {
-        val anchor = syllableBreakAnchor ?: return@Runnable
-        popupController.showHintCallout(
-            pointerId = -1,
-            anchor = hintCalloutAnchor(anchor),
-            label = KeyboardStrings.SYLLABLE_BREAK_ZH,
-            metrics = metrics,
-            theme = theme,
-        )
-    }
     /**
-     * Re-centres the Shift key on a wider anchor. The callout sizes its bubble
-     * from the anchor width and only shrinks a multi-character label below 78%
-     * of it, so the bare key rect would render the two-character hint much
-     * smaller than the letters a key callout normally shows.
+     * True while the Shift hint bubble is up. The renderer draws it with the
+     * same DeleteHoldBubblePainter the held Delete key uses, so both
+     * long-press hints share one look.
      */
-    private fun hintCalloutAnchor(keyRect: RectF): RectF {
-        val anchor = RectF(keyRect)
-        val extra = anchor.width() * 0.8f
-        anchor.left -= extra / 2f
-        anchor.right += extra / 2f
-        return anchor
+    internal var syllableBreakHintVisible = false
+        private set
+    private val showSyllableBreakHint = Runnable {
+        if (syllableBreakAnchor == null) return@Runnable
+        syllableBreakHintVisible = true
+        invalidate()
     }
+    /** The key the hint bubble points at, or null while the gesture is not armed. */
+    internal fun syllableBreakHintAnchor(): RectF? = syllableBreakAnchor
     /** Arms the hint; it appears once Shift has been held long enough to segment. */
     fun armSyllableBreakHint(keyRect: RectF) {
         syllableBreakAnchor = RectF(keyRect)
+        syllableBreakHintVisible = false
         handler.removeCallbacks(showSyllableBreakHint)
         handler.postDelayed(showSyllableBreakHint, tuning.gestures.longPressMs)
     }
@@ -835,7 +826,10 @@ class KeyboardView @JvmOverloads constructor(
     fun disarmSyllableBreakHint() {
         handler.removeCallbacks(showSyllableBreakHint)
         syllableBreakAnchor = null
-        if (popupController.hintCalloutActive) popupController.dismissCallout()
+        if (syllableBreakHintVisible) {
+            syllableBreakHintVisible = false
+            invalidate()
+        }
     }
     /** Parks the newest copied text at the head of the strip, or clears it. */
     fun setClipboardPeek(text: String?) = strip.setClipboardPeek(text)

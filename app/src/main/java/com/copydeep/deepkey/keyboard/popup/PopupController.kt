@@ -1,6 +1,5 @@
 package com.copydeep.deepkey.keyboard.popup
 
-import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -59,14 +58,6 @@ class PopupController(
     private var queuedCallout: QueuedCallout? = null
 
     var accentActive = false
-    /**
-     * True while the callout on screen came from [showHintCallout]. A real key
-     * press or a dismissal clears it, so the gesture that opened the hint never
-     * tears down a key callout that another finger has taken over (chord typing
-     * with Shift held).
-     */
-    var hintCalloutActive = false
-        private set
 
     private var accentPointer = -1
 
@@ -227,38 +218,11 @@ class PopupController(
     fun dismissCallout() {
         calloutDismissTimer.cancel()
         queuedCallout = null
-        hintCalloutActive = false
         calloutKey = null
         calloutPointer = -1
         if (!t9OverlayActive && !accentActive) {
             popup.dismiss()
         }
-        invalidate()
-    }
-
-    /**
-     * Shows the key callout for a gesture that only needs to name itself (the
-     * Shift syllable break). [anchor] decides where the bubble and its tail sit,
-     * and its width feeds the callout's own sizing, so the caller may widen it
-     * for a two-character label. Ownership stays with the gesture rather than a
-     * pressed key, so [calloutKey] is left null and no key release can dismiss
-     * it: the gesture disarms it explicitly.
-     */
-    fun showHintCallout(
-        pointerId: Int,
-        anchor: RectF,
-        label: String,
-        metrics: KeyboardMetrics,
-        theme: KeyboardTheme,
-    ) {
-        calloutDismissTimer.cancel()
-        queuedCallout = null
-        t9OverlayActive = false
-        calloutKey = null
-        calloutPointer = pointerId
-        calloutShownAtMs = clock()
-        hintCalloutActive = true
-        popup.showCallout(anchor, label, hostView.width, theme, metrics)
         invalidate()
     }
 
@@ -272,7 +236,6 @@ class PopupController(
         calloutDismissTimer.cancel()
         queuedCallout = null
         t9OverlayActive = false
-        hintCalloutActive = false
         calloutKey = key
         calloutPointer = pointerId
         calloutShownAtMs = clock()
@@ -301,7 +264,6 @@ class PopupController(
         }
         queuedCallout = null
         val stillHeld = !queued.released && isKeyStillPressed(queued.pointerId, queued.key)
-        hintCalloutActive = false
         calloutKey = queued.key
         calloutPointer = if (stillHeld) queued.pointerId else -1
         calloutShownAtMs = clock()
@@ -444,7 +406,6 @@ class PopupController(
     private fun clearCalloutAndAccentForT9Overlay() {
         calloutDismissTimer.cancel()
         queuedCallout = null
-        hintCalloutActive = false
         calloutKey = null
         calloutPointer = -1
         cancelPendingAccent()

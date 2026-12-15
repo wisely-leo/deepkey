@@ -17,6 +17,7 @@ import com.copydeep.deepkey.keyboard.theme.KeyPainter
 import com.copydeep.deepkey.keyboard.theme.KeyRenderState
 import com.copydeep.deepkey.keyboard.theme.KeyboardPaints
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
+import com.copydeep.deepkey.keyboard.tuning.KeyboardStrings
 
 /**
  * Owns shared [KeyboardPaints] and orchestrates canvas rendering for full-page
@@ -114,6 +115,7 @@ internal class KeyboardCanvasRenderer(
             // so they are painted after the keys rather than inside the key
             // painter.
             drawDeleteHoldBubble(canvas, metrics, theme)
+            drawSyllableBreakHint(canvas, metrics, theme)
         }
     }
 
@@ -130,6 +132,26 @@ internal class KeyboardCanvasRenderer(
             theme = theme,
             anchor = deleteHoldAnchorRect,
             action = view.deleteHold.action,
+        )
+    }
+
+    /**
+     * The Shift hold hint reuses the Delete hold bubble's painter so the two
+     * long-press hints look the same.
+     */
+    private fun drawSyllableBreakHint(
+        canvas: Canvas,
+        metrics: KeyboardMetrics,
+        theme: KeyboardTheme,
+    ) {
+        if (!view.syllableBreakHintVisible) return
+        val anchor = view.syllableBreakHintAnchor() ?: return
+        deleteHoldPainter.drawHint(
+            canvas = canvas,
+            metrics = metrics,
+            theme = theme,
+            anchor = anchor,
+            label = KeyboardStrings.SYLLABLE_BREAK_ZH,
         )
     }
 

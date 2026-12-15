@@ -62,6 +62,100 @@ internal class DeleteHoldBubblePainter {
         val width = min(textWidth + 2f * padH, maxWidth)
         if (width <= 0f) return
         val height = 2f * rowHeight + gap + 2f * padV
+        drawBubbleSurface(
+            canvas = canvas,
+            metrics = metrics,
+            theme = theme,
+            anchor = anchor,
+            width = width,
+            height = height,
+            pt = pt,
+            corner = corner,
+            tailHalf = tailHalf,
+            tailHeight = tailHeight,
+        )
+
+        val left = bubble.left + padH * 0.45f
+        val right = bubble.right - padH * 0.45f
+        row.set(left, bubble.top + padV, right, bubble.top + padV + rowHeight)
+        drawRow(canvas, theme, row, CLEAR_LABEL, action == DeleteHoldController.Action.CLEAR_ALL)
+        row.set(
+            left,
+            bubble.top + padV + rowHeight + gap,
+            right,
+            bubble.top + padV + 2f * rowHeight + gap,
+        )
+        drawRow(canvas, theme, row, UNDO_LABEL, action == DeleteHoldController.Action.UNDO_DELETE)
+        textPaint.alpha = 255
+    }
+
+    /**
+     * The same bubble with a single centred row. The Shift hold hint uses
+     * this so both long-press hints share one look.
+     */
+    fun drawHint(
+        canvas: Canvas,
+        metrics: KeyboardMetrics,
+        theme: KeyboardTheme,
+        anchor: RectF,
+        label: String,
+    ) {
+        val pt = metrics.appearance.visualPtPx
+        if (pt <= 0f) return
+        val fontSize = 13.5f * pt
+        val rowHeight = 23f * pt
+        val padH = 13f * pt
+        val padV = 7f * pt
+        val tailHeight = 7f * pt
+        val tailHalf = 8.5f * pt
+        val corner = 12f * pt
+        val edge = 5f * pt
+
+        textPaint.textSize = fontSize
+        val maxWidth = max(0f, metrics.contentWidthPx - 2f * edge)
+        val width = min(textPaint.measureText(label) + 2f * padH, maxWidth)
+        if (width <= 0f) return
+        val height = rowHeight + 2f * padV
+        drawBubbleSurface(
+            canvas = canvas,
+            metrics = metrics,
+            theme = theme,
+            anchor = anchor,
+            width = width,
+            height = height,
+            pt = pt,
+            corner = corner,
+            tailHalf = tailHalf,
+            tailHeight = tailHeight,
+        )
+        row.set(
+            bubble.left + padH * 0.45f,
+            bubble.top + padV,
+            bubble.right - padH * 0.45f,
+            bubble.top + padV + rowHeight,
+        )
+        textPaint.color = theme.text
+        textPaint.alpha = 255
+        textPaint.getFontMetrics(fontMetrics)
+        val baseline = row.centerY() - (fontMetrics.ascent + fontMetrics.descent) / 2f
+        val x = KeyboardText.inkCenteredX(textPaint, label, row.centerX(), textBounds)
+        canvas.drawText(label, x, baseline, textPaint)
+    }
+
+    /** Places the bubble above [anchor], then paints its shadow and fill. */
+    private fun drawBubbleSurface(
+        canvas: Canvas,
+        metrics: KeyboardMetrics,
+        theme: KeyboardTheme,
+        anchor: RectF,
+        width: Float,
+        height: Float,
+        pt: Float,
+        corner: Float,
+        tailHalf: Float,
+        tailHeight: Float,
+    ) {
+        val edge = 5f * pt
         val minCenter = metrics.contentLeftPx + edge + width / 2f
         val maxCenter = metrics.contentLeftPx + metrics.contentWidthPx - edge - width / 2f
         val centerX = if (maxCenter >= minCenter) {
@@ -90,19 +184,6 @@ internal class DeleteHoldBubblePainter {
         fillPaint.color = theme.key
         fillPaint.alpha = 255
         canvas.drawPath(shape, fillPaint)
-
-        val left = bubble.left + padH * 0.45f
-        val right = bubble.right - padH * 0.45f
-        row.set(left, bubble.top + padV, right, bubble.top + padV + rowHeight)
-        drawRow(canvas, theme, row, CLEAR_LABEL, action == DeleteHoldController.Action.CLEAR_ALL)
-        row.set(
-            left,
-            bubble.top + padV + rowHeight + gap,
-            right,
-            bubble.top + padV + 2f * rowHeight + gap,
-        )
-        drawRow(canvas, theme, row, UNDO_LABEL, action == DeleteHoldController.Action.UNDO_DELETE)
-        textPaint.alpha = 255
     }
 
     private fun drawRow(
