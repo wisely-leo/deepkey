@@ -73,8 +73,8 @@ class DeleteRepeatController(
         count = 0
 
         // iOS deletes the first character the moment the key goes down.
-        if (!host.onDelete(isRepeat = false)) return
-        count = 1
+        val deletedOnPress = host.onDelete(isRepeat = false)
+        if (deletedOnPress) count = 1
 
         // Keep a reference: a tap must not leave the starter queued and begin
         // repeating in the middle of a later press.
@@ -82,7 +82,9 @@ class DeleteRepeatController(
             if (this.pointerId == pointerId && !started) {
                 started = true
                 host.onDeleteRepeatStarted(pointerId)
-                repeater.run()
+                // The hold bubble rides onDeleteRepeatStarted, so it still
+                // opens when the first press deleted nothing (document start).
+                if (deletedOnPress) repeater.run()
             }
         }
         starter = runnable

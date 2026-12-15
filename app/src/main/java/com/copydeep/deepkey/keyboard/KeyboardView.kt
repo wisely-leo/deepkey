@@ -98,8 +98,6 @@ class KeyboardView @JvmOverloads constructor(
         fun onHideKeyboardMenuSelected() {}
         /** Long-press on Shift: force or remove a syllable break in the pinyin. */
         fun onSyllableBreak() {}
-        /** True when a long-press on Shift has a pinyin buffer to segment. */
-        fun canSyllableBreak(): Boolean = false
         /** Inserts one emoji from the emoji page. */
         fun onEmoji(text: String) {}
         /** The emoji page returned to the letters page. */
@@ -805,7 +803,6 @@ class KeyboardView @JvmOverloads constructor(
 
     private var syllableBreakAnchor: RectF? = null
     private val showSyllableBreakHint = Runnable {
-        if (listener?.canSyllableBreak() != true) return@Runnable
         val anchor = syllableBreakAnchor ?: return@Runnable
         popupController.showHintCallout(
             pointerId = -1,
