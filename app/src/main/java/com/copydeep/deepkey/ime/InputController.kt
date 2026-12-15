@@ -57,6 +57,14 @@ class InputController internal constructor(
     }
 
     /**
+     * Absolute caret offset the editor last reported, or -1 when unknown.
+     * Used by the spacebar trackpad to ask the editor for character bounds
+     * around the caret before a preview-cursor drag starts.
+     */
+    val cursorIndex: Int
+        get() = trackedSelectionStart
+
+    /**
      * Puts the editor caret [offset] characters into the marked text. Standard
      * editors keep the composing span when only the selection moves, which lets
      * the user edit the pinyin with the real caret instead of a drawn marker.
@@ -77,17 +85,41 @@ class InputController internal constructor(
     }
 
     /**
-     * Re-marks [start, end) as composing text without changing the characters.
-     * Used to rescue the pinyin when an editor ended the composition just
-     * because the caret was moved inside it.
+     * Moves the editor caret to an absolute text offset and remembers it.
+     * Used by the spacebar trackpad's preview cursor drop.
      */
-    fun markComposingRange(start: Int, end: Int, text: String): Boolean {
+    fun setCursorAt(index: Int): Boolean {
+        flushDeletion()
+        if (index < 0) return false
+        val connection = ic ?: return false
+        val accepted = runCatching { connection.setSelection(index, index) }.getOrDefault(false)
+        if (!accepted) return false
+        trackedSelectionStart = index
+        trackedSelectionEnd = index
+        return true
+    }
+
+    /**
+     * Re-marks [start, end) as composing text without changing the characters.
+     * Used to keep the pinyin alive when an editor dropped the composing span
+     * (for example while its own cursor handle was dragged) even though the
+     * text is unchanged.
+     */
+    fun markComposingRange(start: Int, end: Int, text: String, caret: Int = -1): Boolean {
         if (start < 0 || end < start || text.isEmpty()) return false
         val connection = ic ?: return false
         connection.beginBatchEdit()
         try {
             connection.setSelection(start, end)
             connection.setComposingText(text, 1)
+            if (caret >= 0) {
+                // Re-establishes the dragged caret before the batch closes so
+                // the editor emits one selection update instead of two.
+                val target = caret.coerceIn(start, end)
+                connection.setSelection(target, target)
+                trackedSelectionStart = target
+                trackedSelectionEnd = target
+            }
         } finally {
             connection.endBatchEdit()
         }
@@ -104,8 +136,16 @@ class InputController internal constructor(
         val caret = trackedSelectionStart
         if (caret < start || caret > end) return null
         val connection = ic ?: return null
-        val before = connection.getTextBeforeCursor(caret - start, 0)?.toString() ?: return null
-        val after = connection.getTextAfterCursor(end - caret, 0)?.toString() ?: return null
+        val before = if (caret > start) {
+            connection.getTextBeforeCursor(caret - start, 0)?.toString() ?: return null
+        } else {
+            ""
+        }
+        val after = if (caret < end) {
+            connection.getTextAfterCursor(end - caret, 0)?.toString() ?: return null
+        } else {
+            ""
+        }
         return before + after
     }
 

@@ -25,6 +25,8 @@ class SuggestionCoordinator(
     private val connectionProvider: () -> InputConnection?,
     private val inputTuning: InputTuning = InputTuning(),
     private val chinesePredictorProvider: () -> ChinesePredictor? = { null },
+    /** Candidates for the pinyin before an in-pinyin caret, or null for live ones. */
+    private val chineseCaretPreviewProvider: () -> List<String>? = { null },
 ) {
 
     fun onEditorInfoChanged(info: EditorInfo) {
@@ -132,7 +134,10 @@ class SuggestionCoordinator(
                 options = composingState?.pinyinOptions.orEmpty(),
                 selectedIndex = composingState?.selectedPinyinIndex ?: -1,
             )
-            val composingCandidates = composingState?.candidates
+            // A caret parked inside the pinyin swaps the list for the
+            // candidates of the spelling before it.
+            val composingCandidates =
+                chineseCaretPreviewProvider() ?: composingState?.candidates
             if (composingCandidates != null) {
                 view.setChineseCandidates(composingCandidates)
             } else if (view.showsChinesePredictions()) {
@@ -168,6 +173,20 @@ class SuggestionCoordinator(
         view.setSuggestions(session.suggestions.map { it.label })
     }
 
+    /**
+     * Swaps the Chinese candidate list only, for the caret moves the spacebar
+     * trackpad makes while [refresh] defers candidate updates.
+     */
+    fun showChineseCandidates() {
+        val view = viewProvider() ?: return
+        if (view.isEmojiPageActive || view.isClipboardPageActive) return
+        if (!inputModeProvider().isChinese) return
+        val info = editorInfoProvider() ?: return
+        if (!SuggestionEligibility.allowsChinese(info.inputType, info.imeOptions)) return
+        val composingState = sessionProvider()?.chineseComposing
+        val candidates = chineseCaretPreviewProvider() ?: composingState?.candidates ?: return
+        view.setChineseCandidates(candidates)
+    }
     private fun updateReturnKey(info: EditorInfo?, view: KeyboardView) {
         val chinese = inputModeProvider().isChinese
         val state = ReturnKey.resolve(info, chinese = chinese)

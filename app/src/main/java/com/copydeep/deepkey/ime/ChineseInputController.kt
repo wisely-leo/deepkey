@@ -4,6 +4,7 @@ import android.os.Handler
 import com.copydeep.deepkey.ime.chinese.ChineseEngine
 import com.copydeep.deepkey.ime.chinese.ComposingCaret
 import com.copydeep.deepkey.ime.chinese.ComposingState
+import com.copydeep.deepkey.ime.chinese.EditorCaretTracker
 import com.copydeep.deepkey.ime.chinese.PinyinSegmentation
 import com.copydeep.deepkey.ime.chinese.T9CaretMap
 import com.copydeep.deepkey.ime.prediction.ChineseLearningTracker
@@ -28,6 +29,15 @@ class ChineseInputController(
     private val textBeforeCursor: (Int) -> CharSequence?,
     private val onWordCommitted: (committed: String, contextBeforeWord: CharSequence?) -> Unit = { _, _ -> },
     private val onComposingSpanEnded: () -> Unit = {},
+    /**
+     * True for raw-key fields (terminals, games: `TYPE_NULL` input class).
+     * Their connection has no text buffer to host a caret inside marked text,
+     * so the in-pinyin editing and caret preview stay off and cursor moves fall
+     * back to the upstream finish-composition + DPAD path.
+     */
+    private val rawKeyInput: () -> Boolean = { false },
+    /** Shows [caretPreviewCandidates] when the caret sits inside the pinyin. */
+    private val onCandidatesChanged: () -> Unit = {},
 ) {
 
     private var currentFieldKey: EditorFieldKey? = null
@@ -52,24 +62,22 @@ class ChineseInputController(
      * spelling rime received, so the QWERTY display pass stays off.
      */
     private var t9Composing = false
-    /**
-     * True once the editor proved it keeps the marked text alive while its own
-     * caret sits inside it. The pinyin chip is then unnecessary: the real caret
-     * is visible in the input field.
-     */
-    private var editorCaretMode = false
-    /** Waiting for the editor to confirm the first inside-composition move. */
-    private var editorCaretProbe = false
-    /** The editor ended the composition on that probe; stop probing it. */
-    private var editorCaretRejected = false
+    /** Capability probe for the editor's own caret inside the marked text. */
+    private val editorCaret = EditorCaretTracker()
     /** Absolute bounds of the marked text as last reported by the editor. */
     private var composingBounds: Pair<Int, Int>? = null
     /**
-     * Notified with the letter index when a caret move reported by the editor is
-     * adopted. The nine-key path keeps its own digit insertion point, so it has
-     * to hear about taps that land inside the pinyin.
+     * Candidate preview for the spelling before the in-pinyin caret. Linked to
+     * the buffer and caret it was requested for, so a late result can never
+     * replace the list of another position.
      */
-    var onComposingCaretMoved: ((Int) -> Unit)? = null
+    private var caretPreview: List<String>? = null
+    private var caretPreviewBuffer: String? = null
+    private var caretPreviewCaret: Int = -1
+    /** The spelling the shown preview was queried for (prefix of the buffer). */
+    private var caretPreviewPrefix: String? = null
+    private var caretPreviewRequested: Pair<String, Int>? = null
+    private var caretPreviewSeq = 0
     private var configurationChangeInProgress = false
 
     private val clearConfigurationChange = Runnable {
@@ -81,12 +89,16 @@ class ChineseInputController(
     }
     /**
      * Editors that ignore a selection inside marked text never answer; after
-     * this delay the keyboard stops waiting and edits the buffer directly.
+     * this delay the keyboard gives up on the editor caret and leaves cursor
+     * moves to the original finish-composition path.
      */
     private val finishEditorCaretProbe = Runnable {
-        if (!editorCaretProbe) return@Runnable
-        editorCaretProbe = false
-        editorCaretRejected = true
+        if (!editorCaret.probing) return@Runnable
+        editorCaret.onProbeTimeout()
+        // The editor ignored the probe: drop the invisible insertion point so
+        // edits cannot land somewhere the user cannot see.
+        composingCaret = null
+        t9Caret = null
     }
 
     /**
@@ -96,7 +108,7 @@ class ChineseInputController(
      * marked text and turn the pinyin into literal letters.
      */
     fun moveComposingCaret(direction: Int): Boolean {
-        if (!isChineseMode()) return false
+        if (!isChineseMode() || rawKeyInput()) return false
         // The nine-key path moves its digit insertion point instead: the raw
         // token buffer is edited directly and rime re-expands the reading.
         if (t9Composing) return moveT9Caret(direction)
@@ -106,11 +118,32 @@ class ChineseInputController(
         val current = composingCaret ?: length
         val next = ComposingCaret.move(current, length, direction)
         if (next == current) return true
-        if (placeEditorCaret(next)) return true
-        // The editor cannot host a caret inside its marked text. The insertion
-        // point still lives in the buffer: the next edit lands there even
-        // though no caret of its own can be shown for it.
-        composingCaret = next
+        if (placeEditorCaret(next)) {
+            refreshCaretPreview()
+            return true
+        }
+        // The editor refused the caret (or has not reported a composing span):
+        // leave the move to the original path, which finishes the composition
+        // and moves the editor cursor, instead of editing an invisible buffer.
+        return false
+    }
+
+    /**
+     * Places the in-pinyin insertion point at [displayOffset] characters into
+     * the marked text, as dropped by the trackpad's preview cursor.
+     *
+     * Returns false when the editor cannot host a caret inside the marked text
+     * (or the nine-key path owns the buffer): the service then falls back to
+     * committing the pinyin and placing the editor selection.
+     */
+    fun setComposingCaretAtDisplayOffset(displayOffset: Int): Boolean {
+        if (!isChineseMode() || rawKeyInput() || t9Composing) return false
+        val state = sessionProvider()?.chineseComposing ?: return false
+        val display = displayComposing(state.text)
+        if (display.isEmpty() || displayOffset !in 0..display.length) return false
+        val letter = ComposingCaret.letterCount(display.substring(0, displayOffset))
+        if (!placeEditorCaret(letter)) return false
+        refreshCaretPreview()
         return true
     }
 
@@ -119,38 +152,49 @@ class ChineseInputController(
      * the editor's own caret: standard editors keep the marked text alive when
      * only the selection moves, so the user edits the pinyin in the input field.
      *
-     * Returns true when the real caret owns the position, false when the editor
-     * refuses and the caller has to edit the buffer without a visible caret.
+     * Returns true when the real caret owns the position. False means the
+     * editor refused (or has never reported) the composing span: the caller
+     * then falls back to the original cursor-move behaviour.
      */
-    fun placeEditorCaret(letterIndex: Int): Boolean {
-        if (!isChineseMode() || editorCaretRejected) return false
+    private fun placeEditorCaret(letterIndex: Int): Boolean {
+        if (!isChineseMode() || editorCaret.rejected) return false
         val state = sessionProvider()?.chineseComposing ?: return false
         val buffer = state.text
         if (buffer.isEmpty()) return false
         val target = letterIndex.coerceIn(0, ComposingCaret.letterCount(buffer))
-        composingCaret = target
         val display = displayComposing(buffer)
-        return placeEditorCaretAt(display, ComposingCaret.splitIndex(display, target))
+        if (!placeEditorCaretAt(display, ComposingCaret.splitIndex(display, target))) return false
+        composingCaret = target
+        return true
     }
 
     /**
      * Places the editor caret at [offset] inside [display]. The first inside
-     * move probes the editor: only a caret strictly between the marked-text
-     * bounds proves that the composition survives a selection move.
+     * move probes the editor: a caret reported anywhere before the marked
+     * text's end proves that the composition survives a selection move (the
+     * span's start counts too, since a one-letter pinyin only has that inside
+     * position).
      */
     private fun placeEditorCaretAt(display: String, offset: Int): Boolean {
-        if (!isChineseMode() || editorCaretRejected) return false
-        if (editorCaretMode || editorCaretProbe) {
-            // Already proven (or still probing): every step is just another
-            // selection move inside the marked text.
-            moveEditorCaretAt(display, offset)
-            return true
+        if (!isChineseMode() || rawKeyInput()) return false
+        return when (editorCaret.onMoveRequested()) {
+            EditorCaretTracker.Move.Rejected -> false
+            EditorCaretTracker.Move.UseEditor -> {
+                // Already proven (or still probing): every step is just another
+                // selection move inside the marked text.
+                moveEditorCaretAt(display, offset)
+                true
+            }
+            EditorCaretTracker.Move.StartProbe -> {
+                if (!moveEditorCaretAt(display, offset)) {
+                    editorCaret.cancelProbe()
+                    return false
+                }
+                handler.removeCallbacks(finishEditorCaretProbe)
+                handler.postDelayed(finishEditorCaretProbe, EDITOR_CARET_PROBE_MS)
+                true
+            }
         }
-        if (!moveEditorCaretAt(display, offset)) return false
-        editorCaretProbe = true
-        handler.removeCallbacks(finishEditorCaretProbe)
-        handler.postDelayed(finishEditorCaretProbe, EDITOR_CARET_PROBE_MS)
-        return true
     }
 
     /**
@@ -158,28 +202,28 @@ class ChineseInputController(
      * forwards every `onUpdateSelection`; `candidatesStart/End` are the absolute
      * bounds the editor reports for the marked text, or -1 when it ended it.
      */
-    fun onEditorSelection(selStart: Int, candidatesStart: Int, candidatesEnd: Int) {
-        if (!isChineseMode()) return
+    fun onEditorSelection(selStart: Int, candidatesStart: Int, candidatesEnd: Int): Boolean {
+        if (!isChineseMode()) return false
+        // A raw-key field has no text buffer to host an editor caret inside
+        // marked text: no probe, no selection mirroring, no caret preview.
+        if (rawKeyInput()) return false
         val state = sessionProvider()?.chineseComposing
         if (state == null || state.text.isEmpty()) {
             composingBounds = null
-            return
+            dropCaretPreview(notify = false)
+            return false
         }
         if (candidatesStart >= 0 && candidatesEnd >= candidatesStart) {
             composingBounds = candidatesStart to candidatesEnd
-            // Only a caret strictly inside the marked text proves the editor
-            // can host it: setComposingText always reports the caret at the
-            // span's end, so that position must never be mistaken for an
-            // insertion point the user placed.
-            val inside = ComposingCaret.isInsideComposing(selStart, candidatesStart, candidatesEnd)
-            if (editorCaretProbe && inside) {
-                // The composition survived a caret move: use the real caret.
-                editorCaretProbe = false
-                editorCaretMode = true
-                editorCaretRejected = false
-                handler.removeCallbacks(finishEditorCaretProbe)
-            }
-            if (editorCaretMode && inside) {
+            // `setComposingText` always reports the caret at the span's end, so
+            // only a position before that end proves the editor kept a caret
+            // inside the marked text. The span's start counts too: it is the
+            // only inside position a one-letter pinyin has.
+            val confirmed = editorCaret.onSpanReported(selStart, candidatesStart, candidatesEnd)
+            if (confirmed) handler.removeCallbacks(finishEditorCaretProbe)
+            if (editorCaret.caretMode &&
+                ComposingCaret.isWithinComposing(selStart, candidatesStart, candidatesEnd)
+            ) {
                 val display = displayComposing(state.text)
                 val offset = (selStart - candidatesStart).coerceIn(0, display.length)
                 if (t9Composing) {
@@ -188,28 +232,32 @@ class ChineseInputController(
                     t9Caret = raw?.takeIf { it < state.rawBuffer.length }
                 } else {
                     val moved = ComposingCaret.letterCount(display.substring(0, offset))
-                    composingCaret = moved
-                    onComposingCaretMoved?.invoke(moved)
+                    // Tapping the span's end returns to the normal append path,
+                    // even while the editor keeps the marked text alive.
+                    composingCaret = moved.takeIf { it < ComposingCaret.letterCount(state.text) }
+                    refreshCaretPreview()
                 }
             }
-            return
+            return false
         }
-        // The editor no longer reports a composing span.
+        // The editor no longer reports a composing span. Some editors drop the
+        // marking while their own cursor handle is dragged; the text is still
+        // our pinyin, so put the composing span back instead of ending it.
         val bounds = composingBounds
         composingBounds = null
-        if (editorCaretProbe) {
-            // Moving the caret killed the composition. Put the same characters
-            // back as marked text (verified first) if the editor allows it.
-            editorCaretProbe = false
-            editorCaretMode = false
-            editorCaretRejected = true
+        if (bounds != null && rescueComposingSpan(state.text, bounds, selStart)) return true
+        if (editorCaret.onSpanEnded()) {
+            // The caret move killed the composition: this editor cannot host a
+            // caret inside marked text. Stop consuming cursor moves (the
+            // service falls back to finishing the composition) and drop the
+            // stale buffer instead of keeping an invisible insertion point.
             composingCaret = null
+            t9Caret = null
+            dropCaretPreview(notify = false)
             handler.removeCallbacks(finishEditorCaretProbe)
-            if (!rescueComposition(state.text, bounds)) {
-                sessionProvider()?.resetChinese()
-                clearPending()
-            }
-        } else if (editorCaretMode && bounds != null) {
+            sessionProvider()?.resetChinese()
+            clearPending()
+        } else if (editorCaret.caretMode && bounds != null) {
             // The composition ended outside the trackpad (the user tapped
             // elsewhere or the editor committed it). Drop stale candidates.
             // Guarded by [bounds]: a late callback for a commit can arrive
@@ -218,28 +266,71 @@ class ChineseInputController(
             sessionProvider()?.resetChinese()
             clearPending()
             composingCaret = null
+            t9Caret = null
+            dropCaretPreview(notify = false)
         }
+        return false
+    }
+
+    /**
+     * Re-marks the pinyin as composing text when an editor dropped the span
+     * without the text changing (for example while its own cursor handle was
+     * dragged over the pinyin) and puts the caret back where it was dragged.
+     *
+     * Never runs mid-probe: a span that disappears on our own probe is the
+     * editor refusing a caret inside marked text, and undoing that would fight
+     * the editor on every move. Only the exact old range is touched, and only
+     * when it still holds the same characters.
+     */
+    private fun rescueComposingSpan(
+        buffer: String,
+        bounds: Pair<Int, Int>,
+        selStart: Int,
+    ): Boolean {
+        if (t9Composing || editorCaret.probing) return false
+        val display = displayComposing(buffer)
+        val (start, end) = bounds
+        if (start < 0 || end - start != display.length) return false
+        if (editor.textAround(start, end) != display) return false
+        val offset = if (selStart in start..end) {
+            (selStart - start).coerceIn(0, display.length)
+        } else {
+            -1
+        }
+        // Marking the range and putting the dragged caret back happen in one
+        // batch, so a handle move costs one selection update instead of two.
+        val caret = if (offset >= 0) start + offset else -1
+        if (!editor.markComposingRange(start, end, display, caret)) return false
+        if (offset >= 0) {
+            val moved = ComposingCaret.letterCount(display.substring(0, offset))
+            composingCaret = moved.takeIf { it < ComposingCaret.letterCount(buffer) }
+            refreshCaretPreview()
+        }
+        return true
     }
 
     private fun moveEditorCaretAt(display: String, offset: Int): Boolean =
         editor.selectInComposing(offset.coerceIn(0, display.length), display.length)
 
-    /**
-     * Re-marks the pinyin after an editor ended the composition on a caret
-     * move. Only touches the old range when it still holds exactly the same
-     * characters, so no other text can ever be overwritten.
-     */
-    private fun rescueComposition(buffer: String, bounds: Pair<Int, Int>?): Boolean {
-        if (bounds == null) return false
-        val display = displayComposing(buffer)
-        val (start, end) = bounds
-        if (start < 0 || end - start != display.length) return false
-        if (editor.textAround(start, end) != display) return false
-        return editor.markComposingRange(start, end, display)
-    }
-
     val isComposing: Boolean
         get() = sessionProvider()?.chineseComposing != null
+
+    /**
+     * Candidates for the spelling before the in-pinyin insertion point, or null
+     * when the bar should show the live list of the whole buffer.
+     *
+     * Bound to the buffer and caret the query ran for: anything that moved in
+     * between (typed letter, committed candidate, another step) makes the list
+     * stale, so the bar falls back to the live candidates instead of showing a
+     * list for a position the caret no longer sits at.
+     */
+    val caretPreviewCandidates: List<String>?
+        get() {
+            val preview = caretPreview ?: return null
+            if (t9Composing || composingCaret != caretPreviewCaret) return null
+            val text = sessionProvider()?.chineseComposing?.text ?: return null
+            return preview.takeIf { text == caretPreviewBuffer }
+        }
 
     /**
      * Handles a lowercase letter while composing; returns false for uppercase
@@ -302,7 +393,7 @@ class ChineseInputController(
             if (inserted != null) {
                 val locked = if (caret >= t9LockedRawCount(state)) state.lockedPinyin else null
                 t9Caret = (caret + 1).takeIf { it < inserted.length }
-                updateComposing(session.restoreChinese(inserted, locked))
+                updateComposing(session.restoreChineseAfterEdit(inserted, locked))
                 return true
             }
         }
@@ -333,12 +424,24 @@ class ChineseInputController(
         return true
     }
 
-    /** Returns true when the backspace was consumed by the pinyin buffer. */
-    fun delete(isRepeat: Boolean = false): Boolean {
-        if (!isChineseMode()) return false
-        val session = sessionProvider() ?: return false
-        val state = session.chineseComposing ?: return false
-        if (t9Composing) return deleteT9Token(state, session)
+    /** Outcome of a Delete key event while Chinese is active. */
+    enum class DeleteOutcome {
+        /** Not consumed: the caller falls through to the editor delete. */
+        NotHandled,
+
+        /** Consumed; a held repeat may continue. */
+        Handled,
+
+        /** Consumed, but the repeat controller should stop (nothing left before the caret). */
+        StopRepeat,
+    }
+
+    /** Returns how the backspace was handled by the pinyin buffer. */
+    fun delete(isRepeat: Boolean = false): DeleteOutcome {
+        if (!isChineseMode()) return DeleteOutcome.NotHandled
+        val session = sessionProvider() ?: return DeleteOutcome.NotHandled
+        val state = session.chineseComposing ?: return DeleteOutcome.NotHandled
+        if (t9Composing) return deleteT9Token(state, session, isRepeat)
         val caret = composingCaret
         val letters = ComposingCaret.letterCount(state.text)
         if (caret == null || caret >= letters) {
@@ -346,18 +449,25 @@ class ChineseInputController(
             // the edit point leaves with it.
             composingCaret = null
             updateComposing(session.deleteChinese(deferQuery = isRepeat))
-            return true
+            return DeleteOutcome.Handled
+        }
+        if (caret <= 0) {
+            // The insertion point is at the very start: there is nothing before
+            // it. Consume the key but tell the caller to stop repeating instead
+            // of reporting a successful deletion forever.
+            return DeleteOutcome.StopRepeat
         }
         val buffer = state.text
-        val edited = ComposingCaret.deleteBefore(buffer, caret) ?: return true
+        val edited = ComposingCaret.deleteBefore(buffer, caret)
+            ?: return DeleteOutcome.StopRepeat
         if (edited.isEmpty()) {
             session.resetChinese()
             updateComposing(null)
-            return true
+            return DeleteOutcome.Handled
         }
         composingCaret = (caret - 1).takeIf { it < ComposingCaret.letterCount(edited) }
-        updateComposing(session.restoreChinese(edited))
-        return true
+        updateComposing(session.restoreChineseAfterEdit(edited, deferQuery = isRepeat))
+        return DeleteOutcome.Handled
     }
 
 
@@ -380,7 +490,7 @@ class ChineseInputController(
         val at = caret.coerceIn(0, ComposingCaret.letterCount(buffer))
         val edited = ComposingCaret.insert(buffer, at, letter)
         composingCaret = (at + 1).takeIf { it < ComposingCaret.letterCount(edited) }
-        updateComposing(session.restoreChinese(edited))
+        updateComposing(session.restoreChineseAfterEdit(edited))
     }
 
     /**
@@ -395,12 +505,23 @@ class ChineseInputController(
         val raw = state.rawBuffer
         if (raw.isEmpty()) return false
         val locked = t9LockedRawCount(state)
-        val current = t9Caret ?: raw.length
+        val previous = t9Caret
+        val current = previous ?: raw.length
         val next = (current + direction).coerceIn(locked, raw.length)
-        t9Caret = next.takeIf { it < raw.length }
+        if (next == current) return true
         val display = displayComposing(state.text)
-        val offset = t9CharOffset(state, next, display) ?: return true
-        placeEditorCaretAt(display, offset)
+        val offset = t9CharOffset(state, next, display)
+        if (offset == null) {
+            t9Caret = next.takeIf { it < raw.length }
+            return true
+        }
+        if (!placeEditorCaretAt(display, offset)) {
+            // The editor refused the caret: leave the move to the original
+            // finish-composition path instead of editing an invisible buffer.
+            t9Caret = previous
+            return false
+        }
+        t9Caret = next.takeIf { it < raw.length }
         return true
     }
 
@@ -429,61 +550,30 @@ class ChineseInputController(
      * locks included), inside the buffer it drops the raw token before the
      * digit insertion point and re-expands the reading.
      */
-    private fun deleteT9Token(state: ComposingState, session: InputSession): Boolean {
+    private fun deleteT9Token(
+        state: ComposingState,
+        session: InputSession,
+        isRepeat: Boolean,
+    ): DeleteOutcome {
         val raw = state.rawBuffer
         val caret = t9Caret
         if (caret == null || caret >= raw.length) {
             t9Caret = null
-            updateComposing(session.deleteChinese())
-            return true
+            updateComposing(session.deleteChinese(deferQuery = isRepeat))
+            return DeleteOutcome.Handled
         }
-        if (caret <= 0) return true
+        if (caret <= 0) return DeleteOutcome.StopRepeat
         val locked = if (caret - 1 >= t9LockedRawCount(state)) state.lockedPinyin else null
         val edited = raw.removeRange(caret - 1, caret)
         if (edited.isEmpty()) {
             t9Caret = null
             session.resetChinese()
             updateComposing(null)
-            return true
+            return DeleteOutcome.Handled
         }
         t9Caret = (caret - 1).takeIf { it < edited.length }
-        updateComposing(session.restoreChinese(edited, locked))
-        return true
-    }
-
-    /**
-     * Replaces the whole pinyin buffer at once (nine-key T9). Unlike
-     * [inputChar] this rebuilds the composition from scratch, so deleting a
-     * digit or switching to another reading cannot leave stale letters behind.
-     * An empty [pinyin] drops the composition but keeps the engine clean.
-     *
-     * [caret] is the digit insertion point in letters; digits map one-to-one
-     * onto the reading's letters, so the same index places the shared editor
-     * caret after the rebuild. Null keeps it at the end.
-     */
-    fun setPinyin(pinyin: String, caret: Int? = null): Boolean {
-        if (!isChineseMode() || !canCompose()) return false
-        t9Composing = true
-        val session = sessionProvider() ?: return false
-        // The rebuilt spelling invalidates any chip drawn for the old one; when
-        // the editor owns the caret it is restored below instead.
-        clearComposingCaret()
-        val state = session.restoreChinese(pinyin)
-        if (state == null || state.text.isEmpty()) {
-            editor.clearComposing()
-            clearPending()
-            if (isChineseMode()) showCandidates(emptyList())
-            return true
-        }
-        // A caret at the very end needs no selection call: setComposingText
-        // leaves the editor caret there anyway.
-        composingCaret = caret
-            ?.coerceIn(0, ComposingCaret.letterCount(state.text))
-            ?.takeIf { it < ComposingCaret.letterCount(state.text) }
-        editor.setComposingText(displayComposing(state.text))
-        remember(state)
-        restoreEditorCaret(state.text)
-        return true
+        updateComposing(session.restoreChineseAfterEdit(edited, locked, deferQuery = isRepeat))
+        return DeleteOutcome.Handled
     }
 
     /**
@@ -504,7 +594,7 @@ class ChineseInputController(
         if (state.text.isEmpty()) return false
         val edit = ComposingCaret.toggleBreak(state.text, composingCaret) ?: return false
         composingCaret = edit.caret.takeIf { it < ComposingCaret.letterCount(edit.buffer) }
-        updateComposing(session.restoreChinese(edit.buffer))
+        updateComposing(session.restoreChineseAfterEdit(edit.buffer))
         return true
     }
 
@@ -537,27 +627,70 @@ class ChineseInputController(
 
     fun selectCandidate(index: Int): Boolean {
         if (!isChineseMode()) return false
+        // While the bar shows the candidates of the spelling before an
+        // in-pinyin caret, a tap acts on that fragment, not on the whole buffer.
+        if (caretPreviewCandidates != null) return selectPreviewCandidate(index)
         clearComposingCaret()
         val session = sessionProvider() ?: return false
         val selection = session.selectChineseCandidate(index) ?: return false
-        val state = selection.state
+        return applySelection(selection.committed, selection.state)
+    }
+
+    /**
+     * Taps a candidate the bar showed for the spelling *before* the in-pinyin
+     * caret: commits it for that fragment and keeps the letters after the caret
+     * composing, the way a candidate tap acts at the cursor.
+     *
+     * The fragment briefly becomes the live composition, so rime's own spans
+     * decide how much of it the candidate consumes (a phrase takes the whole
+     * fragment, one syllable only its head) and the learning path stays the
+     * normal one. The suffix is appended back as the remaining spelling.
+     */
+    private fun selectPreviewCandidate(index: Int): Boolean {
+        val session = sessionProvider() ?: return false
+        val state = session.chineseComposing ?: return false
+        val caret = composingCaret ?: return false
+        val prefix = caretPreviewPrefix ?: return false
+        if (t9Composing || caret >= ComposingCaret.letterCount(state.text)) return false
+        val suffix = ComposingCaret.suffix(displayComposing(state.text), caret)
+        val fragment = session.restoreChinese(prefix)
+        if (fragment == null || fragment.text.isEmpty()) {
+            // Could not rebuild the fragment: put the whole buffer back.
+            session.restoreChinese(state.text)
+            return false
+        }
+        val selection = session.selectChineseCandidate(index)
+        if (selection == null) {
+            // Out of range for the fragment's own menu: undo the rebuild.
+            session.restoreChinese(state.text)
+            return false
+        }
+        clearComposingCaret()
+        val remainder = selection.state?.text.orEmpty()
+        val nextBuffer = (remainder + suffix).trimStart('\'')
+        val next = if (nextBuffer.isEmpty()) null else session.restoreChineseAfterEdit(nextBuffer)
+        return applySelection(selection.committed, next)
+    }
+
+    /** Writes [committed] and keeps [state] composing in one consistent edit. */
+    private fun applySelection(committed: String, state: ComposingState?): Boolean {
         val hasRemaining = state != null && state.text.isNotEmpty()
         onComposingSpanEnded()
-        if (selection.committed.isNotEmpty() && hasRemaining) {
+        if (committed.isNotEmpty() && hasRemaining) {
             // Keep prefix commit + remaining composing span inside one batch
             // edit so the editor emits a single selection update instead of a
             // transient candidatesStart = -1 callback.
             editor.batchEdit {
-                editor.commit(selection.committed)
+                editor.commit(committed)
                 editor.setComposingText(displayComposing(state!!.text))
             }
             lastComposingText = displayComposing(state!!.text)
             remember(state)
-            notifyCommitted(selection.committed)
+            notifyCommitted(committed)
         } else {
-            if (selection.committed.isNotEmpty()) {
-                editor.commit(selection.committed)
-                notifyCommitted(selection.committed)
+            if (committed.isNotEmpty()) {
+                editor.commit(committed)
+                notifyCommitted(committed)
             }
             if (hasRemaining) {
                 editor.setComposingText(displayComposing(state!!.text))
@@ -565,7 +698,7 @@ class ChineseInputController(
                 remember(state)
             } else {
                 // commit() already terminated the composing span; only clear if nothing was committed.
-                if (selection.committed.isEmpty()) editor.clearComposing()
+                if (committed.isEmpty()) editor.clearComposing()
                 lastComposingText = null
                 clearPending()
             }
@@ -684,6 +817,11 @@ class ChineseInputController(
             lastComposingText = shown
         }
         remember(state)
+        // An edit inside the buffer returned its provisional state before this
+        // query finished; setComposingText parks the editor caret at the end of
+        // the span, so put the real caret back at the insertion point.
+        restoreEditorCaret(state.text)
+        refreshCaretPreview()
     }
 
     /** Language switch or a full keyboard reset. */
@@ -709,6 +847,7 @@ class ChineseInputController(
         if (state == null || state.text.isEmpty()) {
             composingCaret = null
             t9Caret = null
+            dropCaretPreview(notify = false)
             onComposingSpanEnded()
             lastComposingText = null
             editor.clearComposing()
@@ -721,12 +860,13 @@ class ChineseInputController(
             }
             remember(state)
             restoreEditorCaret(state.text)
+            refreshCaretPreview()
         }
     }
 
     /** Puts the editor caret back at the buffer's insertion point after an edit. */
     private fun restoreEditorCaret(buffer: String) {
-        if (!editorCaretMode) return
+        if (!editorCaret.caretMode) return
         val display = displayComposing(buffer)
         if (t9Composing) {
             val state = sessionProvider()?.chineseComposing ?: return
@@ -739,21 +879,81 @@ class ChineseInputController(
         moveEditorCaretAt(display, ComposingCaret.splitIndex(display, caret))
     }
 
+    /**
+     * Asks the engine for the candidates of the spelling before the insertion
+     * point, so the bar follows the caret instead of the whole buffer.
+     *
+     * Only a caret strictly inside the pinyin has a prefix to show; at the end
+     * the live list already is the answer. The request is skipped when it was
+     * already made for this exact buffer and caret, so the calls after every
+     * edit or selection update stay cheap.
+     */
+    private fun refreshCaretPreview() {
+        val state = sessionProvider()?.chineseComposing
+        val caret = composingCaret
+        val letters = state?.let { ComposingCaret.letterCount(it.text) } ?: 0
+        if (state == null || t9Composing || caret == null || caret >= letters) {
+            // Append position (or no composition): the live list is current.
+            dropCaretPreview(notify = true)
+            return
+        }
+        val window = state.text to caret
+        if (caretPreviewRequested == window) return
+        val display = displayComposing(state.text)
+        val prefix = ComposingCaret.prefix(display, caret)
+        if (prefix.isEmpty()) {
+            dropCaretPreview(notify = true)
+            return
+        }
+        caretPreviewRequested = window
+        val seq = ++caretPreviewSeq
+        sessionProvider()?.previewChineseCandidates(prefix) { texts ->
+            if (seq != caretPreviewSeq) return@previewChineseCandidates
+            if (composingCaret != caret) return@previewChineseCandidates
+            if (sessionProvider()?.chineseComposing?.text != state.text) return@previewChineseCandidates
+            if (texts == null) {
+                // The engine cannot answer for this fragment (placeholder
+                // engine, query still deferred): show the live list again.
+                dropCaretPreview(notify = true)
+                return@previewChineseCandidates
+            }
+            caretPreview = texts
+            caretPreviewBuffer = state.text
+            caretPreviewCaret = caret
+            caretPreviewPrefix = prefix
+            onCandidatesChanged()
+        }
+    }
+
+    /**
+     * Drops the preview. Notifies only when the bar actually showed one, so
+     * the many clears during an append stay silent.
+     */
+    private fun dropCaretPreview(notify: Boolean) {
+        val shown = caretPreview != null
+        caretPreview = null
+        caretPreviewBuffer = null
+        caretPreviewCaret = -1
+        caretPreviewPrefix = null
+        caretPreviewRequested = null
+        caretPreviewSeq++
+        if (notify && shown) onCandidatesChanged()
+    }
+
     /** Drops the pinyin insertion point. */
     private fun clearComposingCaret() {
         composingCaret = null
         t9Caret = null
-        if (editorCaretProbe) {
-            editorCaretProbe = false
+        dropCaretPreview(notify = false)
+        if (editorCaret.probing) {
+            editorCaret.cancelProbe()
             handler.removeCallbacks(finishEditorCaretProbe)
         }
     }
 
     /** Forgets which caret the old field accepted; the next field probes again. */
     private fun resetEditorCaret() {
-        editorCaretMode = false
-        editorCaretProbe = false
-        editorCaretRejected = false
+        editorCaret.reset()
         composingBounds = null
         handler.removeCallbacks(finishEditorCaretProbe)
     }

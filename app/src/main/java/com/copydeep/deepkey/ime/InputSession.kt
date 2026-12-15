@@ -105,6 +105,22 @@ class InputSession(
     fun restoreChinese(buffer: String, lockedPinyin: String? = null): ComposingState? =
         chinese.restore(buffer, lockedPinyin)
 
+    /**
+     * Rebuilds the composition after an in-place edit inside the pinyin. The
+     * engine keeps the async query contract: with an executor the provisional
+     * state returns immediately and the final candidate list arrives through
+     * the async callback. `deferQuery` follows the hold-delete freeze contract.
+     */
+    fun restoreChineseAfterEdit(
+        buffer: String,
+        lockedPinyin: String? = null,
+        deferQuery: Boolean = false,
+    ): ComposingState? = chinese.restoreAfterEdit(buffer, lockedPinyin, deferQuery)
+
+    /** Candidate preview for a prefix of the live composition (caret linkage). */
+    fun previewChineseCandidates(buffer: String, onResult: (List<String>?) -> Unit) =
+        chinese.previewCandidates(buffer, onResult)
+
     fun resetChinese() {
         chinese.reset()
     }

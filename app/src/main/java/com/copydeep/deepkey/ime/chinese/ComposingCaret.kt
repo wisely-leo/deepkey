@@ -50,15 +50,40 @@ object ComposingCaret {
     fun letterCount(display: String): Int = display.count { it in 'a'..'z' }
 
     /**
-     * True when [selection] sits strictly between the marked-text bounds.
+     * True when [selection] can prove the editor hosted a caret inside its
+     * marked text.
      *
-     * `setComposingText` always leaves the editor caret at the span's end, so
-     * that position says nothing about the editor's abilities. Only a caret
-     * strictly inside proves the editor can host one inside its composition,
-     * and only then may the pinyin insertion point be derived from it.
+     * `setComposingText` always leaves the caret at the span's end, so that
+     * position proves nothing. Anything before the end does — including the
+     * span's start, which is the only inside position for a one-letter pinyin
+     * (`n`), so the start boundary must count as a confirmation.
      */
-    fun isInsideComposing(selection: Int, start: Int, end: Int): Boolean =
-        start >= 0 && selection > start && selection < end
+    fun canConfirmComposingCaret(selection: Int, start: Int, end: Int): Boolean =
+        start >= 0 && end > start && selection >= start && selection < end
+
+    /**
+     * True when [selection] sits anywhere inside the marked text, its edges
+     * included. Used to mirror taps on the first or last pinyin letter back
+     * into the keyboard's own insertion point.
+     */
+    fun isWithinComposing(selection: Int, start: Int, end: Int): Boolean =
+        start >= 0 && end >= start && selection in start..end
+
+    /**
+     * The spelling before the [letterIndex]-th pinyin letter. A manual
+     * separator sitting exactly at the cut is left out, so the fragment never
+     * ends with `'` (`ni'hao` cut at the second letter → `ni`).
+     */
+    fun prefix(display: String, letterIndex: Int): String =
+        display.substring(0, splitIndex(display, letterIndex)).trimEnd('\'')
+
+    /**
+     * The rest of the spelling from the [letterIndex]-th pinyin letter on.
+     * A separator right at the cut is dropped as well, so the fragment is a
+     * clean rime spelling.
+     */
+    fun suffix(display: String, letterIndex: Int): String =
+        display.substring(splitIndex(display, letterIndex)).trimStart('\'')
 
     /**
      * Offset in [display] that sits before the [letterIndex]-th pinyin letter.

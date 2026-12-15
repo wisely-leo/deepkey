@@ -55,21 +55,38 @@ class ComposingCaretTest {
     }
 
     @Test
-    fun onlyACaretStrictlyInsideProvesTheEditorCanHostOne() {
+    fun aCaretBeforeTheSpanEndConfirmsTheEditorCaret() {
         val span = "ni'hao"
         val start = 10
         val end = start + span.length
 
-        assertTrue(ComposingCaret.isInsideComposing(start + 1, start, end))
-        assertTrue(ComposingCaret.isInsideComposing(end - 1, start, end))
+        assertTrue(ComposingCaret.canConfirmComposingCaret(start + 1, start, end))
+        assertTrue(ComposingCaret.canConfirmComposingCaret(end - 1, start, end))
+        // A one-letter pinyin (`n`) only has the span start as an inside
+        // position, so the boundary must count as a confirmation too.
+        assertTrue(ComposingCaret.canConfirmComposingCaret(start, start, end))
         // `setComposingText` parks the caret at the end: not a user position.
-        assertFalse(ComposingCaret.isInsideComposing(start, start, end))
-        assertFalse(ComposingCaret.isInsideComposing(end, start, end))
-        assertFalse(ComposingCaret.isInsideComposing(start - 1, start, end))
-        assertFalse(ComposingCaret.isInsideComposing(end + 1, start, end))
-        // No span at all, and a single character has no inside position.
-        assertFalse(ComposingCaret.isInsideComposing(5, -1, 9))
-        assertFalse(ComposingCaret.isInsideComposing(5, 5, 6))
+        assertFalse(ComposingCaret.canConfirmComposingCaret(end, start, end))
+        assertFalse(ComposingCaret.canConfirmComposingCaret(start - 1, start, end))
+        assertFalse(ComposingCaret.canConfirmComposingCaret(end + 1, start, end))
+        // No span at all and an empty span prove nothing.
+        assertFalse(ComposingCaret.canConfirmComposingCaret(5, -1, 9))
+        assertFalse(ComposingCaret.canConfirmComposingCaret(5, 5, 5))
+    }
+
+    @Test
+    fun theComposingRangeIncludesBothEdges() {
+        val start = 10
+        val end = 16
+
+        assertTrue(ComposingCaret.isWithinComposing(start, start, end))
+        assertTrue(ComposingCaret.isWithinComposing(end, start, end))
+        assertTrue(ComposingCaret.isWithinComposing(start + 3, start, end))
+        assertFalse(ComposingCaret.isWithinComposing(start - 1, start, end))
+        assertFalse(ComposingCaret.isWithinComposing(end + 1, start, end))
+        // A missing span (start < 0) and an impossible range are rejected.
+        assertFalse(ComposingCaret.isWithinComposing(5, -1, 9))
+        assertFalse(ComposingCaret.isWithinComposing(5, 10, 9))
     }
 
     @Test
@@ -129,5 +146,33 @@ class ComposingCaretTest {
         assertEquals("xi'zan", ComposingCaret.insert("xi'an", 2, 'z'))
         assertEquals("x'an", ComposingCaret.deleteBefore("xi'an", 2))
         assertEquals("xi'n", ComposingCaret.deleteBefore("xi'an", 3))
+    }
+    @Test
+    fun prefixAndSuffixCutAtTheCaretWithoutAStraySeparator() {
+        // The two fragments always reassemble into the whole spelling.
+        for (display in listOf("ni'hao", "xi'an", "nihao")) {
+            val letters = ComposingCaret.letterCount(display)
+            for (index in 0..letters) {
+                val prefix = ComposingCaret.prefix(display, index)
+                val suffix = ComposingCaret.suffix(display, index)
+                assertEquals(
+                    display.filter { it in 'a'..'z' },
+                    (prefix + suffix).filter { it in 'a'..'z' },
+                )
+                assertFalse(prefix.endsWith("'"))
+                assertFalse(suffix.startsWith("'"))
+            }
+        }
+        // Inside a syllable the cut splits it (`ni'h|ao`), at a syllable edge
+        // the separator on the cut belongs to neither fragment.
+        assertEquals("ni'h", ComposingCaret.prefix("ni'hao", 3))
+        assertEquals("ao", ComposingCaret.suffix("ni'hao", 3))
+        assertEquals("ni", ComposingCaret.prefix("ni'hao", 2))
+        assertEquals("hao", ComposingCaret.suffix("ni'hao", 2))
+        // Both edges.
+        assertEquals("", ComposingCaret.prefix("ni'hao", 0))
+        assertEquals("ni'hao", ComposingCaret.suffix("ni'hao", 0))
+        assertEquals("ni'hao", ComposingCaret.prefix("ni'hao", 5))
+        assertEquals("", ComposingCaret.suffix("ni'hao", 5))
     }
 }

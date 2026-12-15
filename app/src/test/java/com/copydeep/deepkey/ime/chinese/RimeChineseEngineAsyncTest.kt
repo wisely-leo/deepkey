@@ -437,6 +437,96 @@ class RimeChineseEngineAsyncTest {
     }
 
     @Test
+    fun restoreAfterEditQueriesAsynchronouslyAndKeepsCandidatesVisible() {
+        val worker = ManualExecutor()
+        val main = ManualExecutor()
+        val delivered = ArrayList<ComposingState>()
+        val bridge = FakeNativeBridge(
+            mutableMapOf(
+                "n" to listOf(CandidateRow("你", 1)),
+                "ni" to listOf(CandidateRow("你", 2), CandidateRow("拟", 2)),
+                "nih" to listOf(CandidateRow("你好", 3)),
+                "nh" to listOf(CandidateRow("你好", 2)),
+            ),
+        )
+        val engine = RimeChineseEngine(
+            session = 1L,
+            initialSchema = ChineseSchema.QWERTY,
+            queryExecutor = worker,
+            mainExecutor = main,
+            onAsyncStateUpdated = { delivered.add(it) },
+            bridge = bridge,
+        )
+
+        for (ch in "nih") engine.input(ch)
+        worker.drainAll()
+        main.drainAll()
+        assertEquals(listOf("你好"), engine.composing?.candidates)
+        bridge.setInputCalls.clear()
+        delivered.clear()
+
+        val provisional = engine.restoreAfterEdit("nh", null, deferQuery = false)
+        assertNotNull(provisional)
+        assertEquals("nh", provisional!!.text)
+        // The previous menu stays visible while the worker re-queries the edit.
+        assertEquals(listOf("你好"), provisional.candidates)
+        assertTrue("restoreAfterEdit must not query synchronously", bridge.setInputCalls.isEmpty())
+        assertEquals(0, delivered.size)
+
+        worker.drainAll()
+        main.drainAll()
+        assertEquals(listOf("nh"), bridge.setInputCalls)
+        assertEquals(1, delivered.size)
+        assertEquals("nh", delivered[0].text)
+        assertEquals(listOf("你好"), engine.composing?.candidates)
+    }
+
+    @Test
+    fun restoreAfterEditDeferKeepsCandidatesFrozenUntilFlush() {
+        val worker = ManualExecutor()
+        val main = ManualExecutor()
+        val bridge = FakeNativeBridge(
+            mutableMapOf(
+                "n" to listOf(CandidateRow("你", 1)),
+                "ni" to listOf(CandidateRow("你", 2), CandidateRow("拟", 2)),
+                "nih" to listOf(CandidateRow("你好", 3)),
+                "nh" to listOf(CandidateRow("你好", 2)),
+            ),
+        )
+        val engine = RimeChineseEngine(
+            session = 1L,
+            initialSchema = ChineseSchema.QWERTY,
+            queryExecutor = worker,
+            mainExecutor = main,
+            bridge = bridge,
+        )
+
+        for (ch in "nih") engine.input(ch)
+        worker.drainAll()
+        main.drainAll()
+        assertEquals(listOf("你好"), engine.composing?.candidates)
+        bridge.setInputCalls.clear()
+
+        // Hold-delete repeat ticks inside the buffer: no query, frozen menu.
+        val frozen = engine.restoreAfterEdit("nh", null, deferQuery = true)
+        assertEquals("nh", frozen?.text)
+        assertEquals(listOf("你好"), frozen?.candidates)
+        val frozenAgain = engine.restoreAfterEdit("n", null, deferQuery = true)
+        assertEquals("n", frozenAgain?.text)
+        assertEquals(listOf("你好"), frozenAgain?.candidates)
+        assertEquals(0, worker.pendingCount)
+        assertTrue(bridge.setInputCalls.isEmpty())
+
+        // Finger release: the single deferred query runs for the final buffer.
+        engine.flushDeferredQuery()
+        worker.drainAll()
+        main.drainAll()
+        assertEquals(listOf("n"), bridge.setInputCalls)
+        assertEquals("n", engine.composing?.text)
+        assertEquals(listOf("你"), engine.composing?.candidates)
+    }
+
+    @Test
     fun selectingFrozenCandidateDuringDeleteRepeatSynchronizesToCurrentBuffer() {
         val worker = ManualExecutor()
         val main = ManualExecutor()
@@ -536,6 +626,103 @@ class RimeChineseEngineAsyncTest {
         // User presses Space before main processes the posted delivery.
         assertEquals("你好", engine.commit())
         // Barrier reused worker's cached result instead of calling setInput a second time!
-        assertEquals(listOf("64426"), bridge.setInputCalls)
+assertEquals(listOf("64426"), bridge.setInputCalls)
+    }
+    @Test
+    fun previewCandidatesQueriesAPrefixAndRestoresTheLiveComposition() {
+        val worker = ManualExecutor()
+        val main = ManualExecutor()
+        val bridge = FakeNativeBridge(
+            mutableMapOf(
+                "ni" to listOf(CandidateRow("你", 2)),
+                "nihao" to listOf(CandidateRow("你好", 5)),
+            ),
+        )
+        val engine = RimeChineseEngine(
+            session = 1L,
+            initialSchema = ChineseSchema.QWERTY,
+            queryExecutor = worker,
+            mainExecutor = main,
+            bridge = bridge,
+        )
+        for (ch in "nihao") engine.input(ch)
+        worker.drainAll()
+        main.drainAll()
+        assertEquals(listOf("你好"), engine.composing?.candidates)
+        val previews = ArrayList<List<String>?>()
+        engine.previewCandidates("ni") { previews.add(it) }
+        // The preview must not touch the live composition before the worker runs.
+        assertTrue(previews.isEmpty())
+        assertEquals(listOf("nihao"), bridge.setInputCalls)
+        worker.drainAll()
+        // The worker queried the prefix, then handed the session back to the live input.
+        assertEquals(listOf("nihao", "ni", "nihao"), bridge.setInputCalls)
+        assertTrue("result must wait for main thread delivery", previews.isEmpty())
+        main.drainAll()
+        assertEquals(1, previews.size)
+        assertEquals(listOf("你"), previews[0])
+        // Live state is untouched: same text, same candidates, same native input.
+        assertEquals("nihao", engine.composing?.text)
+        assertEquals(listOf("你好"), engine.composing?.candidates)
+        assertEquals("nihao", bridge.currentInput)
+        // And the cached live menu is still selectable.
+        assertEquals("你好", engine.select(0)?.committed)
+    }
+    @Test
+    fun previewResultIsDroppedWhenTheBufferChangesBeforeTheWorkerRuns() {
+        val worker = ManualExecutor()
+        val main = ManualExecutor()
+        val bridge = FakeNativeBridge(
+            mutableMapOf(
+                "ni" to listOf(CandidateRow("你", 2)),
+                "niha" to listOf(CandidateRow("你哈", 4)),
+            ),
+        )
+        val engine = RimeChineseEngine(
+            session = 1L,
+            initialSchema = ChineseSchema.QWERTY,
+            queryExecutor = worker,
+            mainExecutor = main,
+            bridge = bridge,
+        )
+        for (ch in "ni") engine.input(ch)
+        worker.drainAll()
+        main.drainAll()
+        val previews = ArrayList<List<String>?>()
+        engine.previewCandidates("n") { previews.add(it) }
+        // Typing another letter queues a live query and invalidates the preview.
+        engine.input('h')
+        engine.input('a')
+        worker.drainAll()
+        main.drainAll()
+        assertTrue("a queued preview must drop itself once the buffer changed", previews.isEmpty())
+        // The preview never set its input: only the live queries ran.
+        assertEquals(listOf("ni", "niha"), bridge.setInputCalls)
+        assertEquals("niha", engine.composing?.text)
+        assertEquals(listOf("你哈"), engine.composing?.candidates)
+        assertEquals("niha", bridge.currentInput)
+    }
+    @Test
+    fun previewForTheWholeBufferIsRefusedWithoutAQuery() {
+        val worker = ManualExecutor()
+        val main = ManualExecutor()
+        val bridge = FakeNativeBridge(
+            mutableMapOf("ni" to listOf(CandidateRow("你", 2))),
+        )
+        val engine = RimeChineseEngine(
+            session = 1L,
+            initialSchema = ChineseSchema.QWERTY,
+            queryExecutor = worker,
+            mainExecutor = main,
+            bridge = bridge,
+        )
+        for (ch in "ni") engine.input(ch)
+        worker.drainAll()
+        main.drainAll()
+        val previews = ArrayList<List<String>?>()
+        engine.previewCandidates("ni") { previews.add(it) }
+        assertEquals(1, previews.size)
+        assertNull(previews[0])
+        assertEquals(0, worker.pendingCount)
     }
 }

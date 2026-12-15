@@ -63,6 +63,33 @@ interface ChineseEngine {
     /** Rebuilds the composition for [buffer] (and optional T9 [lockedPinyin]). */
     fun restore(buffer: String, lockedPinyin: String? = null): ComposingState?
 
+    /**
+     * Rebuilds the composition after an in-place edit inside the pinyin.
+     *
+     * Unlike [restore], an engine with an async query executor should do the
+     * candidate query off the main thread and hand the provisional state back
+     * immediately (the final state is delivered through its async callback).
+     * When [deferQuery] is true (long-press delete repeat) the candidate list
+     * stays frozen until [flushDeferredQuery] runs on release.
+     */
+    fun restoreAfterEdit(
+        buffer: String,
+        lockedPinyin: String? = null,
+        deferQuery: Boolean = false,
+    ): ComposingState? = restore(buffer, lockedPinyin)
+
+    /**
+     * Candidate preview for [buffer] without changing the live composition.
+     *
+     * Used to follow the in-pinyin insertion point: the controller asks for the
+     * spelling before the caret and swaps the candidate list while the result
+     * is still valid. Engines with no spare query path keep the default and
+     * pass null, which leaves the full-buffer candidates on screen.
+     */
+    fun previewCandidates(buffer: String, onResult: (List<String>?) -> Unit) {
+        onResult(null)
+    }
+
     /** Enables or disables persisting selections into the user dictionary. */
     fun setLearningEnabled(enabled: Boolean) {}
 
