@@ -317,4 +317,55 @@ class T9MetricsTest {
         )
         assertEquals(landscapeBase, landscapeScaled)
     }
+
+
+    @Test
+    fun navigationBarInsetIsAbsorbedByGestureBottomAndAppendedForButtonNavigation() {
+        val gestureBase = KeyboardEnvironment.synthetic(
+            windowWidthPx = 1272,
+            density = 3.5f,
+            displayHeightPx = 2800,
+        )
+        val base = T9Metrics.computePortrait(gestureBase)
+        val absorbed = T9Metrics.computePortrait(gestureBase.copy(navigationBarBottomInsetPx = 154))
+        assertEquals(0, absorbed.bottomExtensionPx)
+        assertEquals(base.totalHeightPx, absorbed.totalHeightPx)
+        assertEquals(base.bottomAreaHeightPx, absorbed.bottomAreaHeightPx, 0.01f)
+        assertEquals(base.keyAreaTopPx, absorbed.keyAreaTopPx, 0.001f)
+        assertEquals(base.keyHeightPx, absorbed.keyHeightPx, 0.001f)
+
+        val buttonBase = KeyboardEnvironment.synthetic(
+            windowWidthPx = 1272,
+            density = 3.5f,
+            displayHeightPx = 2800,
+            isButtonNavigation = true,
+        )
+        val buttonBaseMetrics = T9Metrics.computePortrait(buttonBase)
+        val buttonMetrics = T9Metrics.computePortrait(buttonBase.copy(navigationBarBottomInsetPx = 154))
+        assertEquals(154, buttonMetrics.bottomExtensionPx)
+        assertEquals(buttonBaseMetrics.totalHeightPx + 154, buttonMetrics.totalHeightPx)
+        assertEquals(buttonBaseMetrics.bottomAreaHeightPx, buttonMetrics.bottomAreaHeightPx, 0.01f)
+        assertEquals(buttonBaseMetrics.keyAreaTopPx, buttonMetrics.keyAreaTopPx, 0.001f)
+        assertEquals(buttonBaseMetrics.keyHeightPx, buttonMetrics.keyHeightPx, 0.001f)
+
+        val landscapeEnv = KeyboardEnvironment.synthetic(
+            windowWidthPx = 2800,
+            density = 3.5f,
+            displayWidthPx = 2800,
+            displayHeightPx = 1272,
+            landscape = true,
+            isButtonNavigation = true,
+            navigationBarBottomInsetPx = 200,
+        )
+        val landscapeT9 = T9Metrics.computeLandscape(
+            landscapeEnv,
+            KeyboardMetrics.compute(landscapeEnv, suggestionBarVisible = false),
+        )
+        assertEquals(200, landscapeT9.bottomExtensionPx)
+        assertEquals(
+            (landscapeT9.totalHeightPx - 200).toFloat(),
+            (landscapeT9.bottomAreaTopPx.toInt() + landscapeT9.bottomAreaHeightPx.toInt()).toFloat(),
+            2f,
+        )
+    }
 }

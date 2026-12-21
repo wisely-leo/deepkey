@@ -91,6 +91,34 @@ internal class KeyboardGeometryStore(
         )
     }
 
+    /**
+     * Records the bottom navigation bar inset delivered to the keyboard view
+     * and refreshes metrics when it changes. Returns true when the geometry
+     * should be re-measured.
+     */
+    fun updateNavigationBarBottomInset(insetPx: Int): Boolean {
+        if (!syncNavigationBarBottomInset(insetPx)) return false
+        if (testEnvironmentOverride != null) return false
+        applyEnvironment(
+            windowWidthPx = if (view.width > 0) view.width else environment.windowWidthPx,
+            windowLeftPx = environment.windowLeftPx,
+        )
+        return true
+    }
+
+    /**
+     * Records the latest inset without recomputing, so a measure pass that
+     * reads a fresher value from `rootWindowInsets` can let the regular
+     * [matchesCachedEnvironment] / [applyEnvironment] path pick it up.
+     * Returns true when the stored inset changed.
+     */
+    fun syncNavigationBarBottomInset(insetPx: Int): Boolean {
+        val sanitized = insetPx.coerceAtLeast(0)
+        if (sanitized == navigationBarBottomInsetPx) return false
+        navigationBarBottomInsetPx = sanitized
+        return true
+    }
+
     fun applyEnvironment(
         windowWidthPx: Int,
         windowLeftPx: Float,
@@ -235,22 +263,6 @@ internal class KeyboardGeometryStore(
             item.key.bareIcon && item.rect.contains(x, y)
         }
 
-    /**
-     * Records the bottom navigation bar inset delivered to the keyboard view
-     * and refreshes metrics when it changes. Returns true when the geometry
-     * should be re-measured.
-     */
-    fun updateNavigationBarBottomInset(insetPx: Int): Boolean {
-        val sanitized = insetPx.coerceAtLeast(0)
-        if (sanitized == navigationBarBottomInsetPx) return false
-        navigationBarBottomInsetPx = sanitized
-        if (testEnvironmentOverride != null) return false
-        applyEnvironment(
-            windowWidthPx = if (view.width > 0) view.width else environment.windowWidthPx,
-            windowLeftPx = environment.windowLeftPx,
-        )
-        return true
-    }
 
     fun matchesCachedEnvironment(windowWidthPx: Int): Boolean {
         if (environmentDirty) return false
@@ -264,6 +276,14 @@ internal class KeyboardGeometryStore(
             return false
         }
         if (testEnvironmentOverride != null) return true
+        // The user can switch between gesture and 3-button navigation, or the
+        // system bar inset can change, while the IME window is hidden. Never
+        // trust a cached environment that disagrees with the device or with the
+        // insets currently reported to the view.
+        if (KeyboardEnvironment.isButtonNavigation(view.context) != environment.isButtonNavigation) {
+            return false
+        }
+        if (view.currentBottomSystemBarInsetPx() != navigationBarBottomInsetPx) return false
         val res = view.resources
         val rawDensity = res.displayMetrics.density
         val currentDensity = if (rawDensity.isFinite() && rawDensity > 0f) rawDensity else 1f

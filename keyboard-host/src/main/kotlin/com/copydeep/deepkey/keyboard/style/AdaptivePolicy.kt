@@ -62,6 +62,44 @@ object AdaptivePolicy {
         return pt.coerceIn(0f, maxPt) * safePtPx
     }
 
+    /**
+     * Background-only strip appended below the regular keyboard for the system
+     * navigation bar / gesture strip when the IME window draws edge-to-edge.
+     *
+     * 3-button / 2-button navigation keeps its compact bottom blank area (12pt
+     * portrait / 14pt landscape) as the net gap *above* the bar, so the bar
+     * itself is added as a strip. Gesture navigation's larger bottom blank
+     * area was measured on iOS including the home indicator, so it absorbs the
+     * inset instead (see [resolvedBottomAreaHeightPx]).
+     */
+    fun navigationBarExtensionPx(insetPx: Int, isButtonNavigation: Boolean): Int =
+        if (isButtonNavigation) insetPx.coerceAtLeast(0) else 0
+
+    /**
+     * Combines the resolved bottom blank area with the system navigation bar
+     * inset reported by the edge-to-edge IME window.
+     *
+     * In 3-button / 2-button navigation the blank area is untouched and the
+     * bar is added as [navigationBarExtensionPx]. In gesture navigation the
+     * inset is absorbed into the blank area (`max(bottom, inset)`): the regular
+     * gesture bottom area (80pt portrait / 14pt landscape) is designed to cover
+     * the whole bottom band, so it must not be stacked with the system strip a
+     * second time. The inset only backstops a user-shrunk blank area.
+     */
+    fun resolvedBottomAreaHeightPx(
+        bottomAreaHeightPx: Float,
+        insetPx: Int,
+        isButtonNavigation: Boolean,
+    ): Float {
+        val bottom = if (bottomAreaHeightPx.isFinite()) {
+            bottomAreaHeightPx.coerceAtLeast(0f)
+        } else {
+            0f
+        }
+        if (isButtonNavigation) return bottom
+        return kotlin.math.max(bottom, insetPx.coerceAtLeast(0).toFloat())
+    }
+
     /** Extra background above the first key row in landscape bar-off (iOS reference pt). */
     const val LANDSCAPE_TOP_ROW_GAP_PT = 2.33f
 

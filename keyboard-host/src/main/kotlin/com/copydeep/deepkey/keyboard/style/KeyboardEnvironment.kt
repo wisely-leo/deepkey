@@ -33,9 +33,17 @@ data class KeyboardEnvironment(
     /**
      * Height of the system navigation bar / gesture area along the bottom
      * edge, in pixels, when the keyboard window draws edge-to-edge behind it.
-     * The keyboard background continues through this strip while keys keep
-     * their regular bottom spacing above it. Zero when the window still ends
-     * above the system bar.
+     * Zero when the window still ends above the system bar.
+     *
+     * How styles consume it depends on [isButtonNavigation]:
+     * - 3-button / 2-button navigation appends it as a background-only strip
+     *   below the regular keyboard (the compact bottom blank area stays the
+     *   net gap above the bar).
+     * - Gesture navigation absorbs it into its regular bottom blank area
+     *   (`max(bottom, inset)`), so the gesture strip is not counted twice.
+     *
+     * See `AdaptivePolicy.navigationBarExtensionPx` and
+     * `AdaptivePolicy.resolvedBottomAreaHeightPx`.
      */
     val navigationBarBottomInsetPx: Int = 0,
     /** User-adjustable language, bottom-spacing, and typography preferences. */

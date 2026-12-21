@@ -289,4 +289,99 @@ class FullPageMetricsTest {
             assertEquals(normal.fullPage.labelFontSizePx, scaled.fullPage.labelFontSizePx, 0.01f)
         }
     }
+
+    @Test
+    fun fullPageCoversTheButtonNavigationBarStrip() {
+        val insetPx = 120
+        val base = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = 1272,
+                density = 3.5f,
+                displayHeightPx = 2800,
+                isButtonNavigation = true,
+            ),
+            suggestionBarVisible = true,
+        )
+        val extended = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = 1272,
+                density = 3.5f,
+                displayHeightPx = 2800,
+                isButtonNavigation = true,
+                navigationBarBottomInsetPx = insetPx,
+            ),
+            suggestionBarVisible = true,
+        )
+        val basePage = base.fullPage
+        val page = extended.fullPage
+        assertEquals(insetPx, page.bottomExtensionPx)
+        assertEquals(base.totalHeightPx + insetPx, extended.totalHeightPx)
+        assertEquals(basePage.totalHeightPx + insetPx, page.totalHeightPx)
+        assertEquals(basePage.bottomAreaHeightPx + insetPx, page.bottomAreaHeightPx, 0.01f)
+        // Grid and control row keep matching the regular keyboard exactly.
+        assertEquals(basePage.bottomAreaTopPx, page.bottomAreaTopPx, 0.01f)
+        assertEquals(basePage.controlBarTopPx, page.controlBarTopPx, 0.01f)
+        assertEquals(basePage.controlCenterYPx, page.controlCenterYPx, 0.01f)
+        assertEquals(basePage.gridTopPx, page.gridTopPx, 0.01f)
+        assertEquals(basePage.cellHeightPx, page.cellHeightPx, 0.01f)
+        assertEquals(basePage.returnCenterXPx, page.returnCenterXPx, 0.01f)
+    }
+
+    @Test
+    fun fullPageAbsorbsTheGestureNavigationBarInsetWithoutGrowing() {
+        val base = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = 1272,
+                density = 3.5f,
+                displayHeightPx = 2800,
+            ),
+            suggestionBarVisible = true,
+        )
+        val withInset = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = 1272,
+                density = 3.5f,
+                displayHeightPx = 2800,
+                navigationBarBottomInsetPx = 154,
+            ),
+            suggestionBarVisible = true,
+        )
+        assertEquals(0, withInset.fullPage.bottomExtensionPx)
+        assertEquals(base.totalHeightPx, withInset.totalHeightPx)
+        assertEquals(base.fullPage.totalHeightPx, withInset.fullPage.totalHeightPx)
+        assertEquals(base.fullPage.bottomAreaHeightPx, withInset.fullPage.bottomAreaHeightPx, 0.01f)
+        assertEquals(base.fullPage.bottomAreaTopPx, withInset.fullPage.bottomAreaTopPx, 0.01f)
+    }
+
+    @Test
+    fun landscapeFullPageMatchesTheCappedWindowWithTheStrip() {
+        val buttonMetrics = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = 2800,
+                density = 3.5f,
+                displayWidthPx = 2800,
+                displayHeightPx = 1272,
+                landscape = true,
+                isButtonNavigation = true,
+                navigationBarBottomInsetPx = 200,
+            ),
+            suggestionBarVisible = true,
+        )
+        assertEquals(200, buttonMetrics.fullPage.bottomExtensionPx)
+        assertEquals(buttonMetrics.totalHeightPx, buttonMetrics.fullPage.totalHeightPx)
+
+        val gestureMetrics = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = 2800,
+                density = 3.5f,
+                displayWidthPx = 2800,
+                displayHeightPx = 1272,
+                landscape = true,
+                navigationBarBottomInsetPx = 200,
+            ),
+            suggestionBarVisible = true,
+        )
+        assertEquals(0, gestureMetrics.fullPage.bottomExtensionPx)
+        assertEquals(gestureMetrics.totalHeightPx, gestureMetrics.fullPage.totalHeightPx)
+    }
 }

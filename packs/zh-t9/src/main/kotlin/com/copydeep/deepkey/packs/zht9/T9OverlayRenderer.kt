@@ -101,8 +101,10 @@ internal class T9OverlayRenderer(
             t9Metrics.keyContentRightPx + t9Metrics.colPitchPx,
         )
         val contentTop = t9Metrics.keyAreaTopPx - verticalOverhang
+        // The background-only navigation-bar strip below the keyboard never
+        // hosts popups, so keep the overlay window ending at the keyboard body.
         val contentBottom = max(
-            t9Metrics.totalHeightPx.toFloat(),
+            (t9Metrics.totalHeightPx - t9Metrics.bottomExtensionPx).toFloat(),
             t9Metrics.bottomAreaTopPx + verticalOverhang,
         )
         overlayHost.show(

@@ -544,4 +544,20 @@ class KeyboardEnvironmentTest {
         val keyHeightChanged = defaults.copy(portraitKeyHeightScale = 1.10f)
         assertEquals(false, defaults.hasSameAppearance(keyHeightChanged))
     }
+
+    @Test
+    fun syntheticEnvironmentCarriesTheNavigationBarInsetAndClampsNegatives() {
+        val inset = KeyboardEnvironment.synthetic(
+            windowWidthPx = 1272,
+            density = 3.5f,
+            navigationBarBottomInsetPx = 96,
+        )
+        assertEquals(96, inset.navigationBarBottomInsetPx)
+        val negative = KeyboardEnvironment.synthetic(
+            windowWidthPx = 1272,
+            density = 3.5f,
+            navigationBarBottomInsetPx = -8,
+        )
+        assertEquals(0, negative.navigationBarBottomInsetPx)
+    }
 }

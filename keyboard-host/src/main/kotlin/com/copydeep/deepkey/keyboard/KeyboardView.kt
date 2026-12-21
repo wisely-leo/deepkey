@@ -714,6 +714,13 @@ class KeyboardView @JvmOverloads constructor(
         } else {
             MeasureSpec.getSize(widthMeasureSpec)
         }
+        // Pull the freshest system bar inset from the view's window insets before
+        // deciding whether the cached environment still holds; the system does
+        // not always re-dispatch insets after a navigation-mode change.
+        val latestInset = currentBottomSystemBarInsetPx()
+        if (latestInset != geometry.navigationBarBottomInsetPx) {
+            geometry.syncNavigationBarBottomInset(latestInset)
+        }
         if (!geometry.matchesCachedEnvironment(width)) {
             geometry.applyEnvironment(
                 windowWidthPx = width,
@@ -725,11 +732,7 @@ class KeyboardView @JvmOverloads constructor(
 
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
         val result = super.onApplyWindowInsets(insets)
-        val bottomInset = bottomSystemBarInsetPx(insets)
-        if (geometry.updateNavigationBarBottomInset(bottomInset)) {
-            requestLayout()
-            invalidate()
-        }
+        applyBottomSystemBarInset(bottomSystemBarInsetPx(insets))
         post(syncWindowPositionRunnable)
         return result
     }
@@ -750,6 +753,25 @@ class KeyboardView @JvmOverloads constructor(
         }
         return bottom.coerceAtLeast(0)
     }
+
+    private fun applyBottomSystemBarInset(insetPx: Int) {
+        if (!geometry.updateNavigationBarBottomInset(insetPx)) return
+        requestLayout()
+        invalidate()
+        // An inset change can rescale the keys while the window keeps the same
+        // total height, so onSizeChanged never fires; notify floating overlays
+        // (the top paste capsule) directly so they stay in step with metrics.
+        onMetricsUpdated?.invoke()
+    }
+
+    /**
+     * Bottom system bar inset currently reported to this view's window, in
+     * pixels. Falls back to the last value delivered to geometry when the view
+     * is not attached yet.
+     */
+    internal fun currentBottomSystemBarInsetPx(): Int =
+        rootWindowInsets?.let { bottomSystemBarInsetPx(it) } ?: geometry.navigationBarBottomInsetPx
+
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)

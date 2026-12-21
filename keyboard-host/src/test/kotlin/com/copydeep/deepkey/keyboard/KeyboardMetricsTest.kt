@@ -350,4 +350,161 @@ class KeyboardMetricsTest {
         )
         assertTrue(compact16x9.totalHeightPx < 1920 * 0.43f)
     }
+
+    @Test
+    fun gestureNavigationAbsorbsTheNavigationBarInsetIntoTheBottomBlankArea() {
+        val base = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = width,
+                density = density,
+                displayHeightPx = 2800,
+            ),
+            suggestionBarVisible = true,
+        )
+        val withInset = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = width,
+                density = density,
+                displayHeightPx = 2800,
+                navigationBarBottomInsetPx = 154,
+            ),
+            suggestionBarVisible = true,
+        )
+        // The 80pt gesture bottom area already covers the system strip, so the
+        // reported inset must not add a second background strip on top of it.
+        assertEquals(0, withInset.bottomExtensionPx)
+        assertEquals(base.totalHeightPx, withInset.totalHeightPx)
+        assertEquals(base.bottomAreaHeightPx, withInset.bottomAreaHeightPx, 0.001f)
+        assertEquals(base.keyAreaTopPx, withInset.keyAreaTopPx, 0.001f)
+        assertEquals(base.keyAreaHeightPx, withInset.keyAreaHeightPx, 0.001f)
+        assertEquals(base.bottomAreaTopPx, withInset.bottomAreaTopPx, 0.001f)
+        assertEquals(base.keyHeightPx, withInset.keyHeightPx, 0.001f)
+        assertEquals(base.scaleY, withInset.scaleY, 0.0001f)
+
+        // A user-shrunk bottom area is backstopped by the system strip.
+        val shrunkBase = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = width,
+                density = density,
+                displayHeightPx = 2800,
+                settings = com.copydeep.deepkey.keyboard.style.KeyboardSettings(
+                    portraitBottomAreaPt = 10f,
+                ),
+            ),
+            suggestionBarVisible = true,
+        )
+        val shrunk = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = width,
+                density = density,
+                displayHeightPx = 2800,
+                navigationBarBottomInsetPx = 154,
+                settings = com.copydeep.deepkey.keyboard.style.KeyboardSettings(
+                    portraitBottomAreaPt = 10f,
+                ),
+            ),
+            suggestionBarVisible = true,
+        )
+        assertEquals(0, shrunk.bottomExtensionPx)
+        assertEquals(154f, shrunk.bottomAreaHeightPx, 0.01f)
+        assertTrue(shrunk.totalHeightPx > shrunkBase.totalHeightPx)
+        assertEquals(
+            (shrunkBase.totalHeightPx + 154 - shrunkBase.bottomAreaHeightPx).toInt().toFloat(),
+            shrunk.totalHeightPx.toFloat(),
+            2f,
+        )
+    }
+
+    @Test
+    fun buttonNavigationAppendsTheNavigationBarStripBelowTheKeys() {
+        val base = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = width,
+                density = density,
+                displayHeightPx = 2800,
+                isButtonNavigation = true,
+            ),
+            suggestionBarVisible = true,
+        )
+        val extended = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = width,
+                density = density,
+                displayHeightPx = 2800,
+                isButtonNavigation = true,
+                navigationBarBottomInsetPx = 154,
+            ),
+            suggestionBarVisible = true,
+        )
+        assertEquals(154, extended.bottomExtensionPx)
+        assertEquals(base.totalHeightPx + 154, extended.totalHeightPx)
+        // Keys keep their regular frame: only the blank strip behind the
+        // system navigation bar grows.
+        assertEquals(base.keyAreaTopPx, extended.keyAreaTopPx, 0.001f)
+        assertEquals(base.keyAreaHeightPx, extended.keyAreaHeightPx, 0.001f)
+        assertEquals(base.bottomAreaTopPx, extended.bottomAreaTopPx, 0.001f)
+        assertEquals(base.bottomAreaHeightPx, extended.bottomAreaHeightPx, 0.001f)
+        assertEquals(base.keyHeightPx, extended.keyHeightPx, 0.001f)
+        assertEquals(base.rowPitchPx, extended.rowPitchPx, 0.001f)
+        assertEquals(base.scaleY, extended.scaleY, 0.0001f)
+    }
+
+    @Test
+    fun landscapeHeightCapBudgetCountsTheNavigationBarStripOnlyForButtonNavigation() {
+        fun landscape(
+            insetPx: Int = 0,
+            buttonNavigation: Boolean = false,
+        ): KeyboardMetrics = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = 2800,
+                density = 3.5f,
+                displayWidthPx = 2800,
+                displayHeightPx = 1272,
+                landscape = true,
+                isButtonNavigation = buttonNavigation,
+                navigationBarBottomInsetPx = insetPx,
+            ),
+            suggestionBarVisible = true,
+        )
+
+        val base = landscape()
+        // Gesture navigation: a strip thinner than the regular 14pt bottom
+        // blank area is absorbed by it and leaves the 49.69% baseline exact.
+        val small = landscape(insetPx = 20)
+        assertEquals(0, small.bottomExtensionPx)
+        assertEquals(base.totalHeightPx, small.totalHeightPx)
+        assertEquals(base.heightCapFactor, small.heightCapFactor, 0.0001f)
+        assertEquals(base.keyHeightPx, small.keyHeightPx, 0.001f)
+        assertEquals(base.rowPitchPx, small.rowPitchPx, 0.001f)
+
+        // Gesture navigation: a taller strip is absorbed into the bottom, and
+        // the 50% window budget still bounds the whole window.
+        val tall = landscape(insetPx = 200)
+        assertEquals(0, tall.bottomExtensionPx)
+        assertEquals(200f, tall.bottomAreaHeightPx, 0.01f)
+        assertTrue(tall.heightCapFactor < base.heightCapFactor)
+        assertEquals(
+            "the capped window, absorbed strip included, fills the landscape height budget",
+            1272f * AdaptivePolicy.MAX_LANDSCAPE_KEYBOARD_HEIGHT_RATIO,
+            tall.totalHeightPx.toFloat(),
+            1.5f,
+        )
+
+        // 3-button navigation: the strip is appended below the keys and taken
+        // out of the budget so the capped window still fits half the display.
+        val button = landscape(insetPx = 200, buttonNavigation = true)
+        assertEquals(200, button.bottomExtensionPx)
+        assertTrue(button.heightCapFactor < base.heightCapFactor)
+        assertEquals(
+            1272f * AdaptivePolicy.MAX_LANDSCAPE_KEYBOARD_HEIGHT_RATIO,
+            button.totalHeightPx.toFloat(),
+            1.5f,
+        )
+        assertEquals(
+            "the strip sits below the key area",
+            (button.totalHeightPx - 200).toFloat(),
+            (button.bottomAreaTopPx.toInt() + button.bottomAreaHeightPx.toInt()).toFloat(),
+            2f,
+        )
+    }
 }

@@ -57,6 +57,12 @@ data class T9Metrics(
     /** Base visual reference pt scale kept independent of user portrait key-height scaling. */
     val visualPtPx: Float = scaleY,
     val totalHeightPx: Int,
+    /**
+     * Background-only strip below the regular keyboard behind the system
+     * navigation bar (3-button navigation only). [totalHeightPx] includes this
+     * strip; key geometry does not, and overlays should stop above it.
+     */
+    val bottomExtensionPx: Int = 0,
     /** Persistent top pinyin bar height (`32pt * scaleY` in portrait when visible, `0` in landscape). */
     val pinyinBarHeightPx: Float,
     val pinyinBarDividerPx: Float,
@@ -247,6 +253,19 @@ data class T9Metrics(
                 visualPtPx = visualPt,
                 maxPt = AdaptivePolicy.MAX_PORTRAIT_BOTTOM_AREA_PT,
             )
+            // Mirror PortraitStyle: gesture navigation absorbs the edge-to-edge
+            // navigation bar inset into its bottom blank area, while 3-button
+            // navigation appends the bar as a background-only strip.
+            val insetPx = environment.navigationBarBottomInsetPx
+            val resolvedBottomArea = AdaptivePolicy.resolvedBottomAreaHeightPx(
+                bottomAreaHeightPx = bottomAreaHeight,
+                insetPx = insetPx,
+                isButtonNavigation = environment.isButtonNavigation,
+            )
+            val bottomExtensionPx = AdaptivePolicy.navigationBarExtensionPx(
+                insetPx = insetPx,
+                isButtonNavigation = environment.isButtonNavigation,
+            )
 
             val keyScale = environment.settings.effectiveKeyFontScale
             val candidateScale = environment.settings.effectiveChineseCandidateFontScale
@@ -258,7 +277,8 @@ data class T9Metrics(
                 scaleX = scaleX,
                 scaleY = scaleY,
                 visualPtPx = visualPt,
-                totalHeightPx = (keyAreaTop + keyAreaHeight + bottomAreaHeight).toInt(),
+                totalHeightPx = (keyAreaTop + keyAreaHeight + resolvedBottomArea).toInt() + bottomExtensionPx,
+                bottomExtensionPx = bottomExtensionPx,
                 pinyinBarHeightPx = pinyinBarHeight,
                 pinyinBarDividerPx = max(1f, PINYIN_BAR_DIVIDER_PT * visualPt),
                 pinyinBarFontSizePx = PINYIN_BAR_FONT_SIZE_PT * visualPt * candidateScale,
@@ -272,7 +292,7 @@ data class T9Metrics(
                 keyAreaTopPx = keyAreaTop,
                 keyAreaHeightPx = keyAreaHeight,
                 bottomAreaTopPx = keyAreaTop + keyAreaHeight,
-                bottomAreaHeightPx = bottomAreaHeight,
+                bottomAreaHeightPx = resolvedBottomArea,
                 expandedPanelRowHeightPx = keyAreaHeight / EXPANDED_PANEL_ROWS,
                 keyHeightPx = keyHeightPx,
                 rowPitchPx = rowPitchPx,
@@ -333,6 +353,7 @@ data class T9Metrics(
                 scaleY = visualPt,
                 visualPtPx = visualPt,
                 totalHeightPx = landscapeMetrics.totalHeightPx,
+                bottomExtensionPx = landscapeMetrics.bottomExtensionPx,
                 pinyinBarHeightPx = 0f,
                 pinyinBarDividerPx = dividerPx,
                 pinyinBarFontSizePx = panel.pinyinFontSizePx,
