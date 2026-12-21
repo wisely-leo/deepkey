@@ -31,6 +31,17 @@ enum class KeyboardLayoutMode {
     FULLSCREEN,
 }
 
+/**
+ * Presentation style for the quick-paste offer. [CANDIDATE_STRIP] keeps the
+ * fork's one-shot chip at the head of the candidate strip; [CAPSULE] uses the
+ * upstream floating capsule above the keyboard. Only the presentation differs:
+ * both share the upstream pending-clip state and freshness window.
+ */
+enum class QuickPasteStyle {
+    CANDIDATE_STRIP,
+    CAPSULE,
+}
+
 /** Simplified Chinese keyboard layout selected alongside English (mutually exclusive). */
 enum class ChineseLayout {
     QWERTY,
@@ -73,6 +84,10 @@ data class KeyboardSettings(
     val keySoundEnabled: Boolean = FeedbackSettings.DEFAULT_KEY_SOUND_ENABLED,
     /** Whether key-press haptic feedback is enabled (default on). */
     val hapticFeedbackEnabled: Boolean = FeedbackSettings.DEFAULT_HAPTIC_FEEDBACK_ENABLED,
+    /** Whether quick paste (candidate-strip chip or floating capsule) is enabled (default on). */
+    val clipboardCapsuleEnabled: Boolean = DEFAULT_CLIPBOARD_CAPSULE_ENABLED,
+    /** How the quick-paste offer is presented (default: fork candidate strip). */
+    val quickPasteStyle: QuickPasteStyle = DEFAULT_QUICK_PASTE_STYLE,
     /** Whether bidirectional Chinese fuzzy pinyin matching is enabled (default on). */
     val fuzzyPinyinEnabled: Boolean = DEFAULT_FUZZY_PINYIN_ENABLED,
     /** Whether 26-key Chinese fallback pinyin typo correction is enabled (default on). */
@@ -119,9 +134,11 @@ data class KeyboardSettings(
         keySoundEnabled != FeedbackSettings.DEFAULT_KEY_SOUND_ENABLED ||
             hapticFeedbackEnabled != FeedbackSettings.DEFAULT_HAPTIC_FEEDBACK_ENABLED
 
-    /** True when any feature toggle (fuzzy pinyin, pinyin correction) differs from its default. */
+    /** True when any feature toggle (quick paste, fuzzy pinyin, pinyin correction) differs from its default. */
     fun hasCustomizedFeatures(): Boolean =
-        fuzzyPinyinEnabled != DEFAULT_FUZZY_PINYIN_ENABLED ||
+        clipboardCapsuleEnabled != DEFAULT_CLIPBOARD_CAPSULE_ENABLED ||
+            quickPasteStyle != DEFAULT_QUICK_PASTE_STYLE ||
+            fuzzyPinyinEnabled != DEFAULT_FUZZY_PINYIN_ENABLED ||
             pinyinCorrectionEnabled != DEFAULT_PINYIN_CORRECTION_ENABLED ||
             trackpadDragMode != DEFAULT_TRACKPAD_DRAG_MODE ||
             colorOSBlurEnabled != DEFAULT_COLOROS_BLUR_ENABLED
@@ -167,6 +184,8 @@ data class KeyboardSettings(
     )
 
     companion object {
+        const val DEFAULT_CLIPBOARD_CAPSULE_ENABLED = true
+        val DEFAULT_QUICK_PASTE_STYLE = QuickPasteStyle.CANDIDATE_STRIP
         const val DEFAULT_FUZZY_PINYIN_ENABLED = true
         const val DEFAULT_PINYIN_CORRECTION_ENABLED = true
         const val DEFAULT_COLOROS_BLUR_ENABLED = true

@@ -95,12 +95,21 @@ internal class KeyboardGeometryStore(
         windowWidthPx: Int,
         windowLeftPx: Float,
     ) {
-        val nextEnvironment = testEnvironmentOverride?.copy(settings = settings)
+        // The iOS fullscreen 26-key layout never applies to the T9 pack: its
+        // fixed grid has no bottom accessory strip, so the layout mode is
+        // normalized out of the metrics environment to avoid reserving the
+        // 56pt strip band for keys that are never drawn.
+        val layoutSettings = if (view.activePack.capabilities.usesT9Grid) {
+            settings.copy(keyboardLayoutMode = KeyboardLayoutMode.STANDARD)
+        } else {
+            settings
+        }
+        val nextEnvironment = testEnvironmentOverride?.copy(settings = layoutSettings)
             ?: KeyboardEnvironment.read(
                 view.context,
                 windowWidthPx = windowWidthPx,
                 windowLeftPx = windowLeftPx,
-                settings = settings,
+                settings = layoutSettings,
                 navigationBarBottomInsetPx = navigationBarBottomInsetPx,
             )
         environmentDirty = false

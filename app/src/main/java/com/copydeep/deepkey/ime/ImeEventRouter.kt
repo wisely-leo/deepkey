@@ -22,6 +22,8 @@ internal class ImeEventRouter(
         val isKeyboardShown: Boolean
         fun activeDriver(): PackInputDriver
         fun switchNextKeyboard()
+        fun hideCapsule()
+        fun syncCapsuleVisibility(animate: Boolean)
         fun showFullPage(pageId: FullPageId)
         fun ensureEmojiDataLoaded()
         fun syncClipboardEntriesToView()
@@ -32,6 +34,7 @@ internal class ImeEventRouter(
         fun onClipboardDelete(tab: ClipboardTab, text: String)
         fun onClipboardFavorite(text: String)
         fun onClipboardMoveFavorite(text: String, delta: Int)
+        fun consumePendingCapsule()
         fun commitDirect(text: String)
         fun invalidateKaomojiRequest()
         fun exitKaomojiTransient()
@@ -82,6 +85,7 @@ internal class ImeEventRouter(
             GlobalImeEvent.SwitchNextKeyboard -> host.switchNextKeyboard()
             is GlobalImeEvent.OpenFullPage -> {
                 finishComposingForOverlay()
+                host.hideCapsule()
                 when (event.pageId) {
                     FullPageId.EMOJI -> {
                         host.showFullPage(FullPageId.EMOJI)
@@ -93,9 +97,13 @@ internal class ImeEventRouter(
                     }
                 }
             }
-            is GlobalImeEvent.CloseFullPage -> host.refreshSuggestions()
+            is GlobalImeEvent.CloseFullPage -> {
+                host.refreshSuggestions()
+                host.syncCapsuleVisibility(animate = true)
+            }
             GlobalImeEvent.HideKeyboard -> {
                 finishComposingForOverlay()
+                host.hideCapsule()
                 host.requestHideSelf()
             }
             is GlobalImeEvent.EmojiSelected -> host.onEmojiSelected(event.text)
@@ -138,6 +146,22 @@ internal class ImeEventRouter(
             host.resetLearning()
         }
         return wasComposing && !driver.isComposing
+    }
+
+    fun onClipboardCapsulePaste(text: String) {
+        host.consumePendingCapsule()
+        host.hideCapsule()
+        finishTransientInput(
+            chineseCommit = ChineseCommit.PENDING_CANDIDATE,
+            resetLearning = true,
+        )
+        host.commitDirect(text)
+        host.refreshSuggestions()
+    }
+
+    fun onClipboardCapsuleDismiss() {
+        host.consumePendingCapsule()
+        host.hideCapsule()
     }
 
     private fun finishComposingForOverlay() {

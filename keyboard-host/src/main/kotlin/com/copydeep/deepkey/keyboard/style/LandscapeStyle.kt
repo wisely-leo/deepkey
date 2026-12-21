@@ -155,12 +155,27 @@ object LandscapeStyle : KeyboardStyle {
         } else {
             AdaptivePolicy.LANDSCAPE_AUTO_BOTTOM_AREA_PT
         }
-        val rawBottomPx = autoBottomPt * iosPtToPx(contentWidthPx)
+        // In the fullscreen layout an explicit bottom-spacing override is added
+        // on top of the reserved strip band, so the slider keeps working instead
+        // of being pinned to the strip minimum.
+        val overrideBottomPt = environment.landscapeBottomAreaPt
+            ?.takeIf { it.isFinite() }
+            ?.coerceIn(0f, AdaptivePolicy.MAX_LANDSCAPE_BOTTOM_AREA_PT)
+        val fullscreenOverridePt = if (fullscreenLayout && overrideBottomPt != null) {
+            KeyboardReference.FULLSCREEN_BOTTOM_STRIP_MIN_PT + overrideBottomPt
+        } else {
+            null
+        }
+        val rawBottomPx = (fullscreenOverridePt ?: autoBottomPt) * iosPtToPx(contentWidthPx)
+        val bottomExtensionPx = environment.navigationBarBottomInsetPx.coerceAtLeast(0)
+        // The height budget includes the bottom system-bar extension the window
+        // paints behind, so the capped keyboard never exceeds its share once
+        // that strip is added back in KeyboardMetrics.
         val rawBarOnHeightPx = (
             KeyboardReference.LANDSCAPE_SUGGESTION_BAR_HEIGHT_DP +
                 3f * KeyboardReference.LANDSCAPE_ROW_PITCH_DP +
                 KeyboardReference.LANDSCAPE_KEY_HEIGHT_DP
-            ) * pxPerRefDp + rawBottomPx
+            ) * pxPerRefDp + rawBottomPx + bottomExtensionPx
         val maxHeightPx = max(environment.displayHeightPx, 1) *
             AdaptivePolicy.MAX_LANDSCAPE_KEYBOARD_HEIGHT_RATIO
         val capFactor = if (rawBarOnHeightPx > maxHeightPx && rawBarOnHeightPx > 0f) {
@@ -196,10 +211,11 @@ object LandscapeStyle : KeyboardStyle {
             visualPtPx = visualPtPx,
             maxPt = AdaptivePolicy.MAX_LANDSCAPE_BOTTOM_AREA_PT,
         )
-        val bottom = if (fullscreenLayout) {
-            max(resolvedBottom, KeyboardReference.FULLSCREEN_BOTTOM_STRIP_MIN_PT * visualPtPx)
-        } else {
-            resolvedBottom
+        val fullscreenStripMin = KeyboardReference.FULLSCREEN_BOTTOM_STRIP_MIN_PT * visualPtPx
+        val bottom = when {
+            !fullscreenLayout -> resolvedBottom
+            overrideBottomPt != null -> fullscreenStripMin + resolvedBottom
+            else -> max(resolvedBottom, fullscreenStripMin)
         }
         val rowPitch = KeyboardReference.LANDSCAPE_ROW_PITCH_DP * cappedPxPerRefDp
         return VerticalMetrics(
@@ -215,7 +231,7 @@ object LandscapeStyle : KeyboardStyle {
             totalHeightPx = (keyAreaTop + keyArea + bottom).toInt(),
             visualPtPx = visualPtPx,
             heightCapFactor = capFactor,
-            bottomExtensionPx = environment.navigationBarBottomInsetPx.coerceAtLeast(0),
+            bottomExtensionPx = bottomExtensionPx,
         )
     }
 

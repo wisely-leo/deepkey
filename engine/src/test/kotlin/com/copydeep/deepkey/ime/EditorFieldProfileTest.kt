@@ -52,6 +52,7 @@ class EditorFieldProfileTest {
             assertTrue(profile.showsEnglishSuggestions)
             assertTrue(profile.allowsPersonalizedLearning)
             assertTrue(profile.allowsEnglishLearning)
+            assertTrue(profile.allowsClipboardCapsule)
             assertTrue(profile.allowsChinese)
             assertTrue(profile.showsChinesePredictions)
             assertFalse(profile.isRawKeyInput)
@@ -78,6 +79,7 @@ class EditorFieldProfileTest {
         assertTrue(douyinLive.showsEnglishSuggestions)
         assertTrue(douyinLive.allowsPersonalizedLearning)
         assertTrue(douyinLive.allowsEnglishLearning)
+        assertTrue(douyinLive.allowsClipboardCapsule)
         assertTrue(douyinLive.isMultilineText)
         assertFalse(douyinLive.isRawKeyInput)
         assertFalse(douyinLive.allowsAutoCaps)
@@ -120,6 +122,7 @@ class EditorFieldProfileTest {
             assertFalse(profile.showsEnglishSuggestions)
             assertFalse(profile.allowsEnglishLearning)
             assertTrue(profile.allowsPersonalizedLearning)
+            assertTrue(profile.allowsClipboardCapsule)
             assertTrue(profile.isRawKeyInput)
             assertFalse(profile.isMultilineText)
             assertFalse(profile.allowsAutoCaps)
@@ -149,6 +152,7 @@ class EditorFieldProfileTest {
             assertFalse(profile.showsEnglishSuggestions)
             assertFalse(profile.allowsPersonalizedLearning)
             assertFalse(profile.allowsEnglishLearning)
+            assertFalse(profile.allowsClipboardCapsule)
             assertFalse(profile.allowsAutoCaps)
             assertEquals(Plane.LETTERS, profile.initialPlane)
             assertEquals(
@@ -188,6 +192,7 @@ class EditorFieldProfileTest {
             assertFalse(profile.showsEnglishSuggestions)
             assertFalse(profile.allowsPersonalizedLearning)
             assertFalse(profile.allowsEnglishLearning)
+            assertFalse(profile.allowsClipboardCapsule)
             assertFalse(profile.allowsAutoCaps)
             // Allows Chinese composing once the user explicitly taps Globe to override SOFT fallback,
             // while still suppressing idle next-word predictions so password text is never read.
@@ -331,6 +336,7 @@ class EditorFieldProfileTest {
         assertTrue(numPasswordProfile.isPassword)
         assertTrue(numPasswordProfile.isHiddenPassword)
         assertFalse(numPasswordProfile.allowsPersonalizedLearning)
+        assertFalse(numPasswordProfile.allowsClipboardCapsule)
 
         // TYPE_NUMBER_FLAG_SIGNED (0x1000) shares the bit with TYPE_TEXT_FLAG_CAP_CHARACTERS
         // and must not leak as a text capitalization or multiline flag on numeric fields.

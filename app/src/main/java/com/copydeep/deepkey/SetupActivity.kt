@@ -38,6 +38,7 @@ class SetupActivity : AppLocaleActivity() {
     private lateinit var personalDataSummary: TextView
     private lateinit var appLanguageSummary: TextView
     private lateinit var updateCheckValue: TextView
+    @Volatile
     private var updateCheckInFlight = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -179,9 +180,16 @@ class SetupActivity : AppLocaleActivity() {
         updateCheckInFlight = true
         updateCheckValue.setText(R.string.update_check_checking)
         Thread {
-            val release = UpdateChecker.fetchLatestRelease()
-            runOnUiThread {
+            val release = try {
+                UpdateChecker.fetchLatestRelease()
+            } catch (_: Throwable) {
+                null
+            } finally {
+                // Released on the worker so a failed or killed UI callback can
+                // never leave the check permanently locked out.
                 updateCheckInFlight = false
+            }
+            runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 updateCheckValue.text = ""
                 showUpdateResult(release)
@@ -195,7 +203,12 @@ class SetupActivity : AppLocaleActivity() {
             return
         }
         val currentLabel = IosScreenChrome.appVersionName(this)
-        val currentParts = UpdateChecker.parseVersion(currentLabel).orEmpty()
+        val currentParts = UpdateChecker.parseVersion(currentLabel)
+        if (currentParts == null) {
+            // An unparseable local version must not be reported as outdated.
+            Toast.makeText(this, R.string.update_check_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
         if (!UpdateChecker.isNewer(release.versionParts, currentParts)) {
             Toast.makeText(this, getString(R.string.update_check_latest, currentLabel), Toast.LENGTH_SHORT).show()
             return

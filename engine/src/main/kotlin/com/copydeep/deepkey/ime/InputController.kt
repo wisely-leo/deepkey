@@ -434,7 +434,10 @@ class InputController(
         }
         var selectedByAction: String? = null
         val wipeBySelectAll: () -> Boolean = {
-            wipeAttempt(connection) {
+            wipeAttempt(
+                connection,
+                verifiedByAttempt = { selectedByAction != null },
+            ) {
                 // A rejected Select All leaves the caret untouched; committing
                 // an empty text there would "succeed" without deleting anything.
                 if (!connection.performContextMenuAction(android.R.id.selectAll)) {
@@ -482,15 +485,24 @@ class InputController(
         afterLen: Int,
     ): Boolean {
         val totalLen = beforeLen + afterLen
+        // A window that was readable before the wipe must read back empty;
+        // sides the editor hides stay unverifiable and are not counted.
+        val verifyReadableSides: () -> Boolean = {
+            readableSidesEmptied(
+                connection = connection,
+                beforeUnreadable = before == null,
+                afterUnreadable = after == null,
+            )
+        }
         if (
-            wipeAttempt(connection) {
+            wipeAttempt(connection, verifiedByAttempt = verifyReadableSides) {
                 connection.setSelection(0, totalLen) && connection.commitText("", 1)
             }
         ) {
             return true
         }
         if (
-            wipeAttempt(connection) {
+            wipeAttempt(connection, verifiedByAttempt = verifyReadableSides) {
                 connection.performContextMenuAction(android.R.id.selectAll) &&
                     connection.commitText("", 1)
             }
@@ -499,16 +511,47 @@ class InputController(
         }
         val beforeCodePoints = before?.let { Character.codePointCount(it, 0, it.length) } ?: beforeLen
         val afterCodePoints = after?.let { Character.codePointCount(it, 0, it.length) } ?: afterLen
-        return wipeAttempt(connection) {
+        return wipeAttempt(connection, verifiedByAttempt = verifyReadableSides) {
             connection.setSelection(beforeLen, beforeLen)
             connection.deleteSurroundingText(beforeLen, afterLen) ||
                 connection.deleteSurroundingTextInCodePoints(beforeCodePoints, afterCodePoints)
         }
     }
 
-    /** Runs one wipe attempt inside a batch edit and checks whether it took. */
+    /**
+     * Confirms a wipe against the sides the connection exposed before it: every
+     * readable side must now read back empty, and at least one side must have
+     * been readable at all (otherwise there is nothing to verify against).
+     */
+    private fun readableSidesEmptied(
+        connection: InputConnection,
+        beforeUnreadable: Boolean,
+        afterUnreadable: Boolean,
+    ): Boolean {
+        if (beforeUnreadable && afterUnreadable) return false
+        connection.setSelection(0, 0)
+        if (!beforeUnreadable) {
+            val before = connection.getTextBeforeCursor(1, 0) ?: return false
+            if (before.isNotEmpty()) return false
+        }
+        if (!afterUnreadable) {
+            val after = connection.getTextAfterCursor(1, 0) ?: return false
+            if (after.isNotEmpty()) return false
+        }
+        return true
+    }
+
+    /**
+     * Runs one wipe attempt inside a batch edit and checks whether it took.
+     *
+     * An editor that hides its text cannot be read back to confirm the wipe
+     * ([documentEmptied] returns null). Such an attempt only counts as a
+     * success when [verifiedByAttempt] proves text was actually selected, so
+     * a rejected Select All can never be reported as a successful wipe.
+     */
     private fun wipeAttempt(
         connection: InputConnection,
+        verifiedByAttempt: () -> Boolean = { false },
         attempt: () -> Boolean,
     ): Boolean {
         var accepted = false
@@ -519,7 +562,11 @@ class InputController(
             connection.endBatchEdit()
         }
         if (!accepted) return false
-        return documentEmptied(connection) ?: true
+        return when (documentEmptied(connection)) {
+            true -> true
+            false -> false
+            null -> verifiedByAttempt()
+        }
     }
 
     /**

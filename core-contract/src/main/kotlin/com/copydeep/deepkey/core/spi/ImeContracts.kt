@@ -38,6 +38,7 @@ data class KeyboardFieldConfig(
     val showsEnglishSuggestions: Boolean = true,
     val allowsPersonalizedLearning: Boolean = true,
     val isPassword: Boolean = false,
+    val allowsClipboardCapsule: Boolean = !isPassword,
 ) {
     companion object {
         val Default = KeyboardFieldConfig()

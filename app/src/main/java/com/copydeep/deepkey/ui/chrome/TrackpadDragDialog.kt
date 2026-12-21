@@ -19,23 +19,22 @@ internal object TrackpadDragDialog {
         @param:StringRes val subtitleRes: Int,
     )
 
-    private val OPTIONS = listOf(
-        Option(
-            mode = TrackpadDragMode.NONE,
-            titleRes = R.string.trackpad_drag_mode_none,
-            subtitleRes = R.string.trackpad_drag_mode_none_sub,
-        ),
-        Option(
-            mode = TrackpadDragMode.DIRECT,
-            titleRes = R.string.trackpad_drag_mode_direct,
-            subtitleRes = R.string.trackpad_drag_mode_direct_sub,
-        ),
-        Option(
-            mode = TrackpadDragMode.PREVIEW,
-            titleRes = R.string.trackpad_drag_mode_preview,
-            subtitleRes = R.string.trackpad_drag_mode_preview_sub,
-        ),
+    private val NONE_OPTION = Option(
+        mode = TrackpadDragMode.NONE,
+        titleRes = R.string.trackpad_drag_mode_none,
+        subtitleRes = R.string.trackpad_drag_mode_none_sub,
     )
+    private val DIRECT_OPTION = Option(
+        mode = TrackpadDragMode.DIRECT,
+        titleRes = R.string.trackpad_drag_mode_direct,
+        subtitleRes = R.string.trackpad_drag_mode_direct_sub,
+    )
+    private val PREVIEW_OPTION = Option(
+        mode = TrackpadDragMode.PREVIEW,
+        titleRes = R.string.trackpad_drag_mode_preview,
+        subtitleRes = R.string.trackpad_drag_mode_preview_sub,
+    )
+    private val OPTIONS = listOf(NONE_OPTION, DIRECT_OPTION, PREVIEW_OPTION)
 
     /** Label of [mode] as shown on the settings row. */
     @StringRes
@@ -68,6 +67,9 @@ internal object TrackpadDragDialog {
         )
     }
 
-    private fun optionFor(mode: TrackpadDragMode): Option =
-        OPTIONS.first { it.mode == mode }
+    private fun optionFor(mode: TrackpadDragMode): Option = when (mode) {
+        TrackpadDragMode.NONE -> NONE_OPTION
+        TrackpadDragMode.DIRECT -> DIRECT_OPTION
+        TrackpadDragMode.PREVIEW -> PREVIEW_OPTION
+    }
 }

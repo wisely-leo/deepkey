@@ -20,18 +20,17 @@ internal object KeyboardLayoutDialog {
         @param:StringRes val subtitleRes: Int,
     )
 
-    private val OPTIONS = listOf(
-        Option(
-            mode = KeyboardLayoutMode.STANDARD,
-            titleRes = R.string.keyboard_layout_standard,
-            subtitleRes = R.string.keyboard_layout_standard_sub,
-        ),
-        Option(
-            mode = KeyboardLayoutMode.FULLSCREEN,
-            titleRes = R.string.keyboard_layout_fullscreen,
-            subtitleRes = R.string.keyboard_layout_fullscreen_sub,
-        ),
+    private val STANDARD_OPTION = Option(
+        mode = KeyboardLayoutMode.STANDARD,
+        titleRes = R.string.keyboard_layout_standard,
+        subtitleRes = R.string.keyboard_layout_standard_sub,
     )
+    private val FULLSCREEN_OPTION = Option(
+        mode = KeyboardLayoutMode.FULLSCREEN,
+        titleRes = R.string.keyboard_layout_fullscreen,
+        subtitleRes = R.string.keyboard_layout_fullscreen_sub,
+    )
+    private val OPTIONS = listOf(STANDARD_OPTION, FULLSCREEN_OPTION)
 
     /** Label of [mode] as shown on the settings row. */
     @StringRes
@@ -64,6 +63,9 @@ internal object KeyboardLayoutDialog {
         )
     }
 
-    private fun optionFor(mode: KeyboardLayoutMode): Option =
-        OPTIONS.first { it.mode == mode }
+    /** Exhaustive so a new [KeyboardLayoutMode] cannot silently miss its row label. */
+    private fun optionFor(mode: KeyboardLayoutMode): Option = when (mode) {
+        KeyboardLayoutMode.STANDARD -> STANDARD_OPTION
+        KeyboardLayoutMode.FULLSCREEN -> FULLSCREEN_OPTION
+    }
 }

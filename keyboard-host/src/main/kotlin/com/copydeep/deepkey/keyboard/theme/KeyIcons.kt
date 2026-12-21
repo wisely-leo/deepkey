@@ -553,6 +553,8 @@ object KeyIcons {
         paint: Paint,
         cutoutColor: Int = 0,
     ) {
+        val previousStyle = paint.style
+        val previousStrokeWidth = paint.strokeWidth
         val stroke = max(1f, icons.globeStrokePx)
         val r = max(1f, (icons.globeDiameterPx - stroke) / 2f)
         val cx = rect.centerX()
@@ -674,6 +676,8 @@ object KeyIcons {
         canvas.drawPath(path, paint)
         paint.color = theme.text
         paint.alpha = 255
+        paint.style = previousStyle
+        paint.strokeWidth = previousStrokeWidth
     }
     /**
      * Draws the fullscreen layout's dismiss-keyboard icon: a rounded keyboard
@@ -691,6 +695,8 @@ object KeyIcons {
         paint: Paint,
         sizeScale: Float = 1f,
     ) {
+        val previousStyle = paint.style
+        val previousStrokeWidth = paint.strokeWidth
         val stroke = max(1f, icons.globeStrokePx * 0.9f)
         val width = max(1f, icons.globeDiameterPx * 1.15f * sizeScale)
         val cx = rect.centerX()
@@ -753,5 +759,7 @@ object KeyIcons {
         paint.strokeCap = Paint.Cap.BUTT
         paint.strokeJoin = Paint.Join.MITER
         paint.alpha = 255
+        paint.style = previousStyle
+        paint.strokeWidth = previousStrokeWidth
     }
 }

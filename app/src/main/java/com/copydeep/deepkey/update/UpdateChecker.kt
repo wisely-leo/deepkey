@@ -13,7 +13,7 @@ import java.net.URL
 object UpdateChecker {
 
     private const val REPOSITORY = "wisely-leo/deepkey"
-    private const val RELEASES_API = "https://api.github.com/repos/$REPOSITORY/releases?per_page=1"
+    private const val RELEASES_API = "https://api.github.com/repos/$REPOSITORY/releases?per_page=10"
     private const val RELEASES_PAGE = "https://github.com/$REPOSITORY/releases"
     private const val TIMEOUT_MS = 8_000
 
@@ -44,8 +44,8 @@ object UpdateChecker {
             if (connection.responseCode !in 200..299) return null
             val payload = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val releases = JSONArray(payload)
-            if (releases.length() == 0) return null
-            parseRelease(releases.getJSONObject(0))
+            val latest = latestPublishableRelease(releases) ?: return null
+            parseRelease(latest)
         } catch (_: Exception) {
             null
         } finally {
@@ -53,6 +53,27 @@ object UpdateChecker {
         }
     }
 
+    /**
+     * Newest published, non-draft, non-prerelease entry (the API returns them
+     * newest first). Drafts and prereleases are skipped so a staged release
+     * never surfaces as an available update.
+     */
+    private fun latestPublishableRelease(releases: JSONArray): JSONObject? {
+        for (index in 0 until releases.length()) {
+            val json = releases.optJSONObject(index) ?: continue
+            val tag = optText(json, "tag_name").ifBlank { optText(json, "name") }
+            if (!isPublishableRelease(
+                    draft = json.optBoolean("draft", false),
+                    prerelease = json.optBoolean("prerelease", false),
+                    tag = tag,
+                )
+            ) {
+                continue
+            }
+            return json
+        }
+        return null
+    }
     private fun parseRelease(json: JSONObject): Release? {
         val tag = optText(json, "tag_name").ifBlank { optText(json, "name") }
         val parts = parseVersion(tag) ?: return null
@@ -83,6 +104,9 @@ object UpdateChecker {
         return parts.takeIf { it.isNotEmpty() }
     }
 
+    /** True when a release entry is a published version an update may point at. */
+    fun isPublishableRelease(draft: Boolean, prerelease: Boolean, tag: String): Boolean =
+        !draft && !prerelease && parseVersion(tag) != null
     /** Numeric component comparison with missing components treated as zero. */
     fun isNewer(latest: List<Int>, current: List<Int>): Boolean {
         val size = maxOf(latest.size, current.size)

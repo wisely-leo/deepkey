@@ -103,6 +103,15 @@
     <string name="setting_fuzzy_pinyin_sub">Match zh/z, ch/c, sh/s, and en/eng, in/ing</string>
     <string name="setting_pinyin_correction_title">Pinyin Correction</string>
     <string name="setting_pinyin_correction_sub">Correct transposition, adjacent-key, and double-tap typos in 26-key Pinyin</string>
+    <string name="setting_quick_paste_title">Quick Paste</string>
+    <string name="setting_quick_paste_sub">Offer copied text above the keyboard; hidden in password fields</string>
+    <string name="quick_paste_style_title">Quick Paste Style</string>
+    <string name="quick_paste_style_sub">How a fresh copy is offered</string>
+    <string name="quick_paste_style_dialog_sub">Pick one; both styles share the same paste logic</string>
+    <string name="quick_paste_style_strip">Candidate Strip</string>
+    <string name="quick_paste_style_strip_sub">Park the copied text at the head of the candidate strip for 15 seconds; typing dismisses it</string>
+    <string name="quick_paste_style_capsule">Floating Capsule</string>
+    <string name="quick_paste_style_capsule_sub">Show a tappable paste capsule floating above the keyboard</string>
     <string name="settings_section_effects">Effects</string>
     <string name="blur_toggle_title">Backdrop Blur</string>
     <string name="blur_toggle_sub">ColorOS (OPPO / OnePlus / realme) only</string>

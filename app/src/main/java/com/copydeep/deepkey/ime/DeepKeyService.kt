@@ -67,6 +67,11 @@ class DeepKeyService : InputMethodService() {
         runtime?.onCursorAnchorInfo(cursorAnchorInfo)
     }
 
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        runtime?.computeInsets(outInsets)
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         runtime?.lifecycle?.onFinishInputView()
         super.onFinishInputView(finishingInput)

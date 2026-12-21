@@ -6,6 +6,7 @@ import com.copydeep.deepkey.keyboard.style.ChineseLayout
 import com.copydeep.deepkey.keyboard.style.FeedbackSettings
 import com.copydeep.deepkey.keyboard.style.KeyboardLayoutMode
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
+import com.copydeep.deepkey.keyboard.style.QuickPasteStyle
 import com.copydeep.deepkey.keyboard.style.TrackpadDragMode
 
 /**
@@ -30,6 +31,11 @@ class KeyboardSettingsStore(context: Context) {
             KEY_HAPTIC_FEEDBACK_ENABLED,
             FeedbackSettings.DEFAULT_HAPTIC_FEEDBACK_ENABLED,
         ),
+        clipboardCapsuleEnabled = loadBoolean(
+            KEY_CLIPBOARD_CAPSULE_ENABLED,
+            KeyboardSettings.DEFAULT_CLIPBOARD_CAPSULE_ENABLED,
+        ),
+        quickPasteStyle = loadQuickPasteStyle(),
         fuzzyPinyinEnabled = loadBoolean(
             KEY_FUZZY_PINYIN_ENABLED,
             KeyboardSettings.DEFAULT_FUZZY_PINYIN_ENABLED,
@@ -103,6 +109,13 @@ class KeyboardSettingsStore(context: Context) {
         saveBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, enabled)
     }
 
+    fun saveClipboardCapsuleEnabled(enabled: Boolean) {
+        saveBoolean(KEY_CLIPBOARD_CAPSULE_ENABLED, enabled)
+    }
+
+    fun saveQuickPasteStyle(style: QuickPasteStyle) {
+        preferences.edit().putString(KEY_QUICK_PASTE_STYLE, style.name).apply()
+    }
 
     fun saveFuzzyPinyinEnabled(enabled: Boolean) {
         saveBoolean(KEY_FUZZY_PINYIN_ENABLED, enabled)
@@ -145,6 +158,10 @@ class KeyboardSettingsStore(context: Context) {
         parseKeyboardLayoutMode(
             runCatching { preferences.getString(KEY_KEYBOARD_LAYOUT_MODE, null) }.getOrNull(),
         )
+    private fun loadQuickPasteStyle(): QuickPasteStyle =
+        parseQuickPasteStyle(
+            runCatching { preferences.getString(KEY_QUICK_PASTE_STYLE, null) }.getOrNull(),
+        )
 
     private fun loadOptionalFloat(key: String): Float? {
         if (!preferences.contains(key)) return null
@@ -174,6 +191,8 @@ class KeyboardSettingsStore(context: Context) {
         const val KEY_CHINESE_CANDIDATE_FONT_SCALE = "chinese_candidate_font_scale"
         const val KEY_SOUND_ENABLED = "key_sound_enabled"
         const val KEY_HAPTIC_FEEDBACK_ENABLED = "haptic_feedback_enabled"
+        const val KEY_CLIPBOARD_CAPSULE_ENABLED = "clipboard_capsule_enabled"
+        const val KEY_QUICK_PASTE_STYLE = "quick_paste_style"
         const val KEY_FUZZY_PINYIN_ENABLED = "fuzzy_pinyin_enabled"
         const val KEY_PINYIN_CORRECTION_ENABLED = "pinyin_correction_enabled"
         const val KEY_TRACKPAD_DRAG_MODE = "trackpad_drag_mode"
@@ -185,6 +204,9 @@ class KeyboardSettingsStore(context: Context) {
         internal fun parseKeyboardLayoutMode(stored: String?): KeyboardLayoutMode =
             KeyboardLayoutMode.entries.firstOrNull { it.name == stored }
                 ?: KeyboardSettings.DEFAULT_KEYBOARD_LAYOUT_MODE
+        internal fun parseQuickPasteStyle(stored: String?): QuickPasteStyle =
+            QuickPasteStyle.entries.firstOrNull { it.name == stored }
+                ?: KeyboardSettings.DEFAULT_QUICK_PASTE_STYLE
         internal fun parseChineseLayout(stored: String?): ChineseLayout? = when (stored) {
             VALUE_CHINESE_NONE -> null
             ChineseLayout.T9.name -> ChineseLayout.T9
@@ -207,6 +229,8 @@ class KeyboardSettingsStore(context: Context) {
         )
 
         private val FEATURE_KEYS = setOf(
+            KEY_CLIPBOARD_CAPSULE_ENABLED,
+            KEY_QUICK_PASTE_STYLE,
             KEY_FUZZY_PINYIN_ENABLED,
             KEY_PINYIN_CORRECTION_ENABLED,
             KEY_TRACKPAD_DRAG_MODE,

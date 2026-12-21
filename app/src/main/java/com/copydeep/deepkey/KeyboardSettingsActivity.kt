@@ -19,6 +19,7 @@ import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.ui.chrome.AppLocaleActivity
 import com.copydeep.deepkey.ui.chrome.IosScreenChrome
 import com.copydeep.deepkey.ui.chrome.KeyboardLayoutDialog
+import com.copydeep.deepkey.ui.chrome.QuickPasteStyleDialog
 import com.copydeep.deepkey.ui.chrome.TrackpadDragDialog
 import kotlin.math.roundToInt
 
@@ -92,6 +93,29 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
             read = { it.hapticFeedbackEnabled },
             save = { settingsStore.saveHapticFeedbackEnabled(it) },
         )
+        bindToggleRow(
+            rowId = R.id.setting_quick_paste_row,
+            titleId = R.id.setting_quick_paste_title,
+            checkId = R.id.setting_quick_paste_check,
+            read = { it.clipboardCapsuleEnabled },
+            save = { settingsStore.saveClipboardCapsuleEnabled(it) },
+        )
+        val quickPasteStyleRow = findViewById<View>(R.id.setting_quick_paste_style_row)
+        val quickPasteStyleValue = findViewById<TextView>(R.id.setting_quick_paste_style_value)
+        quickPasteStyleRow.setOnClickListener {
+            QuickPasteStyleDialog.show(this) {
+                val updated = settingsStore.load()
+                quickPasteStyleValue.setText(
+                    QuickPasteStyleDialog.titleResOf(updated.quickPasteStyle),
+                )
+                refreshResetAllState(updated)
+            }
+        }
+        settingsSyncs += { settings ->
+            quickPasteStyleValue.setText(
+                QuickPasteStyleDialog.titleResOf(settings.quickPasteStyle),
+            )
+        }
         bindToggleRow(
             rowId = R.id.setting_fuzzy_pinyin_row,
             titleId = R.id.setting_fuzzy_pinyin_title,

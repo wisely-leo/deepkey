@@ -30,8 +30,12 @@ import com.copydeep.deepkey.ime.prediction.FileUserHistory
 import com.copydeep.deepkey.ime.prediction.Suggestion
 import com.copydeep.deepkey.keyboard.KeyboardUiState
 import com.copydeep.deepkey.keyboard.KeyboardView
+import com.copydeep.deepkey.keyboard.clipboard.CapsuleInsetsCoordinator
+import com.copydeep.deepkey.keyboard.clipboard.ClipboardCapsuleView
+import com.copydeep.deepkey.keyboard.clipboard.ImeContainerLayout
 import com.copydeep.deepkey.keyboard.pack.HostKeyboardPackRegistry
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
+import com.copydeep.deepkey.keyboard.style.QuickPasteStyle
 import com.copydeep.deepkey.keyboard.style.TrackpadDragMode
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
 import com.copydeep.deepkey.keyboard.tuning.KeyboardTuning
@@ -83,6 +87,16 @@ internal class ImeRuntime(
     val activeCapabilities: KeyboardCapabilities get() = modeManager.activeCapabilities
     val currentSettings: KeyboardSettings get() = modeManager.currentSettings
 
+    val capsuleInsets = CapsuleInsetsCoordinator(
+        isDestroyed = { destroyed },
+        isKeyboardShown = { keyboardShown },
+        isCapsuleSettingEnabled = ::isCapsulePresentationEnabled,
+        isEditorCapsuleAllowed = {
+            editorContext?.fieldConfig?.allowsClipboardCapsule ?: true
+        },
+        pendingCapsuleText = { clipboard.pendingCapsuleText() },
+        consumePendingCapsule = { clipboard.consumePendingCapsule() },
+    )
     val modeManager: InputModeManager = InputModeManager(
         settingsStore = KeyboardSettingsStore(service),
         inputModeStore = InputModeStore(service),
@@ -221,7 +235,9 @@ internal class ImeRuntime(
         ioExecutor = HistorySaveScheduler::execute,
         viewProvider = { currentView },
         isKeyboardShown = { keyboardShown },
-        onCopied = { text -> clipboardPeek.onCopied(text) },
+        isCapsuleEnabled = { currentSettings.clipboardCapsuleEnabled },
+        onNewClip = ::onNewClipCaptured,
+        onCapsuleInvalidated = ::onPendingCapsuleInvalidated,
     )
 
     val rime: RimeController = RimeController(
@@ -349,17 +365,32 @@ internal class ImeRuntime(
             packRegistry = packRegistry,
         ).apply {
             listener = eventRouter
+            onBeforeShowToast = { capsuleInsets.onBeforeShowToast(isFullPageActive) }
+            onMetricsUpdated = { capsuleInsets.updateLayout(this) }
             setPack(targetPackId)
             theme = KeyboardTheme.from(service)
             setSettings(currentSettings)
         }
         currentView = view
+        val capsuleView = ClipboardCapsuleView(service, tuning).apply {
+            onPaste = eventRouter::onClipboardCapsulePaste
+            onDismiss = eventRouter::onClipboardCapsuleDismiss
+            onFeedback = { event -> view.feedback(event) }
+            onTouchableBoundsChanged = capsuleInsets::requestRelayoutIfIdle
+        }
+        val container = ImeContainerLayout(service, view, capsuleView)
+        capsuleInsets.attachViews(container, capsuleView)
         resources.ensurePredictor()
         view.setEmojiHistory(emojiHistory.sorted())
         if (currentSettings.chineseEnabled && activeCapabilities.usesComposingEngine) {
             resources.prepareChineseResources()
         }
-        return view
+        return container
+    }
+
+    /** Routes content-top/touchable insets so the floating capsule can extend above the keyboard. */
+    fun computeInsets(outInsets: InputMethodService.Insets) {
+        capsuleInsets.computeInsets(outInsets = outInsets, surface = currentView)
     }
 
     fun destroy() {
@@ -395,7 +426,31 @@ internal class ImeRuntime(
         editorContext?.profile?.allowsPersonalizedLearning == true
 
     /** True when the focused field may show text candidates at all. */
+    /** True when quick-paste is on and shown as the floating capsule rather than the strip chip. */
+    private fun isCapsulePresentationEnabled(): Boolean =
+        currentSettings.clipboardCapsuleEnabled &&
+            currentSettings.quickPasteStyle == QuickPasteStyle.CAPSULE
+
+    /** Routes a fresh copy to the configured presenter: strip chip (fork) or floating capsule (upstream). */
+    private fun onNewClipCaptured(text: String) {
+        when (currentSettings.quickPasteStyle) {
+            QuickPasteStyle.CAPSULE -> capsuleInsets.onNewClip(text, currentView)
+            QuickPasteStyle.CANDIDATE_STRIP -> clipboardPeek.onCopied(text)
+        }
+    }
+
+    /** The pending quick-paste offer became stale (clipboard cleared/replaced): clear both presenters. */
+    private fun onPendingCapsuleInvalidated() {
+        capsuleInsets.hide()
+        clipboardPeek.dismiss()
+    }
+
     private fun clipboardPeekEligible(): Boolean {
+        if (!currentSettings.clipboardCapsuleEnabled ||
+            currentSettings.quickPasteStyle != QuickPasteStyle.CANDIDATE_STRIP
+        ) {
+            return false
+        }
         val profile = editorContext?.profile ?: return false
         return if (activeCapabilities.usesComposingEngine) {
             profile.allowsChinese
@@ -568,6 +623,9 @@ internal class ImeRuntime(
 
         override fun activeDriver(): PackInputDriver = this@ImeRuntime.activeDriver()
         override fun switchNextKeyboard() = modeManager.onLanguageSwitch()
+        override fun hideCapsule() = capsuleInsets.hide()
+        override fun syncCapsuleVisibility(animate: Boolean) =
+            capsuleInsets.syncVisibility(currentView, animate = animate)
         override fun showFullPage(pageId: FullPageId) {
             when (pageId) {
                 FullPageId.EMOJI -> currentView?.showEmojiPage()
@@ -595,6 +653,7 @@ internal class ImeRuntime(
         override fun onClipboardDelete(tab: ClipboardTab, text: String) = clipboard.deleteItem(tab, text)
         override fun onClipboardFavorite(text: String) = clipboard.addFavorite(text)
         override fun onClipboardMoveFavorite(text: String, delta: Int) = clipboard.moveFavorite(text, delta)
+        override fun consumePendingCapsule() = clipboard.consumePendingCapsule()
         override fun commitDirect(text: String) = inputController.commit(text)
         override fun invalidateKaomojiRequest() = resources.invalidateKaomojiRequest()
         override fun exitKaomojiTransient() = resources.exitKaomojiTransient()
@@ -686,12 +745,14 @@ internal class ImeRuntime(
         override fun syncClipboardFromSystem() {
             clipboard.syncFromSystem(fromListener = false)
             clipboardPeek.onViewShown()
+            currentView?.let { capsuleInsets.syncVisibility(it, animate = false) }
         }
         override fun cancelExternalComposing() {
             activeDriver().onReset()
         }
         override fun onChineseInputFinishView() = chineseInput.onFinishInputView()
         override fun teardownTransientViewUi() {
+            capsuleInsets.hide()
             trackpadCursor.discard()
             resources.invalidateKaomojiRequest()
             currentView?.let { view ->
@@ -709,6 +770,7 @@ internal class ImeRuntime(
         override fun refreshThemeLayout() {
             val view = currentView ?: return
             view.theme = KeyboardTheme.from(service)
+            capsuleInsets.updateLayout(view)
         }
         override fun onFinishInputCleanup() {
             trackpadCursor.discard()
@@ -746,6 +808,21 @@ internal class ImeRuntime(
             }
             if (activeSchemaAffected && keyboardShown && activeCapabilities.usesComposingEngine) {
                 suggestions.refresh(refreshAutoCaps = false)
+            }
+            clipboard.onCapsuleSettingChanged(settings.clipboardCapsuleEnabled)
+            val useCapsule = settings.clipboardCapsuleEnabled &&
+                settings.quickPasteStyle == QuickPasteStyle.CAPSULE
+            capsuleInsets.onSettingChanged(useCapsule)
+            when {
+                !settings.clipboardCapsuleEnabled -> {
+                    clipboardPeek.dismiss()
+                    capsuleInsets.hide()
+                }
+                useCapsule -> {
+                    clipboardPeek.dismiss()
+                    capsuleInsets.syncVisibility(currentView, animate = true)
+                }
+                else -> capsuleInsets.hide()
             }
         }
 

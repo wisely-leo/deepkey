@@ -276,6 +276,9 @@ data class AnimationTuning(
     val toastReplaceFadeMs: Long = 80L,
     val toastHoldMs: Long = 1450L,
     val toastFadeOutMs: Long = 220L,
+    /** Floating quick-paste clipboard capsule fade-in and fade-out durations. */
+    val clipboardCapsuleFadeInMs: Long = 140L,
+    val clipboardCapsuleFadeOutMs: Long = 110L,
 )
 
 /**

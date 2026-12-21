@@ -38,6 +38,7 @@ import com.copydeep.deepkey.keyboard.candidate.CandidateLayoutStore
 import com.copydeep.deepkey.keyboard.candidate.CandidateTouchController
 import com.copydeep.deepkey.keyboard.candidate.QuickTypeFadeController
 import com.copydeep.deepkey.keyboard.candidate.StripMode
+import com.copydeep.deepkey.keyboard.clipboard.CapsuleHostSurface
 import com.copydeep.deepkey.keyboard.clipboard.ClipboardFullPage
 import com.copydeep.deepkey.keyboard.clipboard.ClipboardPageController
 import com.copydeep.deepkey.keyboard.clipboard.ClipboardPageLayout
@@ -91,7 +92,7 @@ class KeyboardView @JvmOverloads constructor(
     val tuning: KeyboardTuning = KeyboardTuning.Default,
     soundPlayerFactory: KeySoundPlayerFactory = KeySoundPlayers::createDefault,
     packRegistry: HostKeyboardPackRegistry = HostKeyboardPackRegistry(listOf(FallbackAsciiPack)),
-) : View(context, attrs), ClipboardViewGateway {
+) : View(context, attrs), ClipboardViewGateway, CapsuleHostSurface {
 
     /**
      * Unified two-channel event listener separating pack-specific input events
@@ -103,6 +104,10 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     var listener: Listener? = null
+    /** Invoked right before showing a floating capsule toast so co-located overlays can yield. */
+    var onBeforeShowToast: (() -> Unit)? = null
+    /** Invoked when window width or screen cutout offset updates [metrics] without a parent relayout. */
+    var onMetricsUpdated: (() -> Unit)? = null
     var theme: KeyboardTheme = KeyboardTheme.from(context)
         set(value) {
             field = value
@@ -186,6 +191,9 @@ class KeyboardView @JvmOverloads constructor(
         onFavoriteItem = { text -> listener?.onGlobalEvent(GlobalImeEvent.ClipboardFavorite(text)) },
         onMoveFavoriteItem = { text, delta -> listener?.onGlobalEvent(GlobalImeEvent.ClipboardMoveFavorite(text, delta)) },
         onCloseRequested = { closeClipboardPage() },
+        fullscreenStripProvider = { geometry.showsFullscreen26BottomStrip() },
+        onSwitchKeyboard = { listener?.onGlobalEvent(GlobalImeEvent.SwitchNextKeyboard) },
+        onHideKeyboard = { listener?.onGlobalEvent(GlobalImeEvent.HideKeyboard) },
     )
     internal val fullPageHost = FullPageHost(listOf(emojiFullPage, clipboardFullPage))
 
@@ -320,7 +328,10 @@ class KeyboardView @JvmOverloads constructor(
     val isEmojiPageActive: Boolean get() = fullPageHost.isActive(FullPageId.EMOJI)
     override val isClipboardPageActive: Boolean get() = fullPageHost.isActive(FullPageId.CLIPBOARD)
     override val chromeLanguageTag: String get() = activePack.capabilities.preferredLanguageTag
-    val isFullPageActive: Boolean get() = fullPageHost.isActive
+    override val surfaceView: View get() = this
+    override val currentMetrics: KeyboardMetrics get() = metrics
+    override val currentTheme: KeyboardTheme get() = theme
+    override val isFullPageActive: Boolean get() = fullPageHost.isActive
 
     val metrics: KeyboardMetrics get() = geometry.metrics
     val emojiPageLayout: EmojiPageLayout? get() = emojiFullPage.layout
@@ -581,12 +592,13 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     override fun showToast(message: String) {
+        onBeforeShowToast?.invoke()
         val popup = toastPopup
             ?: KeyboardToastPopup(this, handler, tuning.animation).also { toastPopup = it }
         popup.show(message, metrics, theme)
     }
 
-    fun dismissToast() {
+    override fun dismissToast() {
         toastPopup?.dismiss()
     }
 
@@ -768,6 +780,7 @@ class KeyboardView @JvmOverloads constructor(
                 windowLeftPx = screenLeft,
             )
         }
+        onMetricsUpdated?.invoke()
         if (wasTrackpad) onTrackpadEnded()
         if (wasDeleteRepeating) listener?.onPackEvent(PackKeyEvent.DeleteRepeatEnded)
         if (applyEnv && geometry.measuredHeightPx() != h) {

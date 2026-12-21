@@ -82,6 +82,15 @@
     <string name="setting_fuzzy_pinyin_sub">支持 zh/z、ch/c、sh/s 与 en/eng、in/ing</string>
     <string name="setting_pinyin_correction_title">拼音纠错</string>
     <string name="setting_pinyin_correction_sub">26 键全拼顺序打反、邻键按偏与连按纠错</string>
+    <string name="setting_quick_paste_title">快捷粘贴</string>
+    <string name="setting_quick_paste_sub">复制后在键盘上方提示快捷粘贴，密码输入框隐藏</string>
+    <string name="quick_paste_style_title">快捷粘贴样式</string>
+    <string name="quick_paste_style_sub">新复制内容的提示方式</string>
+    <string name="quick_paste_style_dialog_sub">二选一，两种样式共用同一套粘贴逻辑</string>
+    <string name="quick_paste_style_strip">候选栏</string>
+    <string name="quick_paste_style_strip_sub">复制内容在候选栏头部显示 15 秒，打字后消失</string>
+    <string name="quick_paste_style_capsule">悬浮胶囊</string>
+    <string name="quick_paste_style_capsule_sub">在键盘上方显示可点击的悬浮粘贴胶囊</string>
     <string name="settings_section_effects">效果</string>
     <string name="blur_toggle_title">背景模糊</string>
     <string name="blur_toggle_sub">仅 ColorOS、OPPO、一加、realme 生效</string>
