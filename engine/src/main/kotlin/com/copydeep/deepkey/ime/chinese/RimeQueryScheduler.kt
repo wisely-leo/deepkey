@@ -29,6 +29,8 @@ internal class RimeQueryScheduler(
     // Cross-thread coordination.
     private val querySeq = AtomicLong(0L)
     private val resetEpochSeq = AtomicLong(0L)
+    /** Bumped whenever the live buffer changes, so a queued preview cannot run stale. */
+    private val previewSeq = AtomicLong(0L)
     private val pendingQueryCount = AtomicInteger(0)
     private val closing = AtomicBoolean(false)
     private val sessionDestroyed = AtomicBoolean(false)
@@ -93,6 +95,45 @@ internal class RimeQueryScheduler(
     }
 
     inline fun <T> withNativeLock(block: () -> T): T = synchronized(nativeLock) { block() }
+
+    fun bumpPreviewSeq() {
+        previewSeq.incrementAndGet()
+    }
+
+    fun nextPreviewSeq(): Long = previewSeq.incrementAndGet()
+
+    fun isPreviewCurrent(seq: Long): Boolean =
+        !closing.get() && !sessionDestroyed.get() && previewSeq.get() == seq
+
+    /**
+     * Runs one throwaway preview query off the main thread on the same
+     * executor as regular queries. [computeLocked] runs under the native lock
+     * and must restore the live input before returning.
+     */
+    fun executePreview(
+        seq: Long,
+        computeLocked: () -> List<String>?,
+        deliverOnMain: (List<String>) -> Unit,
+    ): Boolean {
+        val worker = queryExecutor ?: return false
+        val main = mainExecutor ?: return false
+        try {
+            worker.execute {
+                if (!isPreviewCurrent(seq)) return@execute
+                val texts = synchronized(nativeLock) {
+                    if (!isPreviewCurrent(seq)) return@synchronized null
+                    computeLocked()
+                } ?: return@execute
+                if (!isPreviewCurrent(seq)) return@execute
+                main.execute {
+                    if (isPreviewCurrent(seq)) deliverOnMain(texts)
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            return false
+        }
+        return true
+    }
 
     fun invalidateNativeCacheLocked() {
         lastCompletedSeq = 0L

@@ -7,7 +7,6 @@ import com.copydeep.deepkey.core.tuning.KeyboardStrings
 import java.io.File
 import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -77,11 +76,7 @@ class ClipboardCoordinatorTest {
         scheduler: ImmediateScheduler = ImmediateScheduler(),
         view: FakeViewGateway = FakeViewGateway(),
         keyboardShown: () -> Boolean = { true },
-        capsuleEnabled: () -> Boolean = { true },
-        onNewClip: (String) -> Unit = {},
-        onCapsuleInvalidated: () -> Unit = {},
-        nowElapsedMs: () -> Long = { 10_000L },
-        nowWallMs: () -> Long = { 100_000L },
+        onCopied: (String) -> Unit = {},
     ): ClipboardCoordinator = ClipboardCoordinator(
         clipboardSource = source,
         scheduler = scheduler,
@@ -89,42 +84,28 @@ class ClipboardCoordinatorTest {
         historyFile = file,
         viewProvider = { view },
         isKeyboardShown = keyboardShown,
-        isCapsuleEnabled = capsuleEnabled,
-        onNewClip = onNewClip,
-        onCapsuleInvalidated = onCapsuleInvalidated,
-        nowElapsedMs = nowElapsedMs,
-        nowWallMs = nowWallMs,
+        onCopied = onCopied,
     )
 
     @Test
-    fun listenerCapturesFreshClipNotifiesCapsuleAndUpdatesActiveClipboardPage() {
+    fun listenerCapturesFreshClipAndUpdatesActiveClipboardPage() {
         val source = FakeClipboardSource()
         val view = FakeViewGateway().apply { isClipboardPageActive = true }
         val notified = mutableListOf<String>()
-        var invalidated = 0
         val coordinator = createCoordinator(
             source = source,
             view = view,
-            onNewClip = { notified += it },
-            onCapsuleInvalidated = { invalidated++ },
+            onCopied = { notified += it },
         ).apply { attach() }
-
         source.fireClipChanged("OTP 482910", timestamp = 99_500L)
-
         assertEquals(listOf("OTP 482910"), notified)
-        assertEquals("OTP 482910", coordinator.pendingCapsuleText())
         assertEquals(listOf("OTP 482910"), view.recent)
-
         // Duplicate notification with same text and timestamp is ignored.
         source.fireClipChanged("OTP 482910", timestamp = 99_500L)
         assertEquals(1, notified.size)
-
-        // Sensitive / cleared system clip drops dedup and invalidates pending capsule.
+        // Sensitive / cleared system clip drops dedup so re-copying the earlier text is captured again.
         source.fireClipChanged(null, timestamp = 0L)
-        assertNull(coordinator.pendingCapsuleText())
-        assertEquals(1, invalidated)
-
-        // Re-copying the earlier text after a sensitive clip is captured again.
+        assertEquals(listOf("OTP 482910"), view.recent)
         source.fireClipChanged("OTP 482910", timestamp = 100_000L)
         assertEquals(listOf("OTP 482910", "OTP 482910"), notified)
         coordinator.close()
@@ -146,19 +127,15 @@ class ClipboardCoordinatorTest {
             file = file,
             source = source,
             scheduler = scheduler,
-            onNewClip = { notified += it },
+            onCopied = { notified += it },
         )
-
         // Invoked before disk hydration completes: deferred until hydration drains.
         coordinator.syncFromSystem(fromListener = false)
         assertEquals(emptyList<String>(), notified)
-
         scheduler.defer = false
         scheduler.drain()
-
-        // Persisted clip matches system clipboard -> must NOT fire a spurious capsule.
+        // Persisted clip matches system clipboard -> must NOT fire a spurious onCopied.
         assertEquals(emptyList<String>(), notified)
-        assertNull(coordinator.pendingCapsuleText())
         coordinator.close()
     }
 
@@ -169,35 +146,24 @@ class ClipboardCoordinatorTest {
             isClipboardPageActive = true
             chromeLanguageTag = KeyboardStrings.LANG_ZH
         }
-        var invalidated = 0
         val coordinator = createCoordinator(
             source = source,
             view = view,
-            onCapsuleInvalidated = { invalidated++ },
         ).apply { attach() }
-
         source.fireClipChanged("item-1", timestamp = 99_000L)
         source.fireClipChanged("item-2", timestamp = 99_500L)
-        assertEquals("item-2", coordinator.pendingCapsuleText())
-
         coordinator.addFavorite("item-1")
         assertEquals(listOf("item-1"), view.favorites)
         assertEquals(KeyboardStrings.CHINESE.clipboardToastFavorited, view.toasts.last())
-
         coordinator.addFavorite("item-1")
         assertEquals(KeyboardStrings.CHINESE.clipboardToastAlreadyFavorited, view.toasts.last())
 
         coordinator.addFavorite("item-2")
         coordinator.moveFavorite("item-2", delta = -1)
         assertEquals(listOf("item-2", "item-1"), view.favorites)
-
-        // Deleting recent item matching pending capsule consumes & invalidates capsule.
         coordinator.deleteItem(ClipboardTab.RECENT, "item-2")
-        assertNull(coordinator.pendingCapsuleText())
-        assertEquals(1, invalidated)
         assertEquals(listOf("item-1"), view.recent)
         assertEquals(KeyboardStrings.CHINESE.clipboardToastDeleted, view.toasts.last())
-
         coordinator.clearTab(ClipboardTab.RECENT)
         assertEquals(emptyList<String>(), view.recent)
         assertEquals(KeyboardStrings.CHINESE.clipboardToastCleared, view.toasts.last())
@@ -212,17 +178,13 @@ class ClipboardCoordinatorTest {
         val coordinator = createCoordinator(
             source = source,
             view = view,
-            onNewClip = { notified += it },
+            onCopied = { notified += it },
         ).apply { attach() }
-
         source.fireClipChanged("persist-me", timestamp = 99_500L)
         assertEquals(1, notified.size)
-
         coordinator.clearAllSync()
         coordinator.onClearedAllOnMain()
         assertEquals(emptyList<String>(), view.recent)
-        assertNull(coordinator.pendingCapsuleText())
-
         // Re-syncing while the same clip is still on the system clipboard does not resurrect it.
         coordinator.syncFromSystem(fromListener = false)
         assertEquals(emptyList<String>(), view.recent)
@@ -231,25 +193,22 @@ class ClipboardCoordinatorTest {
     }
 
     @Test
-    fun replacingClipThatFailsFreshnessInvalidatesPriorPendingCapsule() {
+    fun focusSyncCapturesClipThatSilentlyReplacedTheTrackedOne() {
         val source = FakeClipboardSource()
-        var invalidated = 0
+        val copied = mutableListOf<String>()
         val coordinator = createCoordinator(
             source = source,
-            onCapsuleInvalidated = { invalidated++ },
-            nowWallMs = { 1_000_000L },
+            onCopied = { copied += it },
         ).apply { attach() }
-
         source.fireClipChanged("fresh-first", timestamp = 999_000L)
-        assertEquals("fresh-first", coordinator.pendingCapsuleText())
-        assertEquals(0, invalidated)
-
-        // Focus sync observes a different system clip with no valid fresh timestamp.
-        source.current = SystemClipboardSource.Clip("newer-stale-clip", timestamp = 0L)
+        assertEquals(listOf("fresh-first"), copied)
+        // Focus sync observes a different system clip after the listener missed it.
+        source.current = SystemClipboardSource.Clip("newer-clip", timestamp = 999_500L)
         coordinator.syncFromSystem(fromListener = false)
-
-        assertNull(coordinator.pendingCapsuleText())
-        assertEquals(1, invalidated)
+        assertEquals(listOf("fresh-first", "newer-clip"), copied)
+        // A second focus sync with the same clip stays a no-op.
+        coordinator.syncFromSystem(fromListener = false)
+        assertEquals(2, copied.size)
         coordinator.close()
     }
 }

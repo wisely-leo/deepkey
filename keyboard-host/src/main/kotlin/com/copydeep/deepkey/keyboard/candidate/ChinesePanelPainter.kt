@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import com.copydeep.deepkey.keyboard.KeyboardMetrics
 import com.copydeep.deepkey.keyboard.theme.KeyShapePaths
+import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyboardPaints
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
 import kotlin.math.max
@@ -36,6 +37,7 @@ internal class ChinesePanelPainter(
         panelHeightPx: Float = metrics.bottomAreaTopPx,
         headerHeightPx: Float = metrics.suggestionBarHeightPx,
         rowHeightPx: Float = metrics.panel.rowHeightPx,
+        backgroundAlpha: Int = 255,
     ) {
         if (layout.cells.isEmpty()) return
         val panelHeight = panelHeightPx
@@ -54,7 +56,7 @@ internal class ChinesePanelPainter(
         // content block, using theme.panelBackground; side gutters keep the
         // keyboard background.
         paints.fill.style = Paint.Style.FILL
-        paints.fill.color = theme.panelBackground
+        paints.fill.color = KeyboardBackdrop.withAlpha(theme.panelBackground, backgroundAlpha)
         canvas.drawRect(
             metrics.contentLeftPx,
             0f,

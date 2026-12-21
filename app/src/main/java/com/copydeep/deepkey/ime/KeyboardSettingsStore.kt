@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.copydeep.deepkey.keyboard.style.ChineseLayout
 import com.copydeep.deepkey.keyboard.style.FeedbackSettings
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
+import com.copydeep.deepkey.keyboard.style.TrackpadDragMode
 
 /**
  * Local-only persistence for [KeyboardSettings]. Shares the `keyboard`
@@ -27,10 +28,6 @@ class KeyboardSettingsStore(context: Context) {
             KEY_HAPTIC_FEEDBACK_ENABLED,
             FeedbackSettings.DEFAULT_HAPTIC_FEEDBACK_ENABLED,
         ),
-        clipboardCapsuleEnabled = loadBoolean(
-            KEY_CLIPBOARD_CAPSULE_ENABLED,
-            KeyboardSettings.DEFAULT_CLIPBOARD_CAPSULE_ENABLED,
-        ),
         fuzzyPinyinEnabled = loadBoolean(
             KEY_FUZZY_PINYIN_ENABLED,
             KeyboardSettings.DEFAULT_FUZZY_PINYIN_ENABLED,
@@ -38,6 +35,11 @@ class KeyboardSettingsStore(context: Context) {
         pinyinCorrectionEnabled = loadBoolean(
             KEY_PINYIN_CORRECTION_ENABLED,
             KeyboardSettings.DEFAULT_PINYIN_CORRECTION_ENABLED,
+        ),
+        trackpadDragMode = loadTrackpadDragMode(),
+        colorOSBlurEnabled = loadBoolean(
+            KEY_COLOROS_BLUR_ENABLED,
+            KeyboardSettings.DEFAULT_COLOROS_BLUR_ENABLED,
         ),
     ).sanitized()
 
@@ -99,9 +101,6 @@ class KeyboardSettingsStore(context: Context) {
         saveBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, enabled)
     }
 
-    fun saveClipboardCapsuleEnabled(enabled: Boolean) {
-        saveBoolean(KEY_CLIPBOARD_CAPSULE_ENABLED, enabled)
-    }
 
     fun saveFuzzyPinyinEnabled(enabled: Boolean) {
         saveBoolean(KEY_FUZZY_PINYIN_ENABLED, enabled)
@@ -109,6 +108,12 @@ class KeyboardSettingsStore(context: Context) {
 
     fun savePinyinCorrectionEnabled(enabled: Boolean) {
         saveBoolean(KEY_PINYIN_CORRECTION_ENABLED, enabled)
+    }
+    fun saveTrackpadDragMode(mode: TrackpadDragMode) {
+        preferences.edit().putString(KEY_TRACKPAD_DRAG_MODE, mode.name).apply()
+    }
+    fun saveColorOSBlurEnabled(enabled: Boolean) {
+        saveBoolean(KEY_COLOROS_BLUR_ENABLED, enabled)
     }
 
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
@@ -126,6 +131,10 @@ class KeyboardSettingsStore(context: Context) {
 
     private fun loadBoolean(key: String, default: Boolean): Boolean =
         runCatching { preferences.getBoolean(key, default) }.getOrDefault(default)
+    private fun loadTrackpadDragMode(): TrackpadDragMode =
+        parseTrackpadDragMode(
+            runCatching { preferences.getString(KEY_TRACKPAD_DRAG_MODE, null) }.getOrNull(),
+        )
 
     private fun loadOptionalFloat(key: String): Float? {
         if (!preferences.contains(key)) return null
@@ -155,10 +164,14 @@ class KeyboardSettingsStore(context: Context) {
         const val KEY_CHINESE_CANDIDATE_FONT_SCALE = "chinese_candidate_font_scale"
         const val KEY_SOUND_ENABLED = "key_sound_enabled"
         const val KEY_HAPTIC_FEEDBACK_ENABLED = "haptic_feedback_enabled"
-        const val KEY_CLIPBOARD_CAPSULE_ENABLED = "clipboard_capsule_enabled"
         const val KEY_FUZZY_PINYIN_ENABLED = "fuzzy_pinyin_enabled"
         const val KEY_PINYIN_CORRECTION_ENABLED = "pinyin_correction_enabled"
+        const val KEY_TRACKPAD_DRAG_MODE = "trackpad_drag_mode"
+        const val KEY_COLOROS_BLUR_ENABLED = "coloros_blur_enabled"
 
+        internal fun parseTrackpadDragMode(stored: String?): TrackpadDragMode =
+            TrackpadDragMode.entries.firstOrNull { it.name == stored }
+                ?: KeyboardSettings.DEFAULT_TRACKPAD_DRAG_MODE
         internal fun parseChineseLayout(stored: String?): ChineseLayout? = when (stored) {
             VALUE_CHINESE_NONE -> null
             ChineseLayout.T9.name -> ChineseLayout.T9
@@ -180,9 +193,10 @@ class KeyboardSettingsStore(context: Context) {
         )
 
         private val FEATURE_KEYS = setOf(
-            KEY_CLIPBOARD_CAPSULE_ENABLED,
             KEY_FUZZY_PINYIN_ENABLED,
             KEY_PINYIN_CORRECTION_ENABLED,
+            KEY_TRACKPAD_DRAG_MODE,
+            KEY_COLOROS_BLUR_ENABLED,
         )
 
         private val ALL_KEYS = setOf(KEY_CHINESE_LAYOUT) + APPEARANCE_KEYS + FEEDBACK_KEYS + FEATURE_KEYS

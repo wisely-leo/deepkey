@@ -61,12 +61,14 @@ data class KeyboardSettings(
     val keySoundEnabled: Boolean = FeedbackSettings.DEFAULT_KEY_SOUND_ENABLED,
     /** Whether key-press haptic feedback is enabled (default on). */
     val hapticFeedbackEnabled: Boolean = FeedbackSettings.DEFAULT_HAPTIC_FEEDBACK_ENABLED,
-    /** Whether the floating quick-paste clipboard capsule is enabled (default on). */
-    val clipboardCapsuleEnabled: Boolean = DEFAULT_CLIPBOARD_CAPSULE_ENABLED,
     /** Whether bidirectional Chinese fuzzy pinyin matching is enabled (default on). */
     val fuzzyPinyinEnabled: Boolean = DEFAULT_FUZZY_PINYIN_ENABLED,
     /** Whether 26-key Chinese fallback pinyin typo correction is enabled (default on). */
     val pinyinCorrectionEnabled: Boolean = DEFAULT_PINYIN_CORRECTION_ENABLED,
+    /** Space-bar trackpad drag style (off by default). */
+    val trackpadDragMode: TrackpadDragMode = DEFAULT_TRACKPAD_DRAG_MODE,
+    /** Whether the ColorOS-style glass blur sits behind the keyboard (default on). */
+    val colorOSBlurEnabled: Boolean = DEFAULT_COLOROS_BLUR_ENABLED,
 ) {
     /** True when either Chinese QWERTY or Chinese T9 is enabled. */
     val chineseEnabled: Boolean
@@ -104,11 +106,12 @@ data class KeyboardSettings(
         keySoundEnabled != FeedbackSettings.DEFAULT_KEY_SOUND_ENABLED ||
             hapticFeedbackEnabled != FeedbackSettings.DEFAULT_HAPTIC_FEEDBACK_ENABLED
 
-    /** True when any feature toggle (quick paste, fuzzy pinyin, pinyin correction) differs from its default. */
+    /** True when any feature toggle (fuzzy pinyin, pinyin correction) differs from its default. */
     fun hasCustomizedFeatures(): Boolean =
-        clipboardCapsuleEnabled != DEFAULT_CLIPBOARD_CAPSULE_ENABLED ||
-            fuzzyPinyinEnabled != DEFAULT_FUZZY_PINYIN_ENABLED ||
-            pinyinCorrectionEnabled != DEFAULT_PINYIN_CORRECTION_ENABLED
+        fuzzyPinyinEnabled != DEFAULT_FUZZY_PINYIN_ENABLED ||
+            pinyinCorrectionEnabled != DEFAULT_PINYIN_CORRECTION_ENABLED ||
+            trackpadDragMode != DEFAULT_TRACKPAD_DRAG_MODE ||
+            colorOSBlurEnabled != DEFAULT_COLOROS_BLUR_ENABLED
 
     /** True when any feedback or feature toggle differs from its default. */
     fun hasCustomizedInteraction(): Boolean =
@@ -149,9 +152,10 @@ data class KeyboardSettings(
     )
 
     companion object {
-        const val DEFAULT_CLIPBOARD_CAPSULE_ENABLED = true
         const val DEFAULT_FUZZY_PINYIN_ENABLED = true
         const val DEFAULT_PINYIN_CORRECTION_ENABLED = true
+        const val DEFAULT_COLOROS_BLUR_ENABLED = true
+        val DEFAULT_TRACKPAD_DRAG_MODE = TrackpadDragMode.NONE
 
         val Default = KeyboardSettings()
 

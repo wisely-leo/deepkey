@@ -11,6 +11,7 @@ import com.copydeep.deepkey.keyboard.KeyboardMetrics
 import com.copydeep.deepkey.keyboard.core.DelayedTapFeedback
 import com.copydeep.deepkey.keyboard.core.DelayedTimer
 import com.copydeep.deepkey.keyboard.core.DragAxis
+import com.copydeep.deepkey.keyboard.core.FlingScroller
 import com.copydeep.deepkey.keyboard.core.FullPageMetrics
 import com.copydeep.deepkey.keyboard.core.FeedbackEvent
 import com.copydeep.deepkey.keyboard.core.FloatValueAnimator
@@ -69,7 +70,8 @@ class ClipboardPageController(private val host: Host) {
     private var isTabDragging = false
     private var downIndex = -1
     private var isPageDragging = false
-    private var verticalDrag = false
+    private var isGridScrolling = false
+    private val scrollByTab = FloatArray(ClipboardTab.entries.size)
     private val longPressTimer = DelayedTimer(host.handler)
     private val tapFeedback = DelayedTapFeedback(
         handler = host.handler,
@@ -77,6 +79,17 @@ class ClipboardPageController(private val host: Host) {
         onTrigger = { host.feedback(FeedbackEvent.HAPTIC_TAP) },
     )
     private val settleAnimator = FloatValueAnimator()
+    private val gridFling = FlingScroller(
+        view = host.hostView,
+        handler = host.handler,
+        axis = FlingScroller.Axis.VERTICAL,
+        fallbackFrameMs = host.tuning.animation.flingFrameMs,
+        gestures = host.tuning.gestures,
+        onScrollUpdate = { scroll ->
+            scrollByTab[activeTab.ordinal] = scroll
+            host.invalidate()
+        },
+    )
 
     private var pageTracker: VelocityTracker? = null
     private val minFlingVelocity: Float
@@ -98,13 +111,24 @@ class ClipboardPageController(private val host: Host) {
 
     private val layout: ClipboardPageLayout? get() = host.layout
 
+    private fun scrollFor(tab: ClipboardTab): Float = scrollByTab[tab.ordinal]
+
+    private fun clampAllScrolls() {
+        val currentLayout = layout ?: return
+        for (tab in ClipboardTab.entries) {
+            scrollByTab[tab.ordinal] = currentLayout.clampScroll(tab, scrollByTab[tab.ordinal])
+        }
+    }
+
     fun resetForEntry(tab: ClipboardTab = ClipboardTab.RECENT) {
         activeTab = tab
+        scrollByTab.fill(0f)
         cancel()
     }
 
     fun selectTab(tab: ClipboardTab) {
         if (viewer.isOpen) return
+        gridFling.stop()
         menu.dismiss()
         confirm.dismiss()
         settleAnimator.cancel()
@@ -118,6 +142,8 @@ class ClipboardPageController(private val host: Host) {
         longPressTimer.cancel()
         tapFeedback.cancel()
         settleAnimator.cancel()
+        gridFling.reset()
+        clampAllScrolls()
         menu.dismiss()
         confirm.dismiss()
         viewer.cancel()
@@ -131,6 +157,8 @@ class ClipboardPageController(private val host: Host) {
         longPressTimer.cancel()
         tapFeedback.cancel()
         settleAnimator.cancel()
+        gridFling.stop()
+        clampAllScrolls()
         menu.dismiss()
         confirm.cancelTouch()
         viewer.cancelTouch()
@@ -143,6 +171,8 @@ class ClipboardPageController(private val host: Host) {
         longPressTimer.cancel()
         tapFeedback.cancel()
         settleAnimator.cancel()
+        gridFling.reset()
+        clampAllScrolls()
         menu.dismiss()
         confirm.cancelTouch()
         viewer.onMetricsChanged()
@@ -160,6 +190,8 @@ class ClipboardPageController(private val host: Host) {
         downIndex = -1
         if (!viewer.isOpen) {
             settleAnimator.cancel()
+            gridFling.stop()
+            clampAllScrolls()
             resetGridTouch()
             dragOffsetPx = 0f
         } else {
@@ -178,6 +210,8 @@ class ClipboardPageController(private val host: Host) {
         val strings = KeyboardStrings.locale(languageTag)
         state.activeTab = activeTab
         state.dragOffsetPx = dragOffsetPx
+        state.gridScrollFavoritesPx = scrollFor(ClipboardTab.FAVORITES)
+        state.gridScrollRecentPx = scrollFor(ClipboardTab.RECENT)
         state.pressedIndex = pressedIndex
         state.viewingText = viewer.viewingText
         state.viewerScrollPx = viewer.scrollPx
@@ -237,6 +271,8 @@ class ClipboardPageController(private val host: Host) {
     private fun handleGridDown(event: MotionEvent) {
         if (pointerId >= 0) return
         settleAnimator.cancel()
+        gridFling.stop()
+        clampAllScrolls()
         val idx = event.actionIndex
         pointerId = event.getPointerId(idx)
         val x = event.getX(idx)
@@ -244,7 +280,7 @@ class ClipboardPageController(private val host: Host) {
         downX = x
         downY = y
         isPageDragging = false
-        verticalDrag = false
+        isGridScrolling = false
         tapFeedback.cancel()
         dragOffsetPx = 0f
 
@@ -279,7 +315,7 @@ class ClipboardPageController(private val host: Host) {
         downIndex = if (controlPress.isActive) {
             -1
         } else {
-            currentLayout?.indexAt(activeTab, x, y) ?: -1
+            currentLayout?.indexAt(activeTab, x, y, scrollFor(activeTab)) ?: -1
         }
         pressedIndex = downIndex
         when {
@@ -326,18 +362,51 @@ class ClipboardPageController(private val host: Host) {
         }
 
         pageTracker?.addMovement(event)
-        if (verticalDrag) return
+        gridFling.addMovement(event)
+        if (isGridScrolling) {
+            val currentLayout = layout
+            if (currentLayout != null) {
+                val viewport = pageMetrics.gridHeightPx
+                val next = gridFling.dragTo(
+                    coordPx = y,
+                    maxScrollPx = currentLayout.maxScrollPx(activeTab),
+                    viewportSpanPx = viewport,
+                )
+                if (next != scrollFor(activeTab)) {
+                    scrollByTab[activeTab.ordinal] = next
+                    host.invalidate()
+                }
+            }
+            return
+        }
         val dx = x - downX
         val dy = y - downY
         val slop = host.moveSlopPx
         if (!isPageDragging) {
             when (resolveDragAxis(dx, dy, slop)) {
                 DragAxis.VERTICAL -> {
-                    verticalDrag = true
+                    isGridScrolling = true
                     pressedIndex = -1
                     downIndex = -1
                     tapFeedback.cancel()
                     longPressTimer.cancel()
+                    val currentLayout = layout
+                    if (currentLayout != null) {
+                        val viewport = pageMetrics.gridHeightPx
+                        val maxScroll = currentLayout.maxScrollPx(activeTab)
+                        gridFling.beginDrag(
+                            currentScrollPx = scrollFor(activeTab),
+                            downCoordPx = downY,
+                            currentCoordPx = y,
+                            slopPx = slop,
+                            maxScrollPx = maxScroll,
+                            viewportSpanPx = viewport,
+                        )
+                        val next = gridFling.dragTo(y, maxScroll, viewport)
+                        if (next != scrollFor(activeTab)) {
+                            scrollByTab[activeTab.ordinal] = next
+                        }
+                    }
                     host.invalidate()
                     return
                 }
@@ -362,7 +431,7 @@ class ClipboardPageController(private val host: Host) {
         }
 
         if (downIndex < 0) return
-        val cell = layout?.indexAt(activeTab, x, y) ?: -1
+        val cell = layout?.indexAt(activeTab, x, y, scrollFor(activeTab)) ?: -1
         val nextPressed = if (pressedIndex >= 0 && cell == downIndex) downIndex else -1
         if (nextPressed != pressedIndex) {
             pressedIndex = nextPressed
@@ -394,17 +463,21 @@ class ClipboardPageController(private val host: Host) {
         }
         val wasTabDragging = isTabDragging
         val wasDragging = isPageDragging
-        val wasVerticalDrag = verticalDrag
+        val wasGridScrolling = isGridScrolling
         val commitIndex = if (pressedIndex == downIndex) downIndex else -1
-        if (!wasControl && !wasTabDragging) pageTracker?.addMovement(event)
+        if (!wasControl && !wasTabDragging) {
+            pageTracker?.addMovement(event)
+            gridFling.addMovement(event)
+        }
         val vx = if (wasDragging) computePageVelocityX(id) else 0f
+        val vy = if (wasGridScrolling) gridFling.dominantAxisVelocity(id) else 0f
 
         longPressTimer.cancel()
         val shouldTapCommit = !wasControl && !wasTabDragging && !wasDragging &&
-            !wasVerticalDrag && commitIndex >= 0
+            !wasGridScrolling && commitIndex >= 0
         val tappedEntry = if (shouldTapCommit &&
             currentLayout != null &&
-            currentLayout.indexAt(activeTab, x, y) == commitIndex
+            currentLayout.indexAt(activeTab, x, y, scrollFor(activeTab)) == commitIndex
         ) {
             currentLayout.itemsFor(activeTab).getOrNull(commitIndex)
         } else {
@@ -425,7 +498,19 @@ class ClipboardPageController(private val host: Host) {
             }
             wasTabDragging -> Unit
             wasDragging -> settlePageDrag(dragOffsetPx, vx)
+            wasGridScrolling -> if (currentLayout != null) {
+                gridFling.endDrag(
+                    currentScrollPx = scrollFor(activeTab),
+                    velocityPxPerSec = vy,
+                    maxScrollPx = currentLayout.maxScrollPx(activeTab),
+                    viewportSpanPx = pageMetrics.gridHeightPx,
+                )
+            }
             tappedEntry != null -> host.onEntrySelected(tappedEntry)
+            currentLayout != null -> gridFling.springBackIfOverscrolled(
+                scrollFor(activeTab),
+                currentLayout.maxScrollPx(activeTab),
+            )
         }
         host.invalidate()
     }
@@ -443,13 +528,14 @@ class ClipboardPageController(private val host: Host) {
 
     private fun resetGridTouch() {
         recyclePageTracker()
+        gridFling.recycleTracker()
         pointerId = -1
         controlPress.reset()
         isTabDragging = false
         downIndex = -1
         pressedIndex = -1
         isPageDragging = false
-        verticalDrag = false
+        isGridScrolling = false
         tapFeedback.cancel()
     }
 
@@ -460,7 +546,7 @@ class ClipboardPageController(private val host: Host) {
                 downIndex == index &&
                 pressedIndex == index &&
                 !isPageDragging &&
-                !verticalDrag &&
+                !isGridScrolling &&
                 !isTabDragging &&
                 !controlPress.isActive &&
                 !menu.isOpen &&
@@ -470,23 +556,27 @@ class ClipboardPageController(private val host: Host) {
 
     private fun scheduleLongPress(tab: ClipboardTab, index: Int) {
         longPressTimer.schedule(host.tuning.gestures.longPressMs) {
-            if (pointerId < 0 || activeTab != tab || downIndex != index || isPageDragging) {
+            if (pointerId < 0 || activeTab != tab || downIndex != index || isPageDragging ||
+                isGridScrolling
+            ) {
                 return@schedule
             }
             if (controlPress.isActive || isTabDragging || pressedIndex != index) {
                 return@schedule
             }
             val activePointer = pointerId
-            if (!menu.open(tab, index, activePointer)) return@schedule
+            if (!menu.open(tab, index, activePointer, scrollFor(tab))) return@schedule
             tapFeedback.markHandled()
             pressedIndex = -1
             recyclePageTracker()
+            gridFling.recycleTracker()
         }
     }
 
     private fun startPageTracking(event: MotionEvent) {
         recyclePageTracker()
         pageTracker = VelocityTracker.obtain().also { it.addMovement(event) }
+        gridFling.startTracking(event)
     }
 
     private fun computePageVelocityX(id: Int): Float {
@@ -571,4 +661,6 @@ class ClipboardPageController(private val host: Host) {
     fun viewingTextForTest(): String? = viewer.viewingText
 
     fun viewerScrollPxForTest(): Float = viewer.scrollPx
+
+    fun gridScrollPxForTest(tab: ClipboardTab = activeTab): Float = scrollFor(tab)
 }

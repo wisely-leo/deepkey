@@ -15,8 +15,10 @@ import com.copydeep.deepkey.keyboard.style.KeyboardEnvironment
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
 import com.copydeep.deepkey.keyboard.style.LandscapeStyle
 import com.copydeep.deepkey.keyboard.style.PortraitStyle
+import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.ui.chrome.AppLocaleActivity
 import com.copydeep.deepkey.ui.chrome.IosScreenChrome
+import com.copydeep.deepkey.ui.chrome.TrackpadDragDialog
 import kotlin.math.roundToInt
 
 /**
@@ -90,13 +92,6 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
             save = { settingsStore.saveHapticFeedbackEnabled(it) },
         )
         bindToggleRow(
-            rowId = R.id.setting_quick_paste_row,
-            titleId = R.id.setting_quick_paste_title,
-            checkId = R.id.setting_quick_paste_check,
-            read = { it.clipboardCapsuleEnabled },
-            save = { settingsStore.saveClipboardCapsuleEnabled(it) },
-        )
-        bindToggleRow(
             rowId = R.id.setting_fuzzy_pinyin_row,
             titleId = R.id.setting_fuzzy_pinyin_title,
             checkId = R.id.setting_fuzzy_pinyin_check,
@@ -110,6 +105,33 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
             read = { it.pinyinCorrectionEnabled },
             save = { settingsStore.savePinyinCorrectionEnabled(it) },
         )
+        // Hides the blur card entirely on ROMs without the ColorOS private API.
+        if (!KeyboardBackdrop.isSupported()) {
+            findViewById<View>(R.id.settings_blur_section).visibility = View.GONE
+            findViewById<View>(R.id.settings_blur_card).visibility = View.GONE
+        } else {
+            bindToggleRow(
+                rowId = R.id.setting_coloros_blur_row,
+                titleId = R.id.setting_coloros_blur_title,
+                checkId = R.id.setting_coloros_blur_check,
+                read = { it.colorOSBlurEnabled },
+                save = { settingsStore.saveColorOSBlurEnabled(it) },
+            )
+        }
+        val trackpadDragRow = findViewById<View>(R.id.trackpad_drag_row)
+        val trackpadDragValue = findViewById<TextView>(R.id.trackpad_drag_value)
+        trackpadDragRow.setOnClickListener {
+            TrackpadDragDialog.show(this) {
+                val updated = settingsStore.load()
+                trackpadDragValue.setText(
+                    TrackpadDragDialog.titleResOf(updated.trackpadDragMode),
+                )
+                refreshResetAllState(updated)
+            }
+        }
+        settingsSyncs += { settings ->
+            trackpadDragValue.setText(TrackpadDragDialog.titleResOf(settings.trackpadDragMode))
+        }
     }
 
     private fun bindToggleRow(

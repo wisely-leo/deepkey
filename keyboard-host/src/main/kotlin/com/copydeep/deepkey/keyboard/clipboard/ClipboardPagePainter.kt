@@ -14,6 +14,7 @@ import com.copydeep.deepkey.keyboard.core.FullPageBottomBar
 import com.copydeep.deepkey.keyboard.style.ClipboardPageSpec
 import com.copydeep.deepkey.keyboard.theme.KeyCapMetrics
 import com.copydeep.deepkey.keyboard.theme.KeyIcons
+import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyboardPaints
 import com.copydeep.deepkey.keyboard.theme.KeyboardText
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
@@ -24,6 +25,8 @@ import kotlin.math.min
 internal class ClipboardRenderState(
     var activeTab: ClipboardTab = ClipboardTab.RECENT,
     var dragOffsetPx: Float = 0f,
+    var gridScrollFavoritesPx: Float = 0f,
+    var gridScrollRecentPx: Float = 0f,
     var pressedIndex: Int = -1,
     var viewingText: String? = null,
     var viewerScrollPx: Float = 0f,
@@ -80,10 +83,11 @@ internal class ClipboardPagePainter(private val paints: KeyboardPaints) {
         theme: KeyboardTheme,
         layout: ClipboardPageLayout,
         state: ClipboardRenderState,
+        backgroundAlpha: Int = 255,
     ) {
         val metrics = keyboardMetrics.fullPage
         val cap = keyboardMetrics.appearance.cap
-        canvas.drawColor(theme.emojiBackground)
+        canvas.drawColor(KeyboardBackdrop.withAlpha(theme.emojiBackground, backgroundAlpha))
         val spec = layout.spec
 
         val viewingText = state.viewingText
@@ -135,6 +139,11 @@ internal class ClipboardPagePainter(private val paints: KeyboardPaints) {
                 spec = spec,
                 tab = tab,
                 offsetX = offsetX,
+                scrollPx = if (tab == ClipboardTab.FAVORITES) {
+                    state.gridScrollFavoritesPx
+                } else {
+                    state.gridScrollRecentPx
+                },
                 pressedIndex = if (isActive) state.pressedIndex else -1,
                 deleteHighlightIndex = if (isActive) state.confirmTargetIndex else -1,
                 deleteHighlightAll = isActive && state.confirmHighlightAll,
@@ -145,6 +154,19 @@ internal class ClipboardPagePainter(private val paints: KeyboardPaints) {
                 },
             )
         }
+        drawGridScrollbar(
+            canvas = canvas,
+            metrics = metrics,
+            theme = theme,
+            layout = layout,
+            spec = spec,
+            tab = activeTab,
+            scrollPx = if (activeTab == ClipboardTab.FAVORITES) {
+                state.gridScrollFavoritesPx
+            } else {
+                state.gridScrollRecentPx
+            },
+        )
         canvas.restoreToCount(save)
 
         val confirmPrompt = state.confirmPrompt
@@ -339,6 +361,7 @@ internal class ClipboardPagePainter(private val paints: KeyboardPaints) {
         spec: ClipboardPageSpec,
         tab: ClipboardTab,
         offsetX: Float,
+        scrollPx: Float,
         pressedIndex: Int,
         deleteHighlightIndex: Int,
         deleteHighlightAll: Boolean,
@@ -361,9 +384,11 @@ internal class ClipboardPagePainter(private val paints: KeyboardPaints) {
         val shadowAlpha = Color.alpha(theme.shadow)
         val cardW = layout.cardWidthPx
         val cardH = layout.cardHeightPx
-        for (index in items.indices) {
+        val firstVisible = layout.firstVisibleItem(tab, scrollPx)
+        val visibleEnd = layout.visibleEndIndex(tab, scrollPx)
+        for (index in firstVisible until visibleEnd) {
             val left = layout.cardLeft(index) + offsetX
-            val top = layout.cardTop(index)
+            val top = layout.cardTop(index, scrollPx)
             card.set(left, top, left + cardW, top + cardH)
             val highlightDelete = deleteHighlightAll || index == deleteHighlightIndex
             if (highlightDelete) {
@@ -387,6 +412,43 @@ internal class ClipboardPagePainter(private val paints: KeyboardPaints) {
             drawEntryText(canvas, tab, index, layout, card, metrics, spec, theme, isFavorites)
             if (isFavorites) drawFavoriteStar(canvas, card, metrics, spec, theme)
         }
+    }
+
+    /** Subtle vertical scroll thumb shown while the active tab holds more than one 2x3 page. */
+    private fun drawGridScrollbar(
+        canvas: Canvas,
+        metrics: FullPageMetrics,
+        theme: KeyboardTheme,
+        layout: ClipboardPageLayout,
+        spec: ClipboardPageSpec,
+        tab: ClipboardTab,
+        scrollPx: Float,
+    ) {
+        val maxScroll = layout.maxScrollPx(tab)
+        val viewportH = metrics.gridHeightPx
+        val contentH = layout.contentHeightPx(tab)
+        if (maxScroll <= 0f || viewportH <= 0f || contentH <= 0f) return
+        val barW = max(2f, spec.viewerScrollbarWidthPt * metrics.scale)
+        val barMargin = max(3f, spec.viewerScrollbarMarginPt * metrics.scale)
+        val trackTop = metrics.gridTopPx
+        val thumbH = max(
+            spec.viewerScrollbarMinThumbPt * metrics.scale,
+            viewportH * (viewportH / contentH),
+        )
+        val thumbTravel = max(0f, viewportH - thumbH)
+        val clamped = layout.clampScroll(tab, scrollPx)
+        val thumbTop = trackTop + thumbTravel * (clamped / maxScroll)
+        paints.fill.color = theme.disabledText
+        paints.fill.alpha = spec.viewerScrollbarAlpha
+        paints.fill.style = Paint.Style.FILL
+        paints.iconRect.set(
+            metrics.gridLeftPx + metrics.gridWidthPx - barMargin - barW,
+            thumbTop,
+            metrics.gridLeftPx + metrics.gridWidthPx - barMargin,
+            min(trackTop + viewportH, thumbTop + thumbH),
+        )
+        canvas.drawRoundRect(paints.iconRect, barW / 2f, barW / 2f, paints.fill)
+        paints.fill.alpha = 255
     }
 
     private fun drawViewer(

@@ -10,10 +10,11 @@ import java.util.Base64
 import java.util.concurrent.Executor
 
 /**
- * Local on-device clipboard store holding two independent 6-slot collections:
- *  - [recent]: rolling newest-first history of recent copies.
- *  - [favorites]: user-curated snippets appended in order, reordered via move
- *    actions, and completely unaffected by new copies or clearing [recent].
+ * Local on-device clipboard store holding two independent collections:
+ *  - [recent]: rolling newest-first history of recent copies (up to
+ *    [MAX_ENTRIES], browsed by vertical scrolling on the clipboard page).
+ *  - [favorites]: user-curated 6-slot snippets appended in order, reordered via
+ *    move actions, and completely unaffected by new copies or clearing [recent].
  *
  * Nothing leaves the device. Legacy `v1` files (with pinned flags) migrate
  * seamlessly on load: pinned items become favorites while keeping recent copies.

@@ -28,7 +28,7 @@ object StoragePaths {
     const val EMOJI_HISTORY_MAX_ENTRIES = EmojiLimits.EMOJI_HISTORY_MAX_ENTRIES
     const val KAOMOJI_HISTORY_MAX_ENTRIES = EmojiLimits.KAOMOJI_HISTORY_MAX_ENTRIES
     const val CLIPBOARD_MAX_ENTRIES = ClipboardLimits.MAX_ENTRIES
-    const val CLIPBOARD_MAX_FAVORITES = ClipboardLimits.MAX_ENTRIES
+    const val CLIPBOARD_MAX_FAVORITES = ClipboardLimits.MAX_FAVORITES
     /** Clips longer than this are ignored rather than truncated. */
     const val CLIPBOARD_MAX_TEXT_LENGTH = ClipboardLimits.MAX_STORED_CHARS
 

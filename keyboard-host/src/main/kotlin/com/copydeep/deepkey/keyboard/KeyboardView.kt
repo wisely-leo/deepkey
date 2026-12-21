@@ -37,7 +37,6 @@ import com.copydeep.deepkey.keyboard.candidate.CandidateLayoutStore
 import com.copydeep.deepkey.keyboard.candidate.CandidateTouchController
 import com.copydeep.deepkey.keyboard.candidate.QuickTypeFadeController
 import com.copydeep.deepkey.keyboard.candidate.StripMode
-import com.copydeep.deepkey.keyboard.clipboard.CapsuleHostSurface
 import com.copydeep.deepkey.keyboard.clipboard.ClipboardFullPage
 import com.copydeep.deepkey.keyboard.clipboard.ClipboardPageController
 import com.copydeep.deepkey.keyboard.clipboard.ClipboardPageLayout
@@ -50,6 +49,7 @@ import com.copydeep.deepkey.keyboard.emoji.EmojiFullPage
 import com.copydeep.deepkey.keyboard.emoji.EmojiPageController
 import com.copydeep.deepkey.keyboard.emoji.EmojiPageLayout
 import com.copydeep.deepkey.keyboard.fullpage.FullPageHost
+import com.copydeep.deepkey.keyboard.gesture.DeleteHoldController
 import com.copydeep.deepkey.keyboard.gesture.DeleteRepeatController
 import com.copydeep.deepkey.keyboard.gesture.KeyGestureCoordinator
 import com.copydeep.deepkey.keyboard.gesture.ModalGesture
@@ -70,9 +70,13 @@ import com.copydeep.deepkey.keyboard.popup.PopupController
 import com.copydeep.deepkey.keyboard.render.KeyLabels
 import com.copydeep.deepkey.keyboard.style.KeyboardEnvironment
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
+import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyboardPaints
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
 import com.copydeep.deepkey.keyboard.tuning.KeyboardTuning
+
+/** Fraction of a key's height the delete finger must travel to pick a hold action. */
+private const val DELETE_HOLD_SLIDE_RATIO = 0.75f
 
 /**
  * Single-Canvas microkernel keyboard host view. Completely pack-agnostic:
@@ -86,7 +90,7 @@ class KeyboardView @JvmOverloads constructor(
     val tuning: KeyboardTuning = KeyboardTuning.Default,
     soundPlayerFactory: KeySoundPlayerFactory = KeySoundPlayers::createDefault,
     packRegistry: HostKeyboardPackRegistry = HostKeyboardPackRegistry(listOf(FallbackAsciiPack)),
-) : View(context, attrs), ClipboardViewGateway, CapsuleHostSurface {
+) : View(context, attrs), ClipboardViewGateway {
 
     /**
      * Unified two-channel event listener separating pack-specific input events
@@ -98,17 +102,11 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     var listener: Listener? = null
-
-    /** Invoked right before showing a floating capsule toast so co-located overlays can yield. */
-    var onBeforeShowToast: (() -> Unit)? = null
-
-    /** Invoked when window width or screen cutout offset updates [metrics] without a parent relayout. */
-    var onMetricsUpdated: (() -> Unit)? = null
-
     var theme: KeyboardTheme = KeyboardTheme.from(context)
         set(value) {
             field = value
             touch.syncPackOverlay()
+            syncBackdrop()
             invalidate()
         }
 
@@ -133,6 +131,14 @@ class KeyboardView @JvmOverloads constructor(
     /** Whether the current editor allows Chinese composing (gates symbol/return fallbacks). */
     internal var chineseInputAllowed: Boolean = true
         private set
+
+    /**
+     * Whether the IME's drag cursor owns space-trackpad drags for the focused
+     * editor. The IME clears it when that editor does not support the API34
+     * text bounds the cursor needs; trackpad drags then fall back to the
+     * built-in step-by-step cursor movement.
+     */
+    var trackpadCursorEnabled: Boolean = true
 
     private var editorFieldConfig: KeyboardFieldConfig = KeyboardFieldConfig.Default
 
@@ -213,10 +219,19 @@ class KeyboardView @JvmOverloads constructor(
         touch.createShiftHost(),
         { SystemClock.uptimeMillis() },
         tuning.gestures.shiftDoubleTapMs,
+        tuning.gestures.longPressMs,
     )
     @get:VisibleForTesting(otherwise = VisibleForTesting.PACKAGE_PRIVATE)
     val planeSwitch = PlaneSwitchController(touch.createPlaneSwitchHost())
     internal val deleteRepeat = DeleteRepeatController(createDeleteRepeatHost(), tuning.deleteRepeat)
+
+    /** Long-press delete bubble and its up/down slide. */
+    internal val deleteHold = DeleteHoldController()
+
+    /** How far the finger must travel before the hold turns destructive. */
+    internal val deleteHoldSlidePx: Float
+        get() = metrics.keyHeightPx * DELETE_HOLD_SLIDE_RATIO
+
     internal val trackpad = SpaceTrackpadController(touch.createSpaceTrackpadHost(), tuning.gestures)
     private val trackpadFade = TrackpadFadeAnimator(
         durationMs = tuning.animation.trackpadFadeMs,
@@ -295,15 +310,13 @@ class KeyboardView @JvmOverloads constructor(
 
     val shiftState: ShiftState get() = shift.state
     val isKaomojiActive: Boolean get() = strip.kaomojiActive
+    internal val hasClipboardPeek: Boolean get() = strip.hasClipboardPeek
     val isTrackpadActive: Boolean get() = trackpad.isActive
     val isDeleteRepeating: Boolean get() = deleteRepeat.isRepeating
     val isEmojiPageActive: Boolean get() = fullPageHost.isActive(FullPageId.EMOJI)
     override val isClipboardPageActive: Boolean get() = fullPageHost.isActive(FullPageId.CLIPBOARD)
     override val chromeLanguageTag: String get() = activePack.capabilities.preferredLanguageTag
-    override val surfaceView: View get() = this
-    override val currentMetrics: KeyboardMetrics get() = metrics
-    override val currentTheme: KeyboardTheme get() = theme
-    override val isFullPageActive: Boolean get() = fullPageHost.isActive
+    val isFullPageActive: Boolean get() = fullPageHost.isActive
 
     val metrics: KeyboardMetrics get() = geometry.metrics
     val emojiPageLayout: EmojiPageLayout? get() = emojiFullPage.layout
@@ -539,7 +552,10 @@ class KeyboardView @JvmOverloads constructor(
 
     fun setKaomojiCandidates(list: List<String>) =
         strip.setKaomojiCandidates(list)
-
+    /** Parks a freshly copied text as a one-shot chip at the head of the strip. */
+    fun setClipboardPeek(text: String?) = strip.setClipboardPeek(text)
+    internal fun clipboardChipIndexAt(x: Float, scrollPx: Float): Int =
+        strip.clipboardChipIndexAt(x, scrollPx)
     fun exitKaomoji(notify: Boolean = true) =
         strip.exitKaomoji(notify)
 
@@ -561,13 +577,12 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     override fun showToast(message: String) {
-        onBeforeShowToast?.invoke()
         val popup = toastPopup
             ?: KeyboardToastPopup(this, handler, tuning.animation).also { toastPopup = it }
         popup.show(message, metrics, theme)
     }
 
-    override fun dismissToast() {
+    fun dismissToast() {
         toastPopup?.dismiss()
     }
 
@@ -593,6 +608,7 @@ class KeyboardView @JvmOverloads constructor(
         super.onAttachedToWindow()
         geometry.environmentDirty = true
         feedbackController.attach()
+        syncBackdrop()
     }
 
     override fun onDetachedFromWindow() {
@@ -606,6 +622,7 @@ class KeyboardView @JvmOverloads constructor(
         feedbackController.detach()
         removeCallbacks(syncWindowPositionRunnable)
         handler.removeCallbacksAndMessages(null)
+        KeyboardBackdrop.release(this)
         super.onDetachedFromWindow()
     }
 
@@ -620,16 +637,38 @@ class KeyboardView @JvmOverloads constructor(
         geometry.environmentDirty = true
         requestLayout()
         invalidate()
+        syncBackdrop()
     }
-
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == View.VISIBLE) syncBackdrop()
+    }
+    /** True while the ColorOS backdrop blur layer is attached to this view. */
+    internal fun backdropActive(): Boolean = KeyboardBackdrop.isActive(this)
+    /** Alpha for canvas backgrounds so an active blur stays visible underneath. */
+    internal fun backdropBackgroundAlpha(): Int =
+        if (backdropActive()) KeyboardBackdrop.SCRIM_ALPHA else 255
+    /**
+     * Installs, refreshes or releases the blur layer behind the keyboard.
+     * A no-op on ROMs that do not expose the ColorOS private API.
+     */
+    private fun syncBackdrop() {
+        if (!geometry.settings.colorOSBlurEnabled) {
+            KeyboardBackdrop.release(this)
+            return
+        }
+        KeyboardBackdrop.sync(this, theme)
+    }
     fun setSettings(newSettings: KeyboardSettings) {
         val sanitized = newSettings.sanitized()
+        val blurToggled = geometry.settings.colorOSBlurEnabled != sanitized.colorOSBlurEnabled
         updateFeedbackSettings(sanitized)
+        // Attach or drop the blur layer immediately so the toggle feels instant.
+        if (blurToggled) syncBackdrop()
         if (!geometry.updateSettings(sanitized)) return
         requestLayout()
         invalidate()
     }
-
     @VisibleForTesting
     fun setEnvironmentOverrideForTest(override: KeyboardEnvironment?) {
         geometry.setEnvironmentOverride(override)
@@ -703,7 +742,6 @@ class KeyboardView @JvmOverloads constructor(
                 windowLeftPx = screenLeft,
             )
         }
-        onMetricsUpdated?.invoke()
         if (wasTrackpad) onTrackpadEnded()
         if (wasDeleteRepeating) listener?.onPackEvent(PackKeyEvent.DeleteRepeatEnded)
         if (applyEnv && geometry.measuredHeightPx() != h) {
@@ -764,6 +802,77 @@ class KeyboardView @JvmOverloads constructor(
     internal fun createDeleteRepeatHost(
         feedbackEvent: FeedbackEvent = FeedbackEvent.KEY_DELETE,
     ): DeleteRepeatController.Host = touch.createDeleteRepeatHost(feedbackEvent)
+
+    private var syllableBreakAnchor: RectF? = null
+    /**
+     * True while the Shift hint bubble is up. The renderer draws it with the
+     * same DeleteHoldBubblePainter the held Delete key uses, so both
+     * long-press hints share one look.
+     */
+    internal var syllableBreakHintVisible = false
+        private set
+    private val showSyllableBreakHint = Runnable {
+        if (syllableBreakAnchor == null) return@Runnable
+        syllableBreakHintVisible = true
+        invalidate()
+    }
+
+    /** The key the hint bubble points at, or null while the gesture is not armed. */
+    internal fun syllableBreakHintAnchor(): RectF? = syllableBreakAnchor
+
+    /** Arms the hint; it appears once Shift has been held long enough to segment. */
+    fun armSyllableBreakHint(keyRect: RectF) {
+        syllableBreakAnchor = RectF(keyRect)
+        syllableBreakHintVisible = false
+        handler.removeCallbacks(showSyllableBreakHint)
+        handler.postDelayed(showSyllableBreakHint, tuning.gestures.longPressMs)
+    }
+
+    /** Hides the hint when the Shift finger lifts, slides away or is cancelled. */
+    fun disarmSyllableBreakHint() {
+        handler.removeCallbacks(showSyllableBreakHint)
+        syllableBreakAnchor = null
+        if (syllableBreakHintVisible) {
+            syllableBreakHintVisible = false
+            invalidate()
+        }
+    }
+
+    /** Records the press that may raise the hold bubble. */
+    internal fun beginDeleteHold(pointerId: Int, anchor: RectF, downY: Float) {
+        deleteHold.begin(pointerId, anchor.left, anchor.top, anchor.right, anchor.bottom, downY)
+    }
+
+    /** Long press reached: open the bubble above the key. */
+    internal fun revealDeleteHold() {
+        if (deleteHold.reveal()) invalidate()
+    }
+
+    /**
+     * Moves the held delete finger. Returns true while the bubble owns the
+     * pointer, so sliding may not hand it to another key.
+     */
+    internal fun moveDeleteHold(y: Float): Boolean {
+        if (!deleteHold.isBubbleVisible) return false
+        if (deleteHold.update(y, deleteHoldSlidePx)) invalidate()
+        return true
+    }
+
+    /** Executes what the highlighted row promised. */
+    internal fun applyDeleteHoldAction(action: DeleteHoldController.Action) {
+        when (action) {
+            DeleteHoldController.Action.CLEAR_ALL ->
+                listener?.onGlobalEvent(GlobalImeEvent.ClearText)
+            DeleteHoldController.Action.UNDO_DELETE ->
+                listener?.onGlobalEvent(GlobalImeEvent.UndoDelete)
+            DeleteHoldController.Action.NONE -> Unit
+        }
+    }
+
+    internal fun cancelDeleteGestures() {
+        deleteHold.cancel()
+        deleteRepeat.cancel()
+    }
 
     // --- Host-level test inspection accessors ---
 

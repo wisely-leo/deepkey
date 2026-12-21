@@ -7,6 +7,7 @@ import com.copydeep.deepkey.core.model.EmojiCategory
 import com.copydeep.deepkey.keyboard.core.FullPageMetrics
 import com.copydeep.deepkey.keyboard.core.FullPageBottomBar
 import com.copydeep.deepkey.keyboard.theme.KeyIcons
+import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyboardPaints
 import com.copydeep.deepkey.keyboard.theme.KeyboardText
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
@@ -79,8 +80,9 @@ internal class EmojiPagePainter(private val paints: KeyboardPaints) {
         emptyHistoryLabel: String,
         returnPressed: Boolean = false,
         deletePressed: Boolean = false,
+        backgroundAlpha: Int = 255,
     ) {
-        canvas.drawColor(theme.emojiBackground)
+        canvas.drawColor(KeyboardBackdrop.withAlpha(theme.emojiBackground, backgroundAlpha))
 
         clip.set(
             metrics.gridLeftPx,

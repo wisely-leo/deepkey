@@ -90,12 +90,23 @@
     <string name="setting_key_sound_title">Sound</string>
     <string name="setting_haptic_feedback_title">Haptic</string>
     <string name="settings_section_features">Features</string>
-    <string name="setting_quick_paste_title">Quick Paste</string>
-    <string name="setting_quick_paste_sub">Show paste capsule above keyboard; hidden in passwords</string>
     <string name="setting_fuzzy_pinyin_title">Fuzzy Pinyin</string>
     <string name="setting_fuzzy_pinyin_sub">Match zh/z, ch/c, sh/s, and en/eng, in/ing</string>
     <string name="setting_pinyin_correction_title">Pinyin Correction</string>
     <string name="setting_pinyin_correction_sub">Correct transposition, adjacent-key, and double-tap typos in 26-key Pinyin</string>
+    <string name="settings_section_effects">Effects</string>
+    <string name="blur_toggle_title">Backdrop Blur</string>
+    <string name="blur_toggle_sub">ColorOS (OPPO / OnePlus / realme) only</string>
+    <string name="settings_section_trackpad">Space Trackpad</string>
+    <string name="trackpad_drag_title">Drag Style</string>
+    <string name="trackpad_drag_sub">How dragging on the space bar moves the caret</string>
+    <string name="trackpad_drag_dialog_sub">Pick one; the two drag styles are mutually exclusive</string>
+    <string name="trackpad_drag_mode_none">Off</string>
+    <string name="trackpad_drag_mode_none_sub">Dragging steps the caret one character at a time (default)</string>
+    <string name="trackpad_drag_mode_direct">Move Real Cursor</string>
+    <string name="trackpad_drag_mode_direct_sub">The editor caret follows the finger while dragging</string>
+    <string name="trackpad_drag_mode_preview">Preview Cursor</string>
+    <string name="trackpad_drag_mode_preview_sub">Show a floating caret while dragging; it drops on release</string>
     <string name="settings_section_layout">Bottom Spacing</string>
     <string name="bottom_spacing_title">Portrait</string>
     <string name="landscape_bottom_spacing_title">Landscape</string>
@@ -222,7 +233,7 @@
     <string name="data_kaomoji_confirm">Reset kaomoji history?</string>
 
     <string name="data_clipboard_clear">Reset Clipboard</string>
-    <string name="data_clipboard_empty">Up to 6 recent copies and 6 favorites are saved locally.</string>
+    <string name="data_clipboard_empty">Up to 100 recent copies and 6 favorites are saved locally.</string>
     <string name="data_clipboard_confirm">Reset all clipboard items, including favorites?</string>
 
     <string name="data_clear_all_title">Reset All Data</string>
@@ -237,6 +248,10 @@
     <string name="author_info_email_value" translatable="false">realchiny57733@icloud.com</string>
     <string name="author_info_github_label" translatable="false">GitHub</string>
     <string name="author_info_github_value" translatable="false">https://github.com/CopyDeep</string>
+    <string name="author_info_fork_name_label">Fork Maintainer</string>
+    <string name="author_info_fork_name_value" translatable="false">wisely-leo</string>
+    <string name="author_info_fork_repo_label">Fork Repository</string>
+    <string name="author_info_fork_repo_value" translatable="false">https://github.com/wisely-leo/deepkey</string>
     <string name="author_info_bilibili_label">Bilibili</string>
     <string name="author_info_bilibili_value" translatable="false">https://space.bilibili.com/44988197</string>
     <string name="author_info_note_label">Author\'s Note</string>

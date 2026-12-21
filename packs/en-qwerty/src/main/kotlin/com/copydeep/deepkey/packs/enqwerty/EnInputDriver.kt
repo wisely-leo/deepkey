@@ -102,6 +102,7 @@ class EnInputDriver(
         PackKeyEvent.KaomojiOpen,
         is PackKeyEvent.KaomojiSelected,
         PackKeyEvent.KaomojiClosed,
+        PackKeyEvent.SyllableBreak,
         is PackKeyEvent.Custom,
         -> false
     }

@@ -20,7 +20,9 @@ class KeyboardPrefsMigrationTest {
         assertTrue(result.updatedValues.isEmpty())
         assertTrue(result.removedKeys.isEmpty())
         assertEquals(
-            mapOf<String, Any?>(KeyboardPrefsMigration.KEY_SCHEMA_VERSION to 1),
+            mapOf<String, Any?>(
+                KeyboardPrefsMigration.KEY_SCHEMA_VERSION to KeyboardPrefsMigration.CURRENT_SCHEMA_VERSION,
+            ),
             state,
         )
     }
@@ -130,7 +132,7 @@ class KeyboardPrefsMigrationTest {
             InputModeStore.KEY_INPUT_MODE to "CHINESE_PINYIN",
         )
         val steps = KeyboardPrefsMigration.STEPS + KeyboardPrefsMigration.Step(
-            targetVersion = 2,
+            targetVersion = 3,
             rules = listOf(
                 KeyboardPrefsMigration.Rule.ValueAlias(
                     key = KeyboardSettingsStore.KEY_CHINESE_LAYOUT,
@@ -146,11 +148,10 @@ class KeyboardPrefsMigrationTest {
         val result = KeyboardPrefsMigration.applySteps(
             state = state,
             fromVersion = 0,
-            targetVersion = 2,
+            targetVersion = 3,
             steps = steps,
         )
-
-        assertEquals(2, result.newVersion)
+        assertEquals(3, result.newVersion)
         assertEquals(ChineseLayout.T9.name, state[KeyboardSettingsStore.KEY_CHINESE_LAYOUT])
         assertEquals(KeyboardPackId.ZH_QWERTY.value, state[InputModeStore.KEY_INPUT_MODE])
         assertFalse("chinese_enabled" in state)
@@ -164,6 +165,37 @@ class KeyboardPrefsMigrationTest {
         )
         assertTrue("chinese_enabled" in result.removedKeys)
         assertTrue("deprecated_v2_key" in result.removedKeys)
+    }
+
+    @Test
+    fun migratesLegacyPreviewCursorFlagToTrackpadDragMode() {
+        val onState = mutableMapOf<String, Any?>("preview_cursor_enabled" to true)
+        KeyboardPrefsMigration.applySteps(onState)
+        assertEquals(
+            com.copydeep.deepkey.keyboard.style.TrackpadDragMode.PREVIEW.name,
+            onState[KeyboardSettingsStore.KEY_TRACKPAD_DRAG_MODE],
+        )
+        assertFalse("preview_cursor_enabled" in onState)
+
+        val offState = mutableMapOf<String, Any?>("preview_cursor_enabled" to false)
+        KeyboardPrefsMigration.applySteps(offState)
+        assertEquals(
+            com.copydeep.deepkey.keyboard.style.TrackpadDragMode.NONE.name,
+            offState[KeyboardSettingsStore.KEY_TRACKPAD_DRAG_MODE],
+        )
+        assertFalse("preview_cursor_enabled" in offState)
+
+        val preservedState = mutableMapOf<String, Any?>(
+            "preview_cursor_enabled" to true,
+            KeyboardSettingsStore.KEY_TRACKPAD_DRAG_MODE to
+                com.copydeep.deepkey.keyboard.style.TrackpadDragMode.DIRECT.name,
+        )
+        KeyboardPrefsMigration.applySteps(preservedState)
+        assertEquals(
+            com.copydeep.deepkey.keyboard.style.TrackpadDragMode.DIRECT.name,
+            preservedState[KeyboardSettingsStore.KEY_TRACKPAD_DRAG_MODE],
+        )
+        assertFalse("preview_cursor_enabled" in preservedState)
     }
 
     @Test

@@ -160,6 +160,72 @@ internal class CandidateStripPainter(private val paints: KeyboardPaints) {
         canvas.drawText(shown, cellLeft + cellWidth / 2f, baseline, paints.text)
     }
 
+    /**
+     * Draws the clipboard chip on its own: while a freshly copied text is
+     * parked in the strip every normal candidate is hidden. [left]/[width]
+     * come from the strip layout, so a short snippet is centered while it
+     * fits and a long one scrolls (and stays draggable) once it is wider than
+     * the bar. Nothing is ellipsized: the viewport clip trims the overflow,
+     * exactly like a normal candidate cell.
+     */
+    fun drawClipboardPeek(
+        canvas: Canvas,
+        metrics: KeyboardMetrics,
+        theme: KeyboardTheme,
+        barHeight: Float,
+        label: String,
+        left: Float,
+        width: Float,
+        chinese: Boolean,
+        pressed: Boolean,
+        contentAlpha: Float = 1f,
+    ) {
+        val alphaScale = contentAlpha.coerceIn(0f, 1f)
+        val textAlpha = (alphaScale * 255f).roundToInt().coerceIn(0, 255)
+        if (textAlpha == 0 || label.isEmpty() || barHeight <= 0f || width <= 0f) return
+        prepareText(metrics, chinese = chinese)
+        val viewLeft = metrics.contentLeftPx
+        val viewRight = viewLeft + max(0f, metrics.contentWidthPx - metrics.strip.expandWidthPx)
+        if (viewRight <= viewLeft) return
+        val centerX = left + width / 2f
+        canvas.save()
+        canvas.clipRect(viewLeft, 0f, viewRight, barHeight)
+        if (pressed) {
+            val inset = metrics.strip.selectedInsetPx
+            val highlight = metrics.appearance.candidateHighlight
+            paints.fill.style = Paint.Style.FILL
+            paints.fill.color = theme.suggestionPressed
+            paints.fill.alpha = scaledAlpha(theme.suggestionPressed, alphaScale)
+            KeyShapePaths.buildSquircleRect(
+                path = paints.capPath,
+                left = left,
+                top = inset,
+                right = left + width,
+                bottom = barHeight - inset,
+                cornerExtent = highlight.cornerExtentPx,
+                control = highlight.cornerControl,
+            )
+            canvas.drawPath(paints.capPath, paints.fill)
+            paints.fill.alpha = 255
+        }
+        val fm = paints.fontMetrics
+        paints.text.getFontMetrics(fm)
+        val baseline = barHeight / 2f - (fm.ascent + fm.descent) / 2f
+        paints.text.color = theme.text
+        paints.text.alpha = textAlpha
+        val textWidth = paints.text.measureText(label)
+        val x = KeyboardText.inkCenteredX(
+            paints.text,
+            label,
+            centerX,
+            paints.textBounds,
+            textWidth,
+        )
+        canvas.drawText(label, x, baseline, paints.text)
+        canvas.restore()
+        paints.text.alpha = 255
+    }
+
     fun drawChineseStrip(
         canvas: Canvas,
         metrics: KeyboardMetrics,

@@ -21,6 +21,12 @@ internal class SpaceTrackpadController(
 
         fun setActive(active: Boolean)
         fun moveCursor(direction: Int)
+        /**
+         * Called with every drag sample while active. Returning true means the
+         * host took over cursor movement for this drag (preview overlay or
+         * direct caret move), so the step-by-step horizontal moves are skipped.
+         */
+        fun drag(x: Float, y: Float): Boolean = false
         fun feedback()
         fun invalidate()
     }
@@ -28,6 +34,7 @@ internal class SpaceTrackpadController(
     private var pointerId = -1
     private var active = false
     private var lastX = 0f
+    private var lastY = 0f
     private var accumulated = 0f
     private var longPress: Runnable? = null
 
@@ -35,11 +42,12 @@ internal class SpaceTrackpadController(
 
     val activePointerId: Int get() = pointerId
 
-    fun start(pointerId: Int, x: Float) {
+    fun start(pointerId: Int, x: Float, y: Float = 0f) {
         cancel()
-        if (!x.isFinite()) return
+        if (!x.isFinite() || !y.isFinite()) return
         this.pointerId = pointerId
         lastX = x
+        lastY = y
         accumulated = 0f
         val runnable = Runnable {
             if (this.pointerId == pointerId) {
@@ -53,11 +61,18 @@ internal class SpaceTrackpadController(
         host.postDelayed(runnable, tuning.longPressMs)
     }
 
-    fun move(x: Float) {
-        if (pointerId < 0 || !x.isFinite()) return
+    fun move(x: Float) = move(x, lastY)
+
+    fun move(x: Float, y: Float) {
+        if (pointerId < 0 || !x.isFinite() || !y.isFinite()) return
         val dx = x - lastX
         lastX = x
+        lastY = y
         if (!active || !dx.isFinite()) return
+        if (host.drag(x, y)) {
+            accumulated = 0f
+            return
+        }
         accumulated += dx
         if (!accumulated.isFinite()) {
             accumulated = 0f

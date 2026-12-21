@@ -35,8 +35,18 @@ class PendingChineseEngineTest {
         val state = engine.restore("Ni123 Hao!")
         assertEquals("nihao", state?.text)
         assertTrue(state?.candidates?.isEmpty() == true)
-
         val capped = engine.restore("a".repeat(100))
         assertEquals(64, capped?.text?.length)
+    }
+
+    @Test
+    fun restoreKeepsAManualTrailingSeparator() {
+        val engine = PendingChineseEngine()
+        val state = engine.restore("fang'")
+        assertEquals("fang'", state?.text)
+        // Repeats collapse and a leading separator is still dropped.
+        assertEquals("fang'", engine.restore("'fang''")?.text)
+        // The next letter joins after the manual break.
+        assertEquals("fang'g", engine.input('g')?.text)
     }
 }

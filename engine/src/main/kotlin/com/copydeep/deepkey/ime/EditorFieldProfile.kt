@@ -9,15 +9,15 @@ import com.copydeep.deepkey.core.spi.KeyboardFieldConfig
 /**
  * Single source of truth normalizing raw Android `EditorInfo` (`inputType` +
  * `imeOptions`) into a semantic field profile shared by mode fallback,
- * Chinese composing, English QuickType, personalized learning, clipboard
- * capsule gating, AutoCaps, Return key multiline dispatch, raw-key deletion /
- * cursor movement, and initial keyboard plane selection.
+ * Chinese composing, English QuickType, personalized learning, AutoCaps,
+ * Return key multiline dispatch, raw-key deletion / cursor movement, and
+ * initial keyboard plane selection.
  *
  * Design principles:
  * - **Privacy fails closed**: any password variation (hidden, visible, web,
  *   numeric, or classless compat such as Termux `0x00080090`), unknown class,
  *   or `IME_FLAG_NO_PERSONALIZED_LEARNING` disables local learning; password
- *   fields also hide QuickType, AutoCaps, and the clipboard paste capsule.
+ *   fields also hide QuickType and AutoCaps.
  * - **Language switching fails open**: only hidden-text passwords (`PASSWORD` /
  *   `WEB_PASSWORD`) and numeric/phone/datetime classes (in Pinyin mode) use
  *   [EnglishFallback.HARD] to lock out Chinese. Fields that prefer English on
@@ -98,7 +98,6 @@ data class EditorFieldProfile(
         showsEnglishSuggestions = showsEnglishSuggestions,
         allowsPersonalizedLearning = allowsPersonalizedLearning,
         isPassword = isPassword,
-        allowsClipboardCapsule = allowsClipboardCapsule,
     )
 
     /** True for standard or implicit (malformed classless) text editors. */
@@ -111,10 +110,6 @@ data class EditorFieldProfile(
      */
     val allowsPersonalizedLearning: Boolean
         get() = !isPassword && !noPersonalizedLearning && kind != FieldKind.UNKNOWN_CLASS
-
-    /** True when the floating clipboard paste capsule may be shown for this field. */
-    val allowsClipboardCapsule: Boolean
-        get() = !isPassword
 
     /**
      * True when English QuickType suggestions are shown. Stays out of

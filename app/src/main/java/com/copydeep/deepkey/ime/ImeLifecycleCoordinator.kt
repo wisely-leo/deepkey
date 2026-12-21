@@ -27,6 +27,12 @@ internal class ImeLifecycleCoordinator(
         val isDriverComposing: Boolean
 
         fun onSelectionChanged(selStart: Int, selEnd: Int)
+        /** Selection update carrying the editor's composing span; falls back to [onSelectionChanged]. */
+        fun onSelectionUpdated(selStart: Int, selEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
+            onSelectionChanged(selStart, selEnd)
+        }
+        /** Lets the Chinese controller track or rescue its composing span; true when rescued. */
+        fun onChineseEditorSelection(selStart: Int, candidatesStart: Int, candidatesEnd: Int): Boolean = false
         fun resetSelection()
         fun resetChineseLearning()
         fun confirmAuxiliaryTransient()
@@ -41,12 +47,12 @@ internal class ImeLifecycleCoordinator(
         fun refreshSuggestions()
         fun restoreShift(state: ShiftState, manual: Boolean)
         fun restoreKaomojiStripIfEligible()
-        fun syncClipboardFromSystemAndCapsule()
+        fun syncClipboardFromSystem()
         fun cancelExternalComposing()
         fun onChineseInputFinishView()
         fun teardownTransientViewUi()
         fun onChineseInputConfigurationChanged()
-        fun refreshThemeAndCapsuleLayout()
+        fun refreshThemeLayout()
         fun onFinishInputCleanup()
     }
 
@@ -133,7 +139,7 @@ internal class ImeLifecycleCoordinator(
                 host.restoreKaomojiStripIfEligible()
             }
         }
-        host.syncClipboardFromSystemAndCapsule()
+        host.syncClipboardFromSystem()
     }
 
     fun onUpdateSelection(
@@ -142,8 +148,13 @@ internal class ImeLifecycleCoordinator(
         candidatesStart: Int,
         candidatesEnd: Int,
     ) {
-        host.onSelectionChanged(newSelStart, newSelEnd)
-        if (composingSpan.onSelectionUpdate(host.isDriverComposing, candidatesStart, candidatesEnd)) {
+        host.onSelectionUpdated(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // True when the pinyin text was still intact and the keyboard re-marked
+        // it: the -1/-1 report is then a dropped marking, not a commit.
+        val composingRescued = host.onChineseEditorSelection(newSelStart, candidatesStart, candidatesEnd)
+        if (composingSpan.onSelectionUpdate(host.isDriverComposing, candidatesStart, candidatesEnd) &&
+            !composingRescued
+        ) {
             host.cancelExternalComposing()
         }
         if (keyboardShown) {
@@ -166,7 +177,7 @@ internal class ImeLifecycleCoordinator(
     }
 
     fun onAfterConfigurationChanged() {
-        host.refreshThemeAndCapsuleLayout()
+        host.refreshThemeLayout()
     }
 
     fun onFinishInput() {

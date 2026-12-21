@@ -86,6 +86,7 @@ internal class KeyGestureCoordinator<P : Any>(
         }
         if (key.key.type == KeyType.SHIFT) {
             host.shift.onShiftDown(pointerId)
+            host.armSyllableBreakHint(key.rect)
         }
         if (!host.isGridLockedMode) {
             if (key.key.type == KeyType.CHAR) {
@@ -95,8 +96,16 @@ internal class KeyGestureCoordinator<P : Any>(
             pendingText.put(pointerId, host.labelOf(key.key))
         }
         when (key.key.type) {
-            KeyType.DELETE -> host.deleteRepeat.start(pointerId)
-            KeyType.SPACE -> host.trackpad.start(pointerId, x)
+            KeyType.DELETE -> {
+                host.beginDeleteHold(pointerId, key.rect, y)
+                host.deleteRepeat.start(pointerId)
+            }
+            KeyType.SPACE -> {
+                // Give the listener a chance to fetch the editor's cursor
+                // anchor while the long-press timer is still running.
+                host.onTrackpadPending()
+                host.trackpad.start(pointerId, x, y)
+            }
             else -> Unit
         }
         host.invalidate()
@@ -108,6 +117,11 @@ internal class KeyGestureCoordinator<P : Any>(
             val pointerId = event.getPointerId(i)
             val x = event.getX(i)
             val y = event.getY(i)
+            // A held delete owns its pointer: sliding up or down picks the
+            // bubble action instead of dragging to another key.
+            if (pointerId == host.deleteHold.activePointerId && host.moveDeleteHold(y)) {
+                continue
+            }
             // An open accent menu owns the gesture: move its highlight or
             // cancel the press, and ignore other pointers so a finger held
             // before the menu opened cannot slide into keys and dismiss it.
@@ -141,7 +155,7 @@ internal class KeyGestureCoordinator<P : Any>(
             // other pointers must not interfere.
             if (host.trackpad.isActive) {
                 if (pointerId == host.trackpad.activePointerId) {
-                    host.trackpad.move(x)
+                    host.trackpad.move(x, y)
                 }
                 continue
             }
@@ -175,7 +189,7 @@ internal class KeyGestureCoordinator<P : Any>(
                 // regular slide; returning to Space will not re-arm trackpad.
                 if (target != null && target.key.id == key.key.id) {
                     pressed.put(pointerId, target)
-                    host.trackpad.move(x)
+                    host.trackpad.move(x, y)
                     continue
                 }
             }
@@ -295,6 +309,7 @@ internal class KeyGestureCoordinator<P : Any>(
         }
 
         if (pointerId == host.shift.holdPointerId) {
+            host.disarmSyllableBreakHint()
             host.shift.onShiftUp()
             if (host.ownsCallout(pointerId)) {
                 host.dismissCallout()
@@ -303,17 +318,19 @@ internal class KeyGestureCoordinator<P : Any>(
             return
         }
 
-        if (pointerId == host.deleteRepeat.activePointerId || key?.key?.type == KeyType.DELETE) {
+        if (pointerId == host.deleteHold.activePointerId ||
+            pointerId == host.deleteRepeat.activePointerId
+        ) {
             // The character was deleted on press; releasing only stops the
-            // repeat (if still active) and never deletes again even after
-            // auto-stopping at document start [0, 0].
-            if (pointerId == host.deleteRepeat.activePointerId) {
-                host.deleteRepeat.cancel()
-            }
+            // repeat, it never deletes again. A held bubble may turn the
+            // release into "clear text" or "restore deleted".
+            val holdAction = host.deleteHold.finish()
+            host.deleteRepeat.cancel()
             if (key != null) retainPressHighlightIfNeeded(key, downAt)
             if (host.ownsCallout(pointerId)) {
                 host.dismissCallout()
             }
+            host.applyDeleteHoldAction(holdAction)
         } else if (pointerId == host.trackpad.activePointerId) {
             val wasTrackpad = host.trackpad.isActive
             host.trackpad.cancel()
@@ -357,6 +374,7 @@ internal class KeyGestureCoordinator<P : Any>(
     }
 
     fun clear() {
+        host.cancelDeleteGestures()
         clearLingeringPresses()
         pressed.clear()
         pressedDownAt.clear()
@@ -472,13 +490,14 @@ internal class KeyGestureCoordinator<P : Any>(
         y: Float,
     ) {
         if (from.key.type == KeyType.SHIFT) {
+            host.disarmSyllableBreakHint()
             host.shift.beginSlide(pointerId)
             removePointer(pointerId)
             handleShiftSlideMove(pointerId, x, y, to)
             return
         }
         if (host.isGridLockedMode || GesturePolicy.isIsolatedActionKey(from.key.type)) {
-            if (pointerId == host.deleteRepeat.activePointerId) host.deleteRepeat.cancel()
+            if (pointerId == host.deleteRepeat.activePointerId) host.cancelDeleteGestures()
             if (pointerId == host.languageMenuActivePointerId) host.cancelLanguageMenu()
             if (pointerId == host.trackpad.activePointerId) host.trackpad.cancel()
             removePointer(pointerId)
@@ -569,12 +588,13 @@ internal class KeyGestureCoordinator<P : Any>(
     private fun cleanupSecondaryPointer(pointerId: Int, releaseShiftHold: Boolean) {
         removePointer(pointerId)
         if (pointerId == host.shift.holdPointerId) {
+            host.disarmSyllableBreakHint()
             if (releaseShiftHold) host.shift.onShiftUp() else host.shift.cancelHold()
         } else if (pointerId == host.shift.slidePointerId) {
             host.shift.restoreAfterSlide()
         }
         if (pointerId == host.planeSwitch.activePointerId) host.planeSwitch.cancel(revert = true)
-        if (pointerId == host.deleteRepeat.activePointerId) host.deleteRepeat.cancel()
+        if (pointerId == host.deleteRepeat.activePointerId) host.cancelDeleteGestures()
         if (pointerId == host.trackpad.activePointerId) host.trackpad.cancel()
         host.invalidate()
     }

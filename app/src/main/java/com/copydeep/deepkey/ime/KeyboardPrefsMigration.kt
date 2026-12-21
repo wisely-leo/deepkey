@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.copydeep.deepkey.core.model.KeyboardPackId
 import com.copydeep.deepkey.keyboard.style.ChineseLayout
+import com.copydeep.deepkey.keyboard.style.KeyboardSettings
+import com.copydeep.deepkey.keyboard.style.TrackpadDragMode
 
 /**
  * Single source of truth for declarative `keyboard` SharedPreferences schema
@@ -18,7 +20,7 @@ import com.copydeep.deepkey.keyboard.style.ChineseLayout
 internal object KeyboardPrefsMigration {
 
     const val KEY_SCHEMA_VERSION = "prefs_schema_version"
-    const val CURRENT_SCHEMA_VERSION = 1
+    const val CURRENT_SCHEMA_VERSION = 2
 
     /** Legacy `InputMode` enum token -> generalized [KeyboardPackId] string value. */
     val PACK_ID_VALUE_ALIASES: Map<String, String> = mapOf(
@@ -79,6 +81,21 @@ internal object KeyboardPrefsMigration {
                         "portrait_trackpad_step_dp",
                         "landscape_trackpad_step_dp",
                     ),
+                ),
+            ),
+        ),
+        Step(
+            targetVersion = 2,
+            rules = listOf(
+                // v1.2.x fork: boolean preview_cursor_enabled -> trackpad_drag_mode.
+                Rule.BooleanToString(
+                    oldKey = "preview_cursor_enabled",
+                    newKey = KeyboardSettingsStore.KEY_TRACKPAD_DRAG_MODE,
+                    whenTrue = TrackpadDragMode.PREVIEW.name,
+                    whenFalse = KeyboardSettings.DEFAULT_TRACKPAD_DRAG_MODE.name,
+                ),
+                Rule.RemoveKeys(
+                    keys = setOf("preview_cursor_enabled"),
                 ),
             ),
         ),

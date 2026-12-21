@@ -127,6 +127,33 @@ interface ChineseEngine {
 
     fun restore(buffer: String, lockedPinyin: String? = null): ComposingState?
 
+    /**
+     * Rebuilds the composition after an in-place edit inside the pinyin.
+     *
+     * Unlike [restore], an engine with an async query executor should do the
+     * candidate query off the main thread and hand the provisional state back
+     * immediately (the final state is delivered through its async callback).
+     * When [deferQuery] is true (long-press delete repeat) the candidate list
+     * stays frozen until [flushDeferredQuery] runs on release.
+     */
+    fun restoreAfterEdit(
+        buffer: String,
+        lockedPinyin: String? = null,
+        deferQuery: Boolean = false,
+    ): ComposingState? = restore(buffer, lockedPinyin)
+
+    /**
+     * Candidate preview for [buffer] without changing the live composition.
+     *
+     * Used to follow the in-pinyin insertion point: the controller asks for the
+     * spelling before the caret and swaps the candidate list while the result
+     * is still valid. Engines with no spare query path keep the default and
+     * pass null, which leaves the full-buffer candidates on screen.
+     */
+    fun previewCandidates(buffer: String, onResult: (List<String>?) -> Unit) {
+        onResult(null)
+    }
+
     fun setLearningEnabled(enabled: Boolean) {}
 
     fun reset()
@@ -136,12 +163,25 @@ interface ChineseEngine {
     companion object {
         const val MAX_BUFFER = 64
 
-        /** Keeps only lowercase ASCII pinyin letters, capped at [MAX_BUFFER]. */
+        /**
+         * Keeps lowercase ASCII pinyin letters and single syllable separators,
+         * capped at [MAX_BUFFER]. Repeated separators collapse and a leading one
+         * is dropped, while a trailing separator is kept: the manual
+         * syllable-break gesture appends one at the end (`fang'`) so the next
+         * letters start a new syllable, the same way the nine-key delimiter
+         * already reaches rime.
+         */
         fun sanitizePinyinBuffer(buffer: String): String =
             buildString(buffer.length.coerceAtMost(MAX_BUFFER)) {
                 for (ch in buffer) {
                     val lower = ch.lowercaseChar()
-                    if (lower in 'a'..'z' && length < MAX_BUFFER) append(lower)
+                    when {
+                        lower in 'a'..'z' -> {
+                            if (length < MAX_BUFFER) append(lower)
+                        }
+                        lower == '\'' && isNotEmpty() && last() != '\'' && length < MAX_BUFFER ->
+                            append(lower)
+                    }
                 }
             }
     }

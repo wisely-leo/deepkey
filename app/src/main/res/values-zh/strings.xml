@@ -69,12 +69,23 @@
     <string name="setting_key_sound_title">声音</string>
     <string name="setting_haptic_feedback_title">触感</string>
     <string name="settings_section_features">功能</string>
-    <string name="setting_quick_paste_title">快捷粘贴</string>
-    <string name="setting_quick_paste_sub">复制后在键盘上方显示胶囊，密码框隐藏</string>
     <string name="setting_fuzzy_pinyin_title">模糊拼音</string>
     <string name="setting_fuzzy_pinyin_sub">支持 zh/z、ch/c、sh/s 与 en/eng、in/ing</string>
     <string name="setting_pinyin_correction_title">拼音纠错</string>
     <string name="setting_pinyin_correction_sub">26 键全拼顺序打反、邻键按偏与连按纠错</string>
+    <string name="settings_section_effects">效果</string>
+    <string name="blur_toggle_title">背景模糊</string>
+    <string name="blur_toggle_sub">仅 ColorOS、OPPO、一加、realme 生效</string>
+    <string name="settings_section_trackpad">空格拖动</string>
+    <string name="trackpad_drag_title">拖动方式</string>
+    <string name="trackpad_drag_sub">长按空格拖动时的光标移动方式</string>
+    <string name="trackpad_drag_dialog_sub">三选一，两种拖动方式互斥</string>
+    <string name="trackpad_drag_mode_none">关闭</string>
+    <string name="trackpad_drag_mode_none_sub">拖动时逐字符左右移动光标（默认）</string>
+    <string name="trackpad_drag_mode_direct">直接移动真实光标</string>
+    <string name="trackpad_drag_mode_direct_sub">拖动时实时移动编辑器的真实光标</string>
+    <string name="trackpad_drag_mode_preview">预览光标</string>
+    <string name="trackpad_drag_mode_preview_sub">拖动时显示跟随的预览光标，松手落位</string>
     <string name="settings_section_layout">底部留白</string>
     <string name="bottom_spacing_title">竖屏</string>
     <string name="landscape_bottom_spacing_title">横屏</string>
@@ -188,7 +199,7 @@
     <string name="data_kaomoji_confirm">确定重置颜文字记录吗？</string>
 
     <string name="data_clipboard_clear">重置剪切板</string>
-    <string name="data_clipboard_empty">本机自动保留最近 6 条复制记录，另支持收藏 6 条常用记录。</string>
+    <string name="data_clipboard_empty">本机自动保留最近 100 条复制记录，另支持收藏 6 条常用记录。</string>
     <string name="data_clipboard_confirm">确定重置全部剪切板记录（含收藏项）吗？</string>
 
     <string name="data_clear_all_title">重置全部数据</string>
@@ -199,6 +210,10 @@
     <string name="author_info_subtitle">长按任意条目可复制。</string>
     <string name="author_info_name_label">作者名称</string>
     <string name="author_info_email_label">邮箱</string>
+    <string name="author_info_fork_name_label">改版维护</string>
+    <string name="author_info_fork_name_value">wisely-leo</string>
+    <string name="author_info_fork_repo_label">分支仓库</string>
+    <string name="author_info_fork_repo_value">https://github.com/wisely-leo/deepkey</string>
     <string name="author_info_bilibili_label">哔哩哔哩</string>
     <string name="author_info_note_label">作者寄语</string>
     <string name="author_info_note_value">往事如烟，见字如面。</string>

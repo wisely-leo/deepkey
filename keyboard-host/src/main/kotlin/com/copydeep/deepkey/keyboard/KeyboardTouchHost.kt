@@ -1,5 +1,6 @@
 package com.copydeep.deepkey.keyboard
 
+import android.graphics.RectF
 import android.os.Handler
 import android.view.MotionEvent
 import android.view.View
@@ -16,6 +17,7 @@ import com.copydeep.deepkey.keyboard.candidate.CandidateHost
 import com.copydeep.deepkey.keyboard.candidate.CandidateLayoutStore
 import com.copydeep.deepkey.keyboard.candidate.StripMode
 import com.copydeep.deepkey.keyboard.core.FeedbackEvent
+import com.copydeep.deepkey.keyboard.gesture.DeleteHoldController
 import com.copydeep.deepkey.keyboard.gesture.DeleteRepeatController
 import com.copydeep.deepkey.keyboard.gesture.KeyGestureHost
 import com.copydeep.deepkey.keyboard.gesture.ModalGesture
@@ -70,6 +72,8 @@ internal class KeyboardTouchHost(
                     except = ModalGesture.DELETE_REPEAT,
                     keepPointerId = pointerId,
                 )
+                // The hold bubble rides the repeat-start signal.
+                view.revealDeleteHold()
             }
 
             override fun onDeleteRepeatEnded() {
@@ -100,6 +104,7 @@ internal class KeyboardTouchHost(
         resetTrackpadFade: Boolean,
         detaching: Boolean = false,
     ) {
+        view.disarmSyllableBreakHint()
         when {
             detaching -> {
                 view.quickTypeFade.reset()
@@ -385,6 +390,10 @@ internal class KeyboardTouchHost(
             syncPackOverlay()
             view.invalidate()
         }
+
+        override fun onSyllableBreak() {
+            view.listener?.onPackEvent(PackKeyEvent.SyllableBreak)
+        }
     }
 
     private inner class PlaneSwitchHost : PlaneSwitchController.Host<KeyPageId> {
@@ -486,12 +495,21 @@ internal class KeyboardTouchHost(
                 )
             }
             view.animateTrackpadFade(if (active) 1f else 0f)
+            if (active) {
+                view.listener?.onGlobalEvent(GlobalImeEvent.TrackpadStarted)
+            } else {
+                view.listener?.onGlobalEvent(GlobalImeEvent.TrackpadStopped)
+            }
         }
-
         override fun moveCursor(direction: Int) {
             view.listener?.onPackEvent(PackKeyEvent.MoveCursor(direction))
         }
-
+        override fun drag(x: Float, y: Float): Boolean {
+            if (!view.geometry.settings.trackpadDragMode.isActive) return false
+            if (!view.trackpadCursorEnabled) return false
+            view.listener?.onGlobalEvent(GlobalImeEvent.TrackpadDrag(x, y))
+            return true
+        }
         override fun feedback() {
             view.feedback(FeedbackEvent.LONG_PRESS_OPEN)
         }
@@ -532,7 +550,7 @@ internal class KeyboardTouchHost(
         override fun cancelCandidateTouch() = view.candidates.cancelTouch()
         override fun cancelLanguageMenu() = view.languageMenu.cancel()
         override fun dismissPopup() = view.popupController.dismiss()
-        override fun cancelDeleteRepeat() = view.deleteRepeat.cancel()
+        override fun cancelDeleteRepeat() = view.cancelDeleteGestures()
         override fun cancelTrackpad() = view.trackpad.cancel()
         override fun clearLingeringKeyPresses() = view.gesture.clearLingeringPresses()
 
@@ -622,8 +640,20 @@ internal class KeyboardTouchHost(
             this@KeyboardTouchHost.performKey(item, pendingChar, tapHint)
 
         override fun onTrackpadEnded() = view.onTrackpadEnded()
+        override fun onTrackpadPending() {
+            view.listener?.onGlobalEvent(GlobalImeEvent.TrackpadPending)
+        }
+        override fun armSyllableBreakHint(keyRect: RectF) =
+            view.armSyllableBreakHint(keyRect)
+        override fun disarmSyllableBreakHint() = view.disarmSyllableBreakHint()
+        override fun beginDeleteHold(pointerId: Int, anchor: RectF, downY: Float) =
+            view.beginDeleteHold(pointerId, anchor, downY)
+        override fun moveDeleteHold(y: Float): Boolean = view.moveDeleteHold(y)
+        override fun applyDeleteHoldAction(action: DeleteHoldController.Action) =
+            view.applyDeleteHoldAction(action)
+        override fun cancelDeleteGestures() = view.cancelDeleteGestures()
+        override val deleteHold: DeleteHoldController get() = view.deleteHold
     }
-
     private inner class CandidateHostAdapter : CandidateHost {
         override val hostView: View get() = view
         override val handler: Handler get() = view.handler
@@ -658,6 +688,11 @@ internal class KeyboardTouchHost(
         override fun dispatchStripItemSelected(mode: StripMode, index: Int, text: String) =
             view.dispatchStripItemSelected(mode, index, text)
 
+        override val hasClipboardPeek: Boolean get() = view.hasClipboardPeek
+        override fun onClipboardPeekSelected() {
+            view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
+            view.listener?.onGlobalEvent(GlobalImeEvent.ClipboardPeekSelected)
+        }
         override fun invalidate() = view.invalidate()
     }
 

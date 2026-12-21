@@ -23,7 +23,10 @@ data class ClipboardEntry(
 
 /** Shared clipboard capacity limits decoupled from Android file storage paths. */
 object ClipboardLimits {
-    const val MAX_ENTRIES = 6
+    /** Rolling recent-copy history depth; the clipboard page scrolls through all of them. */
+    const val MAX_ENTRIES = 100
+    /** Curated favorites stay one fixed 2x3 grid page. */
+    const val MAX_FAVORITES = 6
     const val MAX_STORED_CHARS = 65_536
     const val MAX_DISPLAY_CHARS = 256
 }

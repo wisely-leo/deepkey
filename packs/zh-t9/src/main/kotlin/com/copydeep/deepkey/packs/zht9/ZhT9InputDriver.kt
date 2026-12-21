@@ -104,6 +104,8 @@ class ZhT9InputDriver(
     override fun handleDeleteBeforeChinese(isRepeat: Boolean): Boolean =
         punctCycler.backspace()
 
+    override fun allowsSyllableBreak(): Boolean = false
+
     override fun onBeforeKaomojiOpen() {
         punctCycler.confirm()
     }

@@ -78,7 +78,9 @@ class ZhQwertyInputDriverTest {
         val committed = mutableListOf<String>()
         var markedText: String? = null
         var finishedCount = 0
-
+        /** Set false to emulate an editor that cannot host a caret in marked text. */
+        var acceptComposingCaret = true
+        val composingSelections = mutableListOf<Int>()
         override fun textBeforeCursor(maxChars: Int): CharSequence = committed.joinToString("")
         override fun commit(text: String) {
             markedText = null
@@ -94,6 +96,11 @@ class ZhQwertyInputDriverTest {
             finishedCount++
         }
         override fun space() { committed += " " }
+        override fun selectInComposing(offset: Int, composingLength: Int): Boolean {
+            if (!acceptComposingCaret) return false
+            composingSelections += offset
+            return true
+        }
     }
 
     private class ImmediateScheduler : MainScheduler {
@@ -189,5 +196,32 @@ class ZhQwertyInputDriverTest {
         assertEquals(listOf("^_^"), host.recordedKaomoji)
         assertTrue(driver.onEvent(PackKeyEvent.PredictionSelected("世界")))
         assertEquals(listOf("世界"), host.predictedCommits)
+    }
+
+    @Test
+    fun moveCursorInsidePinyinMovesTheComposingCaretInsteadOfCommitting() {
+        val host = FakeHost()
+        val driver = ZhQwertyInputDriver(host)
+        driver.onEvent(PackKeyEvent.CharTap("n"))
+        driver.onEvent(PackKeyEvent.CharTap("i"))
+        assertTrue(driver.isComposing)
+
+        // Stepping the cursor left with an unfinished pinyin keeps the buffer
+        // alive and moves the editor caret inside the marked text.
+        assertTrue(driver.onEvent(PackKeyEvent.MoveCursor(-1)))
+        assertEquals(listOf(1), host.editor.composingSelections)
+        assertTrue(driver.isComposing)
+        assertTrue(host.editor.committed.isEmpty())
+
+        // An editor that cannot host a caret inside marked text falls back to
+        // committing the typed letters and moving the editor cursor.
+        val rejecting = FakeHost()
+        rejecting.editor.acceptComposingCaret = false
+        val fallback = ZhQwertyInputDriver(rejecting)
+        fallback.onEvent(PackKeyEvent.CharTap("n"))
+        fallback.onEvent(PackKeyEvent.CharTap("i"))
+        assertTrue(fallback.onEvent(PackKeyEvent.MoveCursor(-1)))
+        assertFalse(fallback.isComposing)
+        assertEquals(listOf("ni"), rejecting.editor.committed)
     }
 }

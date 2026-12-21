@@ -1,9 +1,11 @@
 package com.copydeep.deepkey.keyboard
-
+import com.copydeep.deepkey.core.model.Plane
 import com.copydeep.deepkey.core.spi.PackKeyEvent
 import com.copydeep.deepkey.core.spi.PackSurfaceState
 import com.copydeep.deepkey.core.tuning.KeyboardStrings
 import com.copydeep.deepkey.keyboard.candidate.StripMode
+import com.copydeep.deepkey.keyboard.core.ClipboardPeek
+import com.copydeep.deepkey.keyboard.core.FeedbackEvent
 
 /**
  * Owns candidate strip mode/ownership state, Return key label/action override
@@ -31,6 +33,13 @@ internal class KeyboardStripState(
         private set
 
     private var stripOwner: StripOwner = StripOwner.NONE
+    /** Real strip items; the clipboard chip temporarily replaces them. */
+    private var baseItems: List<String> = emptyList()
+    /** Short one-line label of the newest copy, or null while nothing is parked. */
+    private var clipboardPeekText: String? = null
+    /** True while [clipboardPeekText] owns the strip instead of [baseItems]. */
+    var clipboardPeekVisible: Boolean = false
+        private set
     val kaomojiActive: Boolean get() = stripOwner == StripOwner.KAOMOJI
     val packPunctuationStripActive: Boolean get() = stripOwner == StripOwner.PACK_PUNCTUATION
 
@@ -45,6 +54,7 @@ internal class KeyboardStripState(
         stripOwner = StripOwner.NONE
         preserveExpandedPanelOnNextUpdate = false
         view.activePackExtension?.onEditorReset()
+        baseItems = emptyList()
         suggestions = emptyList()
         stripMode = defaultStripMode()
         view.candidateLayouts.invalidate()
@@ -57,6 +67,7 @@ internal class KeyboardStripState(
         preserveExpandedPanelOnNextUpdate = false
         view.activePackExtension?.onEditorReset()
         resetReturnKey()
+        baseItems = emptyList()
         suggestions = emptyList()
         stripMode = defaultStripMode()
         view.candidateLayouts.invalidate()
@@ -152,8 +163,14 @@ internal class KeyboardStripState(
             view.candidates.cancelTouch()
             view.quickTypeFade.reset()
             view.candidates.collapsePanel(syncStripScroll = false)
+            // The chip is only meaningful while the strip is on screen.
+            clipboardPeekVisible = false
         }
         suggestionBarVisible = visible
+        // Re-applying on show restores the chip if it is still pending; the
+        // service clears the text as soon as the user types, so a dismissed
+        // chip never comes back.
+        if (visible) applyStripItems(stripMode)
         view.activePackExtension?.onSuggestionBarVisibilityChanged(visible)
         if (!view.geometry.usesTopSuggestionBar) {
             // Packs without a top suggestion strip (e.g. landscape T9) toggle
@@ -209,11 +226,55 @@ internal class KeyboardStripState(
     }
 
     fun setStripItems(mode: StripMode, list: List<String>) {
+        baseItems = list
+        applyStripItems(mode)
+    }
+    /**
+     * Parks the most recently copied text at the head of the candidate strip.
+     * It stays there until the service clears it, a newer copy replaces it, or
+     * the strip is unavailable (non-letter plane, password field, full-page
+     * picker). The full text is owned by the service; only a short one-line
+     * label is drawn here.
+     */
+    fun setClipboardPeek(text: String?) {
+        val label = ClipboardPeek.label(text)
+        if (label == clipboardPeekText) return
+        clipboardPeekText = label
+        applyStripItems(stripMode)
+    }
+    /** True while the clipboard chip owns the strip instead of the candidates. */
+    val hasClipboardPeek: Boolean get() = clipboardPeekVisible
+    /** Hit-test for the lone clipboard chip, ignoring the per-cell layout. */
+    internal fun clipboardChipIndexAt(x: Float, scrollPx: Float): Int =
+        view.candidateLayouts.clipboardChipIndexAt(
+            x = x,
+            metrics = view.metrics,
+            stripMode = stripMode,
+            suggestions = suggestions,
+            scrollPx = scrollPx,
+        )
+    private fun canShowClipboardPeek(mode: StripMode): Boolean =
+        clipboardPeekText != null &&
+            suggestionBarVisible &&
+            !view.isFullPageActive &&
+            view.plane == Plane.LETTERS &&
+            !packPunctuationStripActive &&
+            mode != StripMode.KAOMOJI
+    /**
+     * Rebuilds [suggestions] from [baseItems] plus the optional clipboard chip.
+     * The chip takes the whole strip: the base candidates are kept aside and
+     * only come back once the chip is dismissed, so the snippet is never mixed
+     * with (or scrolled past) normal candidates.
+     */
+    private fun applyStripItems(mode: StripMode) {
         if (view.isFullPageActive) return
         if (stripOwner == StripOwner.KAOMOJI && mode != StripMode.KAOMOJI) return
         if (stripOwner == StripOwner.PACK_PUNCTUATION && mode != StripMode.T9_PUNCTUATION) return
         if (mode == StripMode.KAOMOJI) stripOwner = StripOwner.KAOMOJI
-        val changed = stripMode != mode || suggestions != list
+        val peek = clipboardPeekText.takeIf { canShowClipboardPeek(mode) }
+        val effective = if (peek == null) baseItems else listOf(peek)
+        clipboardPeekVisible = peek != null
+        val changed = stripMode != mode || suggestions != effective
         val keepPanel = preserveExpandedPanelOnNextUpdate && mode == StripMode.CHINESE
         if (changed || mode != StripMode.CHINESE) {
             preserveExpandedPanelOnNextUpdate = false
@@ -223,14 +284,14 @@ internal class KeyboardStripState(
             val previousList = suggestions
             if (!keepPanel) view.candidates.collapsePanel(syncStripScroll = false)
             stripMode = mode
-            suggestions = list
+            suggestions = effective
             view.candidateLayouts.invalidate()
             view.activePackExtension?.onStripItemsChanged()
             if (mode == StripMode.QUICKTYPE &&
                 previousMode == StripMode.QUICKTYPE &&
                 suggestionBarVisible
             ) {
-                view.quickTypeFade.onSuggestionsChanged(previousList, list)
+                view.quickTypeFade.onSuggestionsChanged(previousList, effective)
             } else {
                 view.quickTypeFade.reset()
             }
@@ -242,10 +303,16 @@ internal class KeyboardStripState(
             view.activePackExtension?.syncAuxiliaryLayouts()
         }
         view.candidates.onItemsChanged(
-            selectFirst = mode == StripMode.CHINESE,
+            // The chip is not a Chinese candidate: never let it become the
+            // highlighted (space-committed) first item.
+            selectFirst = mode == StripMode.CHINESE && peek == null,
             changed = changed,
             keepPanelExpanded = keepPanel,
         )
+        if (peek != null) {
+            // Nothing in the strip is committable while the chip owns it.
+            view.candidates.clearSelectedChineseCandidate()
+        }
     }
 
     fun dispatchQuickTypeSuggestion(index: Int) {
@@ -256,12 +323,19 @@ internal class KeyboardStripState(
     fun dispatchStripItemSelected(mode: StripMode, index: Int, text: String) {
         when (mode) {
             StripMode.KAOMOJI -> view.listener?.onPackEvent(PackKeyEvent.KaomojiSelected(text))
-            StripMode.CHINESE_PREDICTION -> view.listener?.onPackEvent(PackKeyEvent.PredictionSelected(text))
+            StripMode.CHINESE_PREDICTION -> {
+                view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
+                view.listener?.onPackEvent(PackKeyEvent.PredictionSelected(text))
+            }
             StripMode.T9_PUNCTUATION -> {
+                view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
                 view.activePackExtension?.onPackStripCandidateSelected(text)
             }
             StripMode.QUICKTYPE -> dispatchQuickTypeSuggestion(index)
-            StripMode.CHINESE -> view.listener?.onPackEvent(PackKeyEvent.CandidateSelected(index))
+            StripMode.CHINESE -> {
+                view.feedback(FeedbackEvent.CANDIDATE_COMMIT)
+                view.listener?.onPackEvent(PackKeyEvent.CandidateSelected(index))
+            }
         }
     }
 

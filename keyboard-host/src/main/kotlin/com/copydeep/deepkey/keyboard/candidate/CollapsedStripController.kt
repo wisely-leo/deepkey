@@ -71,7 +71,9 @@ internal class CollapsedStripController(
 
         val x = event.getX(index)
         val y = localY
-        if (host.suggestions.isNotEmpty() && chevronHit(x, y)) {
+        // No chevron while the chip owns the strip (there is nothing to expand),
+        // but a snippet wider than the bar still scrolls.
+        if (!host.hasClipboardPeek && host.suggestions.isNotEmpty() && chevronHit(x, y)) {
             if (!GesturePolicy.allowsCandidatePanelExpand(host.planeSwitchMode)) {
                 if (host.stripMode.isScrollable) {
                     fling.springBackIfOverscrolled(scrollPx, maxScroll())
@@ -93,12 +95,16 @@ internal class CollapsedStripController(
         cancelledByVerticalDrag = false
         downX = x
         downY = y
-        if (host.stripMode.isScrollable) {
+        if (host.stripMode.isScrollable || host.hasClipboardPeek) {
             fling.startTracking(event)
         } else {
             fling.recycleTracker()
         }
-        val cell = if (host.stripMode.isScrollable) stripIndexAt(x) else quickTypeIndexAt(x)
+        val cell = if (host.stripMode.isScrollable || host.hasClipboardPeek) {
+            stripIndexAt(x)
+        } else {
+            quickTypeIndexAt(x)
+        }
         pressedSuggestion = if (cell in host.suggestions.indices) cell else -1
         host.invalidate()
         return true
@@ -136,7 +142,7 @@ internal class CollapsedStripController(
             fling.addMovement(event)
             val x = event.getX(idx)
             var dirty = false
-            if (host.stripMode.isScrollable) {
+            if (host.stripMode.isScrollable || host.hasClipboardPeek) {
                 if (cancelledByVerticalDrag) return true
                 val y = event.getY(idx) - host.candidateStripTopPx
                 val dx = x - downX
@@ -228,6 +234,10 @@ internal class CollapsedStripController(
         resetTouch()
         host.invalidate()
         if (!wasScrolled && !wasCancelled && commitIndex in host.suggestions.indices) {
+            if (host.hasClipboardPeek && commitIndex == 0) {
+                host.onClipboardPeekSelected()
+                return true
+            }
             host.dispatchStripItemSelected(mode, commitIndex, host.suggestions[commitIndex])
         }
         if (wasScrolled) {
@@ -295,8 +305,22 @@ internal class CollapsedStripController(
     private fun maxScroll(): Float =
         layouts.maxStripScroll(host.metrics, host.stripMode, host.suggestions)
 
-    private fun stripIndexAt(x: Float): Int =
-        layouts.stripIndexAt(
+    fun clearSelectedChineseCandidate() {
+        selectedChineseCandidate = -1
+    }
+    private fun stripIndexAt(x: Float): Int {
+        // The chip is a single cell that is either centered (fits) or
+        // scrolled (too long); its bounds ignore the normal per-cell layout.
+        if (host.hasClipboardPeek) {
+            return layouts.clipboardChipIndexAt(
+                x = x,
+                metrics = host.metrics,
+                stripMode = host.stripMode,
+                suggestions = host.suggestions,
+                scrollPx = scrollPx,
+            )
+        }
+        return layouts.stripIndexAt(
             x = x,
             scrollPx = scrollPx,
             metrics = host.metrics,
@@ -304,6 +328,7 @@ internal class CollapsedStripController(
             stripMode = host.stripMode,
             suggestions = host.suggestions,
         )
+    }
 
     private fun quickTypeIndexAt(x: Float): Int =
         layouts.quickTypeIndexAt(

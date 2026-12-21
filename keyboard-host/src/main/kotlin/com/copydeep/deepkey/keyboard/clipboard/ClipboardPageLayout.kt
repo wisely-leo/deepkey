@@ -7,14 +7,20 @@ import com.copydeep.deepkey.keyboard.theme.CellBounds
 import com.copydeep.deepkey.keyboard.core.FullPageMetrics
 import com.copydeep.deepkey.keyboard.style.ClipboardPageSpec
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
 /**
  * Slot geometry for the two-page clipboard picker ([ClipboardTab.FAVORITES] on
- * the left and [ClipboardTab.RECENT] on the right). Each page holds up to six
- * snippets in two columns of three rows, sharing the emoji page's grid area so
- * full-page pickers keep the exact same IME window height.
+ * the left and [ClipboardTab.RECENT] on the right). Both pages share the emoji
+ * page's grid area so full-page pickers keep the exact same IME window height.
+ *
+ * The viewport always shows two columns of three rows; [ClipboardTab.RECENT]
+ * keeps up to [MAX_ENTRIES] snippets and scrolls vertically through them,
+ * while [ClipboardTab.FAVORITES] stays a single fixed 2x3 page of up to
+ * [MAX_FAVORITES] entries. Every geometry helper accepts the current vertical
+ * scroll offset (defaulting to the top of the page).
  */
 class ClipboardPageLayout(
     recentEntries: List<String>,
@@ -33,7 +39,8 @@ class ClipboardPageLayout(
 
     val columns: Int = max(1, columns)
 
-    private val rows: Int = max(1, (maxEntries + this.columns - 1) / this.columns)
+    /** Card rows visible in the fixed 2x3 viewport at once. */
+    val visibleRows: Int = VISIBLE_ROWS
 
     private val recentDisplay: List<String> = recentItems.map(::formatSingleLine)
 
@@ -55,9 +62,50 @@ class ClipboardPageLayout(
 
     fun rowOf(index: Int): Int = index / columns
 
+    /** Total card rows needed by [tab]; only [ClipboardTab.RECENT] can exceed [visibleRows]. */
+    fun rowCount(tab: ClipboardTab): Int =
+        max(1, (itemsFor(tab).size + columns - 1) / columns)
+
+    /** Height of [tab]'s full row stack, including rows scrolled out of the viewport. */
+    fun contentHeightPx(tab: ClipboardTab): Float = rowCount(tab) * cellHeightPx
+
+    /** Largest useful vertical scroll offset for [tab] (zero while all rows fit). */
+    fun maxScrollPx(tab: ClipboardTab): Float =
+        max(0f, contentHeightPx(tab) - metrics.gridHeightPx)
+
+    /** Clamps [scrollPx] into [tab]'s valid scroll range. */
+    fun clampScroll(tab: ClipboardTab, scrollPx: Float): Float =
+        if (scrollPx.isFinite()) scrollPx.coerceIn(0f, maxScrollPx(tab)) else 0f
+
+    /** Content row aligned with the top of the viewport at [scrollPx]. */
+    fun firstVisibleRow(scrollPx: Float): Int {
+        if (cellHeightPx <= 0f) return 0
+        val safeScroll = if (scrollPx.isFinite()) scrollPx.coerceAtLeast(0f) else 0f
+        return (safeScroll / cellHeightPx + 1e-4f).toInt().coerceAtLeast(0)
+    }
+
+    /** First card index intersecting the viewport at [scrollPx]. */
+    fun firstVisibleItem(tab: ClipboardTab, scrollPx: Float): Int {
+        val size = itemsFor(tab).size
+        if (size == 0) return 0
+        return min(size, firstVisibleRow(scrollPx) * columns)
+    }
+
+    /** Exclusive end index of cards intersecting the viewport at [scrollPx]. */
+    fun visibleEndIndex(tab: ClipboardTab, scrollPx: Float): Int {
+        val size = itemsFor(tab).size
+        if (size == 0) return 0
+        if (cellHeightPx <= 0f) return size
+        val safeScroll = if (scrollPx.isFinite()) scrollPx.coerceAtLeast(0f) else 0f
+        val spanRows = (safeScroll + metrics.gridHeightPx) / cellHeightPx
+        val lastRowExclusive = ceil(spanRows - 1e-4f).toInt()
+            .coerceAtLeast(firstVisibleRow(safeScroll) + 1)
+        return min(size, lastRowExclusive * columns)
+    }
+
     val cellWidthPx: Float = metrics.gridWidthPx / this.columns
 
-    val cellHeightPx: Float = metrics.gridHeightPx / rows
+    val cellHeightPx: Float = metrics.gridHeightPx / visibleRows
 
     private val insetXPx: Float = spec.cardInsetXPt * metrics.scale
 
@@ -91,13 +139,14 @@ class ClipboardPageLayout(
 
     fun cardLeft(index: Int): Float = metrics.gridLeftPx + (index % columns) * cellWidthPx + cardInsetXPx
 
-    fun cardTop(index: Int): Float = metrics.gridTopPx + (index / columns) * cellHeightPx + cardInsetYPx
+    fun cardTop(index: Int, scrollPx: Float = 0f): Float =
+        metrics.gridTopPx + (index / columns) * cellHeightPx + cardInsetYPx - scrollPx
 
-    /** Bounds of [index]'s card on [tab], inset so adjacent cards keep a visible gap. */
-    fun cellBounds(tab: ClipboardTab, index: Int): CellBounds? {
+    /** Bounds of [index]'s card on [tab] at [scrollPx], inset so adjacent cards keep a visible gap. */
+    fun cellBounds(tab: ClipboardTab, index: Int, scrollPx: Float = 0f): CellBounds? {
         if (index !in itemsFor(tab).indices) return null
         val left = cardLeft(index)
-        val top = cardTop(index)
+        val top = cardTop(index, scrollPx)
         return CellBounds(
             left = left,
             top = top,
@@ -117,8 +166,8 @@ class ClipboardPageLayout(
     /** Full-grid card bounds used by the read-only full-text viewer. */
     fun viewerCardBounds(): CellBounds = cachedViewerBounds
 
-    /** Card under ([x], [y]) on [tab], or -1 for an empty slot / outside the grid. */
-    fun indexAt(tab: ClipboardTab, x: Float, y: Float): Int {
+    /** Card under ([x], [y]) on [tab] at [scrollPx], or -1 for an empty slot / outside the grid. */
+    fun indexAt(tab: ClipboardTab, x: Float, y: Float, scrollPx: Float = 0f): Int {
         if (cellWidthPx <= 0f || cellHeightPx <= 0f) return -1
         val relY = y - metrics.gridTopPx
         if (x < metrics.anchorLeftPx || x > metrics.anchorRightPx ||
@@ -126,9 +175,10 @@ class ClipboardPageLayout(
         ) {
             return -1
         }
+        val safeScroll = if (scrollPx.isFinite()) scrollPx.coerceAtLeast(0f) else 0f
         val relX = (x - metrics.gridLeftPx).coerceIn(0f, max(0f, metrics.gridWidthPx - 1e-3f))
         val column = (relX / cellWidthPx).toInt().coerceIn(0, columns - 1)
-        val row = (relY / cellHeightPx).toInt().coerceIn(0, rows - 1)
+        val row = ((relY + safeScroll) / cellHeightPx).toInt().coerceAtLeast(0)
         val index = row * columns + column
         return if (index in itemsFor(tab).indices) index else -1
     }
@@ -201,10 +251,13 @@ class ClipboardPageLayout(
         const val CONFIRM_BUTTON_CANCEL = 0
         const val CONFIRM_BUTTON_CONFIRM = 1
         const val MAX_ENTRIES = ClipboardLimits.MAX_ENTRIES
-        const val MAX_FAVORITES = ClipboardLimits.MAX_ENTRIES
+        const val MAX_FAVORITES = ClipboardLimits.MAX_FAVORITES
 
         /** Portrait and landscape both use two columns of three rows. */
         const val DEFAULT_COLUMNS = 2
+
+        /** Fixed number of rows visible in the grid viewport; extra rows scroll. */
+        const val VISIBLE_ROWS = 3
 
         /** Horizontal card-frame inset for the default 2-column clipboard grid. */
         fun defaultCardInsetXPx(

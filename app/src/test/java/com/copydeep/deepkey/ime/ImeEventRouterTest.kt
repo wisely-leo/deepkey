@@ -52,8 +52,6 @@ class ImeEventRouterTest {
 
         override fun activeDriver(): PackInputDriver = driver
         override fun switchNextKeyboard() { log += "switchNext" }
-        override fun hideCapsule() { log += "hideCapsule" }
-        override fun syncCapsuleVisibility(animate: Boolean) { log += "syncCapsule:$animate" }
         override fun showFullPage(pageId: FullPageId) { log += "showPage:${pageId.value}" }
         override fun ensureEmojiDataLoaded() { log += "loadEmoji" }
         override fun syncClipboardEntriesToView() { log += "syncClip" }
@@ -64,12 +62,18 @@ class ImeEventRouterTest {
         override fun onClipboardDelete(tab: ClipboardTab, text: String) { log += "clipDel:$tab:$text" }
         override fun onClipboardFavorite(text: String) { log += "clipFav:$text" }
         override fun onClipboardMoveFavorite(text: String, delta: Int) { log += "clipMove:$text:$delta" }
-        override fun consumePendingCapsule() { log += "consumeCapsule" }
         override fun commitDirect(text: String) { log += "commit:$text" }
         override fun invalidateKaomojiRequest() { log += "invalidateKaomoji" }
         override fun exitKaomojiTransient() { log += "exitKaomoji" }
         override fun resetLearning() { log += "resetLearning" }
         override fun refreshSuggestions() { log += "refresh" }
+        override fun onClearText() { log += "clearText" }
+        override fun onUndoDelete() { log += "undoDelete" }
+        override fun onTrackpadPending() { log += "trackpadPending" }
+        override fun onTrackpadStarted() { log += "trackpadStarted" }
+        override fun onTrackpadDrag(x: Float, y: Float) { log += "trackpadDrag:$x:$y" }
+        override fun onTrackpadStopped() { log += "trackpadStopped" }
+        override fun onClipboardPeekSelected() { log += "clipboardPeekSelected" }
     }
 
     @Test
@@ -110,20 +114,20 @@ class ImeEventRouterTest {
         assertEquals(listOf(true), host.driver.committedTransient)
         assertEquals(1, host.driver.auxiliaryConfirmations)
         assertEquals(
-            listOf("exitKaomoji", "refresh", "hideCapsule", "showPage:emoji", "loadEmoji"),
+            listOf("exitKaomoji", "refresh", "showPage:emoji", "loadEmoji"),
             host.log,
         )
 
         host.log.clear()
         router.onGlobalEvent(GlobalImeEvent.OpenFullPage(FullPageId.CLIPBOARD))
         assertEquals(
-            listOf("exitKaomoji", "refresh", "hideCapsule", "syncClip", "showPage:clipboard"),
+            listOf("exitKaomoji", "refresh", "syncClip", "showPage:clipboard"),
             host.log,
         )
 
         host.log.clear()
         router.onGlobalEvent(GlobalImeEvent.CloseFullPage(FullPageId.CLIPBOARD))
-        assertEquals(listOf("refresh", "syncCapsule:true"), host.log)
+        assertEquals(listOf("refresh"), host.log)
 
         host.log.clear()
         router.onGlobalEvent(GlobalImeEvent.SwitchNextKeyboard)
@@ -145,7 +149,6 @@ class ImeEventRouterTest {
                 "clipMove:b:-1",
                 "exitKaomoji",
                 "refresh",
-                "hideCapsule",
                 "hideSelf",
             ),
             host.log,
@@ -153,22 +156,11 @@ class ImeEventRouterTest {
     }
 
     @Test
-    fun capsulePasteCommitsPendingCandidateAndDismissHidesCapsule() {
+    fun clipboardPeekSelectionRoutesToHost() {
         val host = FakeHost()
-        host.driver.isComposing = true
         val router = ImeEventRouter(host)
-
-        router.onClipboardCapsulePaste("pasted")
-        assertEquals(listOf(false), host.driver.committedTransient)
-        assertEquals(1, host.driver.auxiliaryConfirmations)
-        assertEquals(
-            listOf("consumeCapsule", "hideCapsule", "exitKaomoji", "resetLearning", "commit:pasted", "refresh"),
-            host.log,
-        )
-
-        host.log.clear()
-        router.onClipboardCapsuleDismiss()
-        assertEquals(listOf("consumeCapsule", "hideCapsule"), host.log)
+        router.onGlobalEvent(GlobalImeEvent.ClipboardPeekSelected)
+        assertEquals(listOf("clipboardPeekSelected"), host.log)
     }
 
     @Test

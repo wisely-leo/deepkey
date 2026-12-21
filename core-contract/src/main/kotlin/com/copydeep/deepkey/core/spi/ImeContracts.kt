@@ -38,7 +38,6 @@ data class KeyboardFieldConfig(
     val showsEnglishSuggestions: Boolean = true,
     val allowsPersonalizedLearning: Boolean = true,
     val isPassword: Boolean = false,
-    val allowsClipboardCapsule: Boolean = !isPassword,
 ) {
     companion object {
         val Default = KeyboardFieldConfig()
@@ -69,6 +68,22 @@ interface EditorGateway {
     fun clearComposing()
     fun finishComposing()
     fun space()
+
+    /**
+     * Puts the editor caret [offset] characters into the marked text. Optional
+     * capability: editors that cannot host a caret inside marked text return
+     * false and the caller falls back to the finish-composition path.
+     */
+    fun selectInComposing(offset: Int, composingLength: Int): Boolean = false
+
+    /**
+     * Re-marks `[start, end)` as composing text without changing characters.
+     * Optional capability, false when the editor does not support it.
+     */
+    fun markComposingRange(start: Int, end: Int, text: String, caret: Int = -1): Boolean = false
+
+    /** Text of `[start, end)` rebuilt from the current caret, or null when unavailable. */
+    fun textAround(start: Int, end: Int): String? = null
 }
 
 /** Standard page transition triggers inside a keyboard pack. */
@@ -101,6 +116,20 @@ sealed interface GlobalImeEvent {
     data class ClipboardDelete(val tab: ClipboardTab, val text: String) : GlobalImeEvent
     data class ClipboardFavorite(val text: String) : GlobalImeEvent
     data class ClipboardMoveFavorite(val text: String, val delta: Int) : GlobalImeEvent
+    /** Held-delete slid up: wipe the whole editor. */
+    data object ClearText : GlobalImeEvent
+    /** Held-delete slid down: put the last deleted run back. */
+    data object UndoDelete : GlobalImeEvent
+    /** Space was pressed and may still become the trackpad after a long press. */
+    data object TrackpadPending : GlobalImeEvent
+    /** The spacebar trackpad became active; the IME may show its preview cursor. */
+    data object TrackpadStarted : GlobalImeEvent
+    /** One spacebar-trackpad drag sample in view-local pixels. */
+    data class TrackpadDrag(val x: Float, val y: Float) : GlobalImeEvent
+    /** The spacebar trackpad deactivated (released or cancelled). */
+    data object TrackpadStopped : GlobalImeEvent
+    /** The parked clipboard chip was tapped: commit the offered text. */
+    data object ClipboardPeekSelected : GlobalImeEvent
 }
 
 /**
@@ -124,6 +153,8 @@ sealed interface PackKeyEvent {
     data class KaomojiSelected(val text: String) : PackKeyEvent
     data object KaomojiClosed : PackKeyEvent
     data class ShiftChanged(val state: ShiftState) : PackKeyEvent
+    /** Long-press on Shift: force or remove a syllable break in the pinyin. */
+    data object SyllableBreak : PackKeyEvent
     data class PageChanged(val pageId: KeyPageId) : PackKeyEvent
     data class Custom(val payload: PackCustomEvent) : PackKeyEvent
 }

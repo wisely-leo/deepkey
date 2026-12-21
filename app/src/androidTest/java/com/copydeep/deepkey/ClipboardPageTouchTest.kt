@@ -13,6 +13,7 @@ import com.copydeep.deepkey.core.model.FullPageId
 import com.copydeep.deepkey.core.spi.GlobalImeEvent
 import com.copydeep.deepkey.core.spi.PackKeyEvent
 import com.copydeep.deepkey.keyboard.KeyboardView
+import com.copydeep.deepkey.keyboard.clipboard.ClipboardPageLayout
 import com.copydeep.deepkey.keyboard.tuning.AnimationTuning
 import com.copydeep.deepkey.keyboard.tuning.GestureTuning
 import com.copydeep.deepkey.keyboard.tuning.KeyboardTuning
@@ -134,6 +135,39 @@ class ClipboardPageTouchTest {
         tapCell(ClipboardTab.RECENT, 2)
         assertEquals(listOf("first copied text", "third"), pasted)
         assertTrue(onMain { view.isClipboardPageActive })
+    }
+
+    @Test
+    fun verticalDragScrollsLongRecentHistoryAndTapPastesScrolledEntry() {
+        recent = (0 until ClipboardPageLayout.MAX_ENTRIES).map { "recent $it" }
+        onMain {
+            view = createView(
+                KeyboardTuning(animation = AnimationTuning(clipboardPageSettleMs = 0L)),
+            )
+        }
+        val layout = onMain { view.clipboardPageLayout!! }
+        val metrics = onMain { view.metrics.fullPage }
+        val x = metrics.gridLeftPx + metrics.gridWidthPx * 0.5f
+        val startY = metrics.gridTopPx + metrics.gridHeightPx * 0.85f
+        val endY = startY - layout.cellHeightPx * 4f
+        send(0, x, startY, MotionEvent.ACTION_DOWN)
+        send(0, x, startY - layout.cellHeightPx * 1.5f, MotionEvent.ACTION_MOVE)
+        send(0, x, endY, MotionEvent.ACTION_MOVE)
+        val draggedScroll = onMain { view.clipboardPage.gridScrollPxForTest() }
+        assertTrue("vertical drag should scroll the long history: $draggedScroll", draggedScroll > layout.cellHeightPx * 2f)
+        SystemClock.sleep(150L)
+        send(0, x, endY, MotionEvent.ACTION_MOVE)
+        send(0, x, endY, MotionEvent.ACTION_UP)
+
+        val finalScroll = onMain { view.clipboardPage.gridScrollPxForTest() }
+        assertTrue("scroll offset should remain inside the history: $finalScroll", finalScroll > 0f)
+        assertTrue(finalScroll <= layout.maxScrollPx(ClipboardTab.RECENT) + 0.01f)
+        val probeX = metrics.gridLeftPx + layout.cellWidthPx * 0.5f
+        val probeY = metrics.gridTopPx + layout.cellHeightPx * 0.5f
+        val expectedIndex = layout.indexAt(ClipboardTab.RECENT, probeX, probeY, finalScroll)
+        assertTrue("top-left visible slot should hit a scrolled entry", expectedIndex >= 6)
+        tap(probeX, probeY)
+        assertEquals(listOf("recent $expectedIndex"), pasted)
     }
 
     @Test

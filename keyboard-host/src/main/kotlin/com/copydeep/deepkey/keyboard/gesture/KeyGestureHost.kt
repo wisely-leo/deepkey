@@ -1,5 +1,6 @@
 package com.copydeep.deepkey.keyboard.gesture
 
+import android.graphics.RectF
 import com.copydeep.deepkey.core.model.KeySpec
 import com.copydeep.deepkey.core.model.KeyType
 import com.copydeep.deepkey.core.model.PinyinTapHint
@@ -16,6 +17,7 @@ internal interface KeyGestureHost<P : Any> : TimerScheduler {
     val shift: ShiftController
     val planeSwitch: PlaneSwitchController<P>
     val deleteRepeat: DeleteRepeatController
+    val deleteHold: DeleteHoldController
     val trackpad: SpaceTrackpadController
 
     val moveSlopPx: Float
@@ -71,4 +73,13 @@ internal interface KeyGestureHost<P : Any> : TimerScheduler {
     )
 
     fun onTrackpadEnded()
+    /** Space went down: let the host prepare the preview cursor before the long press elapses. */
+    fun onTrackpadPending()
+    /** Shows the Shift long-press hint after the segment threshold. */
+    fun armSyllableBreakHint(keyRect: RectF)
+    fun disarmSyllableBreakHint()
+    fun beginDeleteHold(pointerId: Int, anchor: RectF, downY: Float)
+    fun moveDeleteHold(y: Float): Boolean
+    fun applyDeleteHoldAction(action: DeleteHoldController.Action)
+    fun cancelDeleteGestures()
 }

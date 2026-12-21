@@ -26,15 +26,14 @@ class ClipboardHistoryStoreTest {
     }
 
     @Test
-    fun keepsOnlySixRecentEntriesAndNeverAffectsFavorites() {
+    fun keepsAtMostMaxRecentEntriesAndNeverAffectsFavorites() {
         val store = newStore()
         assertEquals(FavoriteAddResult.ADDED, store.addFavorite("saved email", now = 1L))
-        for (index in 0 until 9) store.record("entry $index", now = (index + 2).toLong())
-        assertEquals(
-            listOf("entry 8", "entry 7", "entry 6", "entry 5", "entry 4", "entry 3"),
-            store.recentEntries().map { it.text },
-        )
-        assertEquals(ClipboardHistoryStore.MAX_ENTRIES, store.recentEntries().size)
+        val total = ClipboardHistoryStore.MAX_ENTRIES + 3
+        for (index in 0 until total) store.record("entry $index", now = (index + 2).toLong())
+        val recent = store.recentEntries().map { it.text }
+        assertEquals(ClipboardHistoryStore.MAX_ENTRIES, recent.size)
+        assertEquals((total - 1 downTo 3).map { "entry $it" }, recent)
         assertEquals(listOf("saved email"), store.favoriteEntries().map { it.text })
         store.close()
     }
@@ -146,10 +145,10 @@ class ClipboardHistoryStoreTest {
             file.bufferedWriter(Charsets.UTF_8).use { writer ->
                 writer.appendLine("v1")
                 writer.appendLine("${encoder.encodeToString(oversized.toByteArray(Charsets.UTF_8))}\t999\t0")
-                for (i in 0 until 8) {
+                for (i in 0 until ClipboardHistoryStore.MAX_ENTRIES + 4) {
                     val encoded = encoder.encodeToString("item $i".toByteArray(Charsets.UTF_8))
                     val pinned = if (i == 1 || i == 3) 1 else 0
-                    writer.appendLine("$encoded\t${100 - i}\t$pinned")
+                    writer.appendLine("$encoded\t${200 - i}\t$pinned")
                 }
             }
 

@@ -342,11 +342,16 @@ internal class ClipboardMenuSession(
     var isOpen: Boolean = false
         private set
 
-    fun open(tab: ClipboardTab, index: Int, pointerId: Int): Boolean {
+    fun open(
+        tab: ClipboardTab,
+        index: Int,
+        pointerId: Int,
+        scrollPx: Float = 0f,
+    ): Boolean {
         val currentLayout = host.layout ?: return false
         val tabItems = currentLayout.itemsFor(tab)
         val itemText = tabItems.getOrNull(index) ?: return false
-        val bounds = currentLayout.cellBounds(tab, index) ?: return false
+        val bounds = currentLayout.cellBounds(tab, index, scrollPx) ?: return false
         val strings = KeyboardStrings.locale(host.chromeLanguageTag)
         val actions = when (tab) {
             ClipboardTab.RECENT -> listOf(
@@ -380,7 +385,7 @@ internal class ClipboardMenuSession(
         val menuPopup = popup ?: ClipboardMenuPopup(host.overlayHost).also { popup = it }
         val shown = menuPopup.show(
             cardBounds = bounds,
-            row = currentLayout.rowOf(index),
+            row = currentLayout.rowOf(index) - currentLayout.firstVisibleRow(scrollPx),
             metrics = host.metrics,
             theme = host.theme,
             items = actions,

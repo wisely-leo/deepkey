@@ -1,10 +1,14 @@
 package com.copydeep.deepkey.keyboard
 
 import android.graphics.Canvas
+import android.graphics.RectF
+import com.copydeep.deepkey.core.tuning.KeyboardStrings
 import com.copydeep.deepkey.keyboard.candidate.CandidateStripPainter
 import com.copydeep.deepkey.keyboard.candidate.ChinesePanelPainter
 import com.copydeep.deepkey.keyboard.render.KeyPainter
 import com.copydeep.deepkey.keyboard.render.KeyRenderState
+import com.copydeep.deepkey.keyboard.theme.DeleteHoldBubblePainter
+import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyboardPaints
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
 
@@ -22,6 +26,8 @@ internal class KeyboardCanvasRenderer(
     private val keyRenderState = KeyRenderState(isPressed = isKeyPressedCallback)
     private val stripPainter = CandidateStripPainter(paints)
     private val panelPainter = ChinesePanelPainter(paints, stripPainter)
+    private val deleteHoldPainter = DeleteHoldBubblePainter()
+    private val deleteHoldAnchorRect = RectF()
 
     fun draw(canvas: Canvas) {
         if (view.fullPageHost.drawActive(canvas, view.metrics, view.theme, view.chromeLanguageTag)) {
@@ -30,7 +36,13 @@ internal class KeyboardCanvasRenderer(
 
         val theme = view.theme
         val metrics = view.metrics
-        canvas.drawColor(theme.background)
+        canvas.drawColor(
+            if (view.backdropActive()) {
+                KeyboardBackdrop.scrim(theme.background)
+            } else {
+                theme.background
+            },
+        )
 
         val stripTop = view.candidateStripTopPx
         val stripHeight = view.candidateStripHeightPx
@@ -76,7 +88,48 @@ internal class KeyboardCanvasRenderer(
                 theme = theme,
                 state = keyRenderState,
             )
+            // The hold bubble and the pinyin chip float above the key caps,
+            // so they are painted after the keys rather than inside the key
+            // painter.
+            drawDeleteHoldBubble(canvas, metrics, theme)
+            drawSyllableBreakHint(canvas, metrics, theme)
         }
+    }
+
+    private fun drawDeleteHoldBubble(
+        canvas: Canvas,
+        metrics: KeyboardMetrics,
+        theme: KeyboardTheme,
+    ) {
+        if (!view.deleteHold.isBubbleVisible) return
+        if (!view.deleteHold.writeAnchor(deleteHoldAnchorRect)) return
+        deleteHoldPainter.draw(
+            canvas = canvas,
+            metrics = metrics,
+            theme = theme,
+            anchor = deleteHoldAnchorRect,
+            action = view.deleteHold.action,
+        )
+    }
+
+    /**
+     * The Shift hold hint reuses the Delete hold bubble's painter so the two
+     * long-press hints look the same.
+     */
+    private fun drawSyllableBreakHint(
+        canvas: Canvas,
+        metrics: KeyboardMetrics,
+        theme: KeyboardTheme,
+    ) {
+        if (!view.syllableBreakHintVisible) return
+        val anchor = view.syllableBreakHintAnchor() ?: return
+        deleteHoldPainter.drawHint(
+            canvas = canvas,
+            metrics = metrics,
+            theme = theme,
+            anchor = anchor,
+            label = KeyboardStrings.SYLLABLE_BREAK_ZH,
+        )
     }
 
     private fun drawExpandedCandidatePanel(
@@ -104,6 +157,7 @@ internal class KeyboardCanvasRenderer(
             panelHeightPx = panelHeight,
             headerHeightPx = stripHeight,
             rowHeightPx = view.candidatePanelRowHeightPx,
+            backgroundAlpha = view.backdropBackgroundAlpha(),
         )
         canvas.restore()
     }
@@ -118,7 +172,31 @@ internal class KeyboardCanvasRenderer(
     ) {
         canvas.save()
         if (stripTop > 0f) canvas.translate(0f, stripTop)
-        if (view.stripMode.isScrollable) {
+        // A parked clipboard snippet owns the strip: it is drawn alone and
+        // centered, and no normal candidate is shown while it is up.
+        if (view.hasClipboardPeek) {
+            val chip = view.candidateLayouts.clipboardChipBounds(
+                metrics = metrics,
+                stripMode = view.stripMode,
+                suggestions = view.suggestions,
+                scrollPx = view.candidates.stripScrollPx,
+                barHeight = stripHeight,
+            )
+            if (chip != null) {
+                stripPainter.drawClipboardPeek(
+                    canvas = canvas,
+                    metrics = metrics,
+                    theme = theme,
+                    barHeight = stripHeight,
+                    label = view.suggestions.firstOrNull().orEmpty(),
+                    left = chip.left,
+                    width = chip.width,
+                    chinese = view.stripMode.isScrollable,
+                    pressed = view.candidates.pressedSuggestion == 0,
+                    contentAlpha = stripContentAlpha,
+                )
+            }
+        } else if (view.stripMode.isScrollable) {
             val layout = view.candidateLayouts.cachedStripLayout
             if (layout != null) {
                 stripPainter.drawChineseStrip(

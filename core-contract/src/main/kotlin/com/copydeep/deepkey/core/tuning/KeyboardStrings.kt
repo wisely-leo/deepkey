@@ -78,6 +78,7 @@ object KeyboardStrings {
     const val RETURN_EN = "return"
     const val CONFIRM_ZH = "确认"
     const val DELIMITER_ZH = "分隔"
+    const val SYLLABLE_BREAK_ZH = "分词"
     const val PINYIN_ZH = "拼音"
     const val PINYIN_SELECT_ZH = "选拼音"
     const val MORE_ZH = "更多"

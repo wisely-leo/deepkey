@@ -36,6 +36,10 @@ internal interface CandidateHost {
     fun onCandidatePanelExpandedChanged(expanded: Boolean)
     fun dispatchStripItemSelected(mode: StripMode, index: Int, text: String)
     fun invalidate()
+    /** True while a clipboard chip owns the strip instead of the candidates. */
+    val hasClipboardPeek: Boolean
+    /** The parked clipboard chip was tapped. */
+    fun onClipboardPeekSelected()
 }
 
 /**
@@ -115,6 +119,12 @@ class CandidateTouchController internal constructor(private val host: CandidateH
         return strip.handleUp(event, pointerId)
     }
 
+    /** Clears the highlighted candidate, e.g. while the clipboard chip owns the strip. */
+    fun clearSelectedChineseCandidate() {
+        if (strip.selectedChineseCandidate == -1) return
+        strip.clearSelectedChineseCandidate()
+        host.invalidate()
+    }
     /** Called after the view updates strip mode/suggestions. */
     fun onItemsChanged(
         selectFirst: Boolean,

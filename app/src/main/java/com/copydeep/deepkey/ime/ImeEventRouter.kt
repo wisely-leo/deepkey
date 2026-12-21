@@ -10,23 +10,18 @@ import com.copydeep.deepkey.keyboard.KeyboardView
 /**
  * Pure-JVM-testable event router implementing the two-channel
  * [KeyboardView.Listener] contract: routes [PackKeyEvent] directly to the
- * active [PackInputDriver] and handles pack-independent [GlobalImeEvent]s,
- * transient composing confirmation, and floating capsule interactions.
+ * active [PackInputDriver] and handles pack-independent [GlobalImeEvent]s
+ * and transient composing confirmation.
  */
 internal class ImeEventRouter(
     private val host: Host,
 ) : KeyboardView.Listener {
-
     enum class ChineseCommit { NONE, TYPED_LETTERS, PENDING_CANDIDATE }
-
     interface Host {
         val isDestroyed: Boolean
         val isKeyboardShown: Boolean
-
         fun activeDriver(): PackInputDriver
         fun switchNextKeyboard()
-        fun hideCapsule()
-        fun syncCapsuleVisibility(animate: Boolean)
         fun showFullPage(pageId: FullPageId)
         fun ensureEmojiDataLoaded()
         fun syncClipboardEntriesToView()
@@ -37,12 +32,20 @@ internal class ImeEventRouter(
         fun onClipboardDelete(tab: ClipboardTab, text: String)
         fun onClipboardFavorite(text: String)
         fun onClipboardMoveFavorite(text: String, delta: Int)
-        fun consumePendingCapsule()
         fun commitDirect(text: String)
         fun invalidateKaomojiRequest()
         fun exitKaomojiTransient()
         fun resetLearning()
         fun refreshSuggestions()
+        fun onClearText()
+        fun onUndoDelete()
+        fun onTrackpadPending()
+        fun onTrackpadStarted()
+        fun onTrackpadDrag(x: Float, y: Float)
+        fun onTrackpadStopped()
+        fun onClipboardPeekSelected()
+        /** The user started or edited input; transient offers are dropped. */
+        fun onTypingActivity() {}
     }
 
     override fun onPackEvent(event: PackKeyEvent): Boolean {
@@ -55,7 +58,23 @@ internal class ImeEventRouter(
             -> host.invalidateKaomojiRequest()
             else -> Unit
         }
+        if (isTypingEvent(event)) host.onTypingActivity()
         return host.activeDriver().onEvent(event)
+    }
+
+    /** Events that start or edit input (excluding cursor moves and pickers). */
+    private fun isTypingEvent(event: PackKeyEvent): Boolean = when (event) {
+        is PackKeyEvent.CharTap,
+        is PackKeyEvent.AccentSelected,
+        is PackKeyEvent.Delete,
+        PackKeyEvent.Space,
+        PackKeyEvent.Return,
+        is PackKeyEvent.SuggestionSelected,
+        is PackKeyEvent.CandidateSelected,
+        is PackKeyEvent.PredictionSelected,
+        is PackKeyEvent.Custom,
+        -> true
+        else -> false
     }
 
     override fun onGlobalEvent(event: GlobalImeEvent) {
@@ -63,7 +82,6 @@ internal class ImeEventRouter(
             GlobalImeEvent.SwitchNextKeyboard -> host.switchNextKeyboard()
             is GlobalImeEvent.OpenFullPage -> {
                 finishComposingForOverlay()
-                host.hideCapsule()
                 when (event.pageId) {
                     FullPageId.EMOJI -> {
                         host.showFullPage(FullPageId.EMOJI)
@@ -75,13 +93,9 @@ internal class ImeEventRouter(
                     }
                 }
             }
-            is GlobalImeEvent.CloseFullPage -> {
-                host.refreshSuggestions()
-                host.syncCapsuleVisibility(animate = true)
-            }
+            is GlobalImeEvent.CloseFullPage -> host.refreshSuggestions()
             GlobalImeEvent.HideKeyboard -> {
                 finishComposingForOverlay()
-                host.hideCapsule()
                 host.requestHideSelf()
             }
             is GlobalImeEvent.EmojiSelected -> host.onEmojiSelected(event.text)
@@ -91,6 +105,13 @@ internal class ImeEventRouter(
             is GlobalImeEvent.ClipboardFavorite -> host.onClipboardFavorite(event.text)
             is GlobalImeEvent.ClipboardMoveFavorite ->
                 host.onClipboardMoveFavorite(event.text, event.delta)
+            GlobalImeEvent.ClearText -> host.onClearText()
+            GlobalImeEvent.UndoDelete -> host.onUndoDelete()
+            GlobalImeEvent.TrackpadPending -> host.onTrackpadPending()
+            GlobalImeEvent.TrackpadStarted -> host.onTrackpadStarted()
+            is GlobalImeEvent.TrackpadDrag -> host.onTrackpadDrag(event.x, event.y)
+            GlobalImeEvent.TrackpadStopped -> host.onTrackpadStopped()
+            GlobalImeEvent.ClipboardPeekSelected -> host.onClipboardPeekSelected()
         }
     }
 
@@ -117,22 +138,6 @@ internal class ImeEventRouter(
             host.resetLearning()
         }
         return wasComposing && !driver.isComposing
-    }
-
-    fun onClipboardCapsulePaste(text: String) {
-        host.consumePendingCapsule()
-        host.hideCapsule()
-        finishTransientInput(
-            chineseCommit = ChineseCommit.PENDING_CANDIDATE,
-            resetLearning = true,
-        )
-        host.commitDirect(text)
-        host.refreshSuggestions()
-    }
-
-    fun onClipboardCapsuleDismiss() {
-        host.consumePendingCapsule()
-        host.hideCapsule()
     }
 
     private fun finishComposingForOverlay() {

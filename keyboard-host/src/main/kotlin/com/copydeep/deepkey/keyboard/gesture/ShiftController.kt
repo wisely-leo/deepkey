@@ -15,11 +15,17 @@ internal class ShiftController(
     private val host: Host,
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val doubleTapMs: Long = GestureTuning().shiftDoubleTapMs,
+    private val longPressMs: Long = GestureTuning().longPressMs,
 ) {
-
     interface Host {
         fun onStateChanged(state: ShiftState)
         fun invalidate()
+        /**
+         * Shift was held long enough to be a gesture rather than a modifier tap.
+         * The modifier state has already been restored; the host segments the
+         * pinyin instead of changing case.
+         */
+        fun onSyllableBreak() {}
     }
 
     var state: ShiftState = ShiftState.OFF
@@ -33,6 +39,7 @@ internal class ShiftController(
     private var autoCapsSuppressed: Boolean = false
 
     private var holdPointer = -1
+    private var holdDownAt = NO_TAP
     private var holdPrevious = ShiftState.OFF
     private var holdPreviousManual = false
     private var chordUsed = false
@@ -83,6 +90,7 @@ internal class ShiftController(
 
     fun onShiftDown(pointerId: Int) {
         holdPointer = pointerId
+        holdDownAt = clock()
         holdPrevious = state
         holdPreviousManual = manual
         chordUsed = false
@@ -97,10 +105,19 @@ internal class ShiftController(
 
     fun onShiftUp() {
         if (holdPointer < 0) return
+        val heldFor = clock() - holdDownAt
         if (chordUsed) {
             setState(holdPrevious)
             manual = holdPreviousManual
             lastTapAt = NO_TAP
+        } else if (heldFor >= longPressMs) {
+            // A long press is a gesture, not a modifier tap: restore the state
+            // from before the press so the finger does not also arm Shift, and
+            // let the host break the pinyin into syllables instead.
+            setState(holdPrevious)
+            manual = holdPreviousManual
+            lastTapAt = NO_TAP
+            host.onSyllableBreak()
         } else {
             val now = clock()
             val doubleTap = lastTapAt != NO_TAP && now - lastTapAt < doubleTapMs
@@ -204,6 +221,7 @@ internal class ShiftController(
 
     private fun clearHold() {
         holdPointer = -1
+        holdDownAt = NO_TAP
         chordUsed = false
         holdPrevious = ShiftState.OFF
         holdPreviousManual = false

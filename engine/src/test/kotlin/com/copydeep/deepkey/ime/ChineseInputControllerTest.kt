@@ -4,6 +4,7 @@ import com.copydeep.deepkey.core.spi.EditorGateway
 import com.copydeep.deepkey.core.spi.MainScheduler
 import com.copydeep.deepkey.ime.ChineseInputController.InputAction
 import com.copydeep.deepkey.ime.chinese.FakeChineseEngine
+import com.copydeep.deepkey.ime.chinese.PendingChineseEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -255,5 +256,35 @@ class ChineseInputControllerTest {
         assertTrue("composition should be restored instead of dropped", controller.isComposing)
         assertEquals("ni hao", editor.composing)
         assertEquals("provisional digits must be replaced without duplication", "", editor.committed.toString())
+    }
+
+    @Test
+    fun aManualSyllableBreakKeepsTheAutomaticDisplay() {
+        val editor = FakeEditorGateway()
+        val scheduler = FakeScheduler()
+        val session = InputSession(chinese = PendingChineseEngine())
+        val fieldKey = EditorFieldKey("com.app", 1, 1, null)
+        val controller = ChineseInputController(
+            editor = editor,
+            onClearCandidates = {},
+            sessionProvider = { session },
+            scheduler = scheduler,
+            settleMs = 1500L,
+            isChineseMode = { true },
+            canCompose = { true },
+        )
+        controller.onStartInputView(fieldKey)
+        for (ch in "nihaoma") assertTrue(controller.inputChar(ch.toString()))
+        assertEquals("ni'hao'ma", editor.composing)
+
+        // The long-press gesture appends a manual separator; the automatic
+        // syllables before it must stay instead of collapsing to `nihaoma'`.
+        assertTrue(controller.toggleSyllableBreak())
+        assertEquals("ni'hao'ma'", editor.composing)
+
+        // Pressing again removes the manual separator and the display returns
+        // to the purely automatic reading.
+        assertTrue(controller.toggleSyllableBreak())
+        assertEquals("ni'hao'ma", editor.composing)
     }
 }

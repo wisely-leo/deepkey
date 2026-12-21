@@ -48,6 +48,9 @@ abstract class BaseChineseInputDriver(
 
     protected open fun handleDeleteBeforeChinese(isRepeat: Boolean): Boolean = false
 
+    /** Shifts long-press syllable break: off on nine-key, which has its own「分隔」key. */
+    protected open fun allowsSyllableBreak(): Boolean = true
+
     protected open fun onBeforeKaomojiOpen() = Unit
 
     protected open fun handleCustomEvent(payload: PackCustomEvent): Boolean = false
@@ -86,20 +89,41 @@ abstract class BaseChineseInputDriver(
             if (handleDeleteBeforeChinese(event.isRepeat)) {
                 chineseHost.refreshSuggestions()
                 true
-            } else if (chineseHost.chineseInput.delete(isRepeat = event.isRepeat)) {
-                chineseHost.refreshSuggestions()
-                true
             } else {
-                chineseHost.resetLearning()
-                val deleted = chineseHost.delete(event.isRepeat)
-                chineseHost.refreshSuggestions()
-                deleted
+                when (chineseHost.chineseInput.delete(isRepeat = event.isRepeat)) {
+                    ChineseInputController.DeleteOutcome.Handled -> {
+                        chineseHost.refreshSuggestions()
+                        true
+                    }
+                    ChineseInputController.DeleteOutcome.StopRepeat -> {
+                        // Consumed, but nothing was removed: tell the repeat
+                        // controller to stop instead of spinning on a no-op.
+                        chineseHost.refreshSuggestions()
+                        false
+                    }
+                    ChineseInputController.DeleteOutcome.NotHandled -> {
+                        chineseHost.resetLearning()
+                        val deleted = chineseHost.delete(event.isRepeat)
+                        chineseHost.refreshSuggestions()
+                        deleted
+                    }
+                }
             }
         }
         PackKeyEvent.DeleteRepeatEnded -> {
             chineseHost.chineseInput.finishDeleteRepeat()
             chineseHost.refreshSuggestions()
             true
+        }
+        PackKeyEvent.SyllableBreak -> {
+            if (!allowsSyllableBreak()) {
+                false
+            } else if (chineseHost.chineseInput.toggleSyllableBreak()) {
+                chineseHost.refreshSuggestions()
+                true
+            } else {
+                false
+            }
         }
         PackKeyEvent.Space -> {
             finishPackTransientBeforeInput()
@@ -126,14 +150,21 @@ abstract class BaseChineseInputDriver(
             true
         }
         is PackKeyEvent.MoveCursor -> {
-            finishPackTransientBeforeInput()
-            val committedPinyin = chineseHost.chineseInput.commitTypedLetters()
-            chineseHost.resetLearning()
-            val moved = chineseHost.moveCursor(event.direction)
-            if (committedPinyin || moved) {
-                chineseHost.refreshSuggestions()
+            // An unfinished pinyin buffer stays editable: every step moves
+            // the insertion point inside the buffer instead of finishing the
+            // marked text and committing the letters.
+            if (chineseHost.chineseInput.moveComposingCaret(event.direction)) {
+                true
+            } else {
+                finishPackTransientBeforeInput()
+                val committedPinyin = chineseHost.chineseInput.commitTypedLetters()
+                chineseHost.resetLearning()
+                val moved = chineseHost.moveCursor(event.direction)
+                if (committedPinyin || moved) {
+                    chineseHost.refreshSuggestions()
+                }
+                committedPinyin || moved
             }
-            committedPinyin || moved
         }
         PackKeyEvent.TrackpadEnded -> {
             chineseHost.refreshSuggestions()

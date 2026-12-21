@@ -124,6 +124,23 @@ internal class RimeCandidatePipeline {
         }
     }
 
+    /**
+     * Runs a throwaway menu query for [query] and returns its candidate texts.
+     * The caller holds the native lock and must restore the live input
+     * afterwards so the cached menu of the live buffer stays selectable.
+     */
+    fun previewTextsLocked(
+        session: Long,
+        bridge: RimeChineseEngine.NativeBridge,
+        query: String,
+    ): List<String> {
+        bridge.setInput(session, query)
+        return bridge.menu(session, MENU_LIMIT, nativeMenuSpans, null)
+            ?.filterNot { isEnglishCandidate(it) }
+            ?.take(MENU_LIMIT)
+            ?: emptyList()
+    }
+
     private fun runShadowCorrectionLocked(
         session: Long,
         bridge: RimeChineseEngine.NativeBridge,

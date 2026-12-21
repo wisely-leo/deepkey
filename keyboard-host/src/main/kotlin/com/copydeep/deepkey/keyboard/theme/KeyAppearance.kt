@@ -302,39 +302,6 @@ data class ToastAppearanceMetrics(
     val minTextFitScale: Float,
 )
 
-/** Floating quick-paste clipboard capsule dimensions in iOS reference points (resolved via `visualPtPx`). */
-data class ClipboardCapsuleAppearanceSpec(
-    val minWidthPt: Float = 108f,
-    val maxContentWidthRatio: Float = 0.82f,
-    val leftPadPt: Float = 13f,
-    val iconSizePt: Float = 15f,
-    val iconStrokePt: Float = 1.45f,
-    val iconTextGapPt: Float = 7f,
-    val textDividerGapPt: Float = 10f,
-    val dividerStrokePt: Float = 0.33f,
-    val dividerInsetRatio: Float = 0.25f,
-    val closeWidthPt: Float = 34f,
-    val closeIconSizePt: Float = 9.5f,
-    val closeStrokePt: Float = 1.6f,
-    val closeOpticalNudgePt: Float = 1.0f,
-)
-
-data class ClipboardCapsuleAppearanceMetrics(
-    val minWidthPx: Float,
-    val maxContentWidthRatio: Float,
-    val leftPadPx: Float,
-    val iconSizePx: Float,
-    val iconStrokePx: Float,
-    val iconTextGapPx: Float,
-    val textDividerGapPx: Float,
-    val dividerStrokePx: Float,
-    val dividerInsetRatio: Float,
-    val closeWidthPx: Float,
-    val closeIconSizePx: Float,
-    val closeStrokePx: Float,
-    val closeOpticalNudgePx: Float,
-)
-
 data class KeyAppearanceSpec(
     val cap: KeyCapSpec,
     val elevation: FloatingElevationSpec = FloatingElevationSpec(),
@@ -345,7 +312,6 @@ data class KeyAppearanceSpec(
     val languageMenu: LanguageMenuAppearanceSpec,
     val clipboardMenu: ClipboardMenuAppearanceSpec,
     val toast: ToastAppearanceSpec = ToastAppearanceSpec(),
-    val clipboardCapsule: ClipboardCapsuleAppearanceSpec = ClipboardCapsuleAppearanceSpec(),
     val icons: KeyIconSpec,
 ) {
     fun resolve(visualPtPx: Float, keyFontScale: Float = 1f): KeyAppearanceMetrics {
@@ -448,21 +414,6 @@ data class KeyAppearanceSpec(
                 topGapPx = toast.topGapPt * pt,
                 fontSizePx = toast.fontSizePt * pt,
                 minTextFitScale = toast.minTextFitScale,
-            ),
-            clipboardCapsule = ClipboardCapsuleAppearanceMetrics(
-                minWidthPx = clipboardCapsule.minWidthPt * pt,
-                maxContentWidthRatio = clipboardCapsule.maxContentWidthRatio,
-                leftPadPx = clipboardCapsule.leftPadPt * pt,
-                iconSizePx = clipboardCapsule.iconSizePt * pt,
-                iconStrokePx = clipboardCapsule.iconStrokePt * pt,
-                iconTextGapPx = clipboardCapsule.iconTextGapPt * pt,
-                textDividerGapPx = clipboardCapsule.textDividerGapPt * pt,
-                dividerStrokePx = clipboardCapsule.dividerStrokePt * pt,
-                dividerInsetRatio = clipboardCapsule.dividerInsetRatio,
-                closeWidthPx = clipboardCapsule.closeWidthPt * pt,
-                closeIconSizePx = clipboardCapsule.closeIconSizePt * pt,
-                closeStrokePx = clipboardCapsule.closeStrokePt * pt,
-                closeOpticalNudgePx = clipboardCapsule.closeOpticalNudgePt * pt,
             ),
             icons = KeyIconMetrics(
                 shiftWidthPx = shiftH * KeyIconSpec.SHIFT_ASPECT_RATIO,
@@ -567,6 +518,5 @@ data class KeyAppearanceMetrics(
     val languageMenu: LanguageMenuAppearanceMetrics,
     val clipboardMenu: ClipboardMenuAppearanceMetrics,
     val toast: ToastAppearanceMetrics,
-    val clipboardCapsule: ClipboardCapsuleAppearanceMetrics,
     val icons: KeyIconMetrics,
 )

@@ -4,7 +4,6 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Handler
-import android.os.SystemClock
 import com.copydeep.deepkey.core.model.ClipboardEntry
 import com.copydeep.deepkey.core.model.ClipboardTab
 import com.copydeep.deepkey.core.model.FavoriteAddResult
@@ -85,7 +84,7 @@ private class AndroidSystemClipboardSource(
 
 /**
  * Owns system clipboard listening, local recent + favorites persistence,
- * quick-paste capsule freshness arbitration, and clipboard-page management actions.
+ * and clipboard-page management actions.
  */
 class ClipboardCoordinator(
     private val clipboardSource: SystemClipboardSource,
@@ -94,11 +93,8 @@ class ClipboardCoordinator(
     historyFile: File,
     private val viewProvider: () -> ClipboardViewGateway?,
     private val isKeyboardShown: () -> Boolean,
-    private val isCapsuleEnabled: () -> Boolean = { true },
-    private val onNewClip: (String) -> Unit = {},
-    private val onCapsuleInvalidated: () -> Unit = {},
-    nowElapsedMs: () -> Long = SystemClock::elapsedRealtime,
-    nowWallMs: () -> Long = System::currentTimeMillis,
+    /** Invoked on every fresh copy; the caller decides how to offer it. */
+    private val onCopied: (String) -> Unit = {},
 ) {
 
     constructor(
@@ -107,9 +103,7 @@ class ClipboardCoordinator(
         ioExecutor: Executor,
         viewProvider: () -> ClipboardViewGateway?,
         isKeyboardShown: () -> Boolean,
-        isCapsuleEnabled: () -> Boolean = { true },
-        onNewClip: (String) -> Unit = {},
-        onCapsuleInvalidated: () -> Unit = {},
+        onCopied: (String) -> Unit = {},
     ) : this(
         clipboardSource = AndroidSystemClipboardSource(context),
         scheduler = HandlerMainScheduler(handler),
@@ -117,19 +111,13 @@ class ClipboardCoordinator(
         historyFile = StoragePaths.clipboardHistoryFile(context),
         viewProvider = viewProvider,
         isKeyboardShown = isKeyboardShown,
-        isCapsuleEnabled = isCapsuleEnabled,
-        onNewClip = onNewClip,
-        onCapsuleInvalidated = onCapsuleInvalidated,
+        onCopied = onCopied,
     )
 
     private var lastClipText: String? = null
     private var lastClipTimestamp: Long = 0L
     private var storeHydrated = false
     private var pendingInitialSync = false
-    private val capsuleState = ClipboardCapsuleState(
-        nowElapsedMs = nowElapsedMs,
-        nowWallMs = nowWallMs,
-    )
 
     @Volatile
     private var closed = false
@@ -175,7 +163,7 @@ class ClipboardCoordinator(
             }
             if (pendingInitialSync) {
                 pendingInitialSync = false
-                syncFromSystem(fromListener = false, notifyIfCaptured = true)
+                syncFromSystem(fromListener = false)
             }
         }
     }
@@ -211,10 +199,7 @@ class ClipboardCoordinator(
      * by the process-level clipboard listener (including while hidden) and on
      * input-view start to catch copies made while the IME process was not alive.
      */
-    fun syncFromSystem(
-        fromListener: Boolean = false,
-        notifyIfCaptured: Boolean = fromListener,
-    ) {
+    fun syncFromSystem(fromListener: Boolean = false) {
         if (closed) return
         if (!fromListener && !storeHydrated) {
             pendingInitialSync = true
@@ -223,11 +208,9 @@ class ClipboardCoordinator(
         val clip = clipboardSource.readPrimaryClip()
         if (clip == null) {
             // Sensitive, non-text, oversized, or cleared clip replaced the system
-            // clipboard; reset dedup state so re-copying an earlier text is captured,
-            // and drop any stale pending quick-paste capsule.
+            // clipboard; reset dedup state so re-copying an earlier text is captured.
             lastClipText = null
             lastClipTimestamp = 0L
-            invalidatePendingCapsule()
             return
         }
         val alreadySeen = clip.text == lastClipText && (
@@ -244,51 +227,10 @@ class ClipboardCoordinator(
         lastClipText = clip.text
         lastClipTimestamp = clip.timestamp
         store.record(clip.text)
-        val hadPendingCapsule = capsuleState.hasPending
-        if (capsuleState.onClipCaptured(
-                text = clip.text,
-                clipTimestampMs = clip.timestamp,
-                fromListener = fromListener,
-                enabled = isCapsuleEnabled(),
-            )
-        ) {
-            if (notifyIfCaptured) {
-                onNewClip(clip.text)
-            }
-        } else if (hadPendingCapsule) {
-            onCapsuleInvalidated()
-        }
+        onCopied(clip.text)
         val view = viewProvider()
         if (isKeyboardShown() && view != null && view.isClipboardPageActive) {
             syncEntriesToView()
-        }
-    }
-
-    /** Returns the latest unconsumed fresh clip eligible for the floating capsule. */
-    fun pendingCapsuleText(): String? = capsuleState.pendingText(enabled = isCapsuleEnabled())
-
-    /** Marks the active capsule clip consumed (tapped to paste or dismissed via `x`). */
-    fun consumePendingCapsule() {
-        capsuleState.consume()
-    }
-
-    /** Marks the active capsule clip consumed when the user pasted the exact same text from the clipboard page. */
-    fun consumePendingCapsuleIfMatches(text: String) {
-        if (capsuleState.consumeIfMatches(text)) {
-            onCapsuleInvalidated()
-        }
-    }
-
-    /** Clears any active/pending capsule immediately when the user turns Quick Paste off. */
-    fun onCapsuleSettingChanged(enabled: Boolean) {
-        if (!enabled) {
-            invalidatePendingCapsule()
-        }
-    }
-
-    private fun invalidatePendingCapsule() {
-        if (capsuleState.invalidate()) {
-            onCapsuleInvalidated()
         }
     }
 
@@ -303,7 +245,6 @@ class ClipboardCoordinator(
         val current = clipboardSource.readPrimaryClip()
         lastClipText = current?.text
         lastClipTimestamp = current?.timestamp ?: 0L
-        invalidatePendingCapsule()
         syncEntriesToView()
     }
 
@@ -313,9 +254,6 @@ class ClipboardCoordinator(
             ClipboardTab.FAVORITES -> store.clearFavorites()
         }
         if (removed > 0) {
-            if (tab == ClipboardTab.RECENT) {
-                invalidatePendingCapsule()
-            }
             syncEntriesToView()
             showToast { it.clipboardToastCleared }
         }
@@ -327,9 +265,6 @@ class ClipboardCoordinator(
             ClipboardTab.FAVORITES -> store.deleteFavorite(text)
         }
         if (removed) {
-            if (tab == ClipboardTab.RECENT) {
-                consumePendingCapsuleIfMatches(text)
-            }
             syncEntriesToView()
             showToast { it.clipboardToastDeleted }
         }

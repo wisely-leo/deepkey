@@ -221,11 +221,6 @@ class KeyboardMetricsTest {
         assertTrue(zeroHeightLandscape.heightCapFactor > 0f)
         assertTrue(zeroHeightLandscape.keyHeightPx > 0f)
 
-        // Clipboard capsule appearance scales cleanly from visualPtPx.
-        val capsule = shortPortrait.appearance.clipboardCapsule
-        assertEquals(108f * shortPortrait.appearance.visualPtPx, capsule.minWidthPx, 0.01f)
-        assertEquals(34f * shortPortrait.appearance.visualPtPx, capsule.closeWidthPx, 0.01f)
-
         // Unsanitized NaN/Infinity settings must not throw in hasCustomizedAppearance.
         val corrupted = com.copydeep.deepkey.keyboard.style.KeyboardSettings(
             portraitBottomAreaPt = Float.NaN,

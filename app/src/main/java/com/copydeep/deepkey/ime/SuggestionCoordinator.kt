@@ -24,6 +24,8 @@ class SuggestionCoordinator private constructor(
     private val inputTuning: InputTuning,
     private val chinesePredictorProvider: () -> ChinesePredictor?,
     private val onComposingStateSynced: (ComposingState?) -> Unit,
+    /** Candidates for the pinyin before an in-pinyin caret, or null for live ones. */
+    private val chineseCaretPreviewProvider: () -> List<String>?,
     @Suppress("UNUSED_PARAMETER") marker: Unit,
 ) {
 
@@ -84,6 +86,7 @@ class SuggestionCoordinator private constructor(
         inputTuning: InputTuning = InputTuning(),
         chinesePredictorProvider: () -> ChinesePredictor? = { null },
         onComposingStateSynced: (ComposingState?) -> Unit = {},
+        chineseCaretPreviewProvider: () -> List<String>? = { null },
     ) : this(
         targetProvider = CachedViewTargetProvider(viewProvider),
         sessionProvider = sessionProvider,
@@ -93,6 +96,7 @@ class SuggestionCoordinator private constructor(
         inputTuning = inputTuning,
         chinesePredictorProvider = chinesePredictorProvider,
         onComposingStateSynced = onComposingStateSynced,
+        chineseCaretPreviewProvider = chineseCaretPreviewProvider,
         marker = Unit,
     )
 
@@ -106,6 +110,7 @@ class SuggestionCoordinator private constructor(
             inputTuning: InputTuning = InputTuning(),
             chinesePredictorProvider: () -> ChinesePredictor? = { null },
             onComposingStateSynced: (ComposingState?) -> Unit = {},
+            chineseCaretPreviewProvider: () -> List<String>? = { null },
         ): SuggestionCoordinator = SuggestionCoordinator(
             targetProvider = targetProvider,
             sessionProvider = sessionProvider,
@@ -115,6 +120,7 @@ class SuggestionCoordinator private constructor(
             inputTuning = inputTuning,
             chinesePredictorProvider = chinesePredictorProvider,
             onComposingStateSynced = onComposingStateSynced,
+            chineseCaretPreviewProvider = chineseCaretPreviewProvider,
             marker = Unit,
         )
     }
@@ -222,7 +228,9 @@ class SuggestionCoordinator private constructor(
             }
             val composingState = session?.chineseComposing
             onComposingStateSynced(composingState)
-            val composingCandidates = composingState?.candidates
+            // A caret parked inside the pinyin swaps the list for the
+            // candidates of the spelling before it.
+            val composingCandidates = chineseCaretPreviewProvider() ?: composingState?.candidates
             if (composingCandidates != null) {
                 view.setChineseCandidates(composingCandidates)
             } else if (profile.showsChinesePredictions && view.showsChinesePredictions()) {
@@ -256,6 +264,21 @@ class SuggestionCoordinator private constructor(
         }
         session.updateContext(sharedBefore, capitalization)
         view.setSuggestions(session.suggestions.map { it.label })
+    }
+
+    /**
+     * Swaps the Chinese candidate list only, for the caret moves the spacebar
+     * trackpad makes while [refresh] defers candidate updates.
+     */
+    fun showChineseCandidates() {
+        val view = targetProvider() ?: return
+        if (view.isFullPageActive) return
+        if (!capabilitiesProvider().usesComposingEngine) return
+        val profile = editorContextProvider()?.profile ?: return
+        if (!profile.allowsChinese) return
+        val composingState = sessionProvider()?.chineseComposing
+        val candidates = chineseCaretPreviewProvider() ?: composingState?.candidates ?: return
+        view.setChineseCandidates(candidates)
     }
 
     private fun updateReturnKey(info: EditorInfo?, view: Target) {

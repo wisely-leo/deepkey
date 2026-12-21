@@ -769,4 +769,51 @@ class InputControllerTest {
         assertEquals(2, InputController.nextCommitChunkEnd(emoji, start = 0, maxChunkSize = 1))
         assertEquals(3, InputController.nextCommitChunkEnd(emoji, start = 2, maxChunkSize = 1))
     }
+
+    @Test
+    fun clearAllRecordsTheWipedTextSoUndoDeleteRestoresIt() {
+        val buffer = StringBuilder("你好世界 hello")
+        var selectionStart = buffer.length
+        var selectionEnd = buffer.length
+        val connection = Proxy.newProxyInstance(
+            InputConnection::class.java.classLoader,
+            arrayOf(InputConnection::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "beginBatchEdit", "endBatchEdit" -> true
+                "getTextBeforeCursor" -> {
+                    val n = args[0] as Int
+                    buffer.substring((selectionStart - n).coerceAtLeast(0), selectionStart)
+                }
+                "getTextAfterCursor" -> {
+                    val n = args[0] as Int
+                    buffer.substring(selectionEnd, (selectionEnd + n).coerceAtMost(buffer.length))
+                }
+                "setSelection" -> {
+                    selectionStart = args[0] as Int
+                    selectionEnd = args[1] as Int
+                    true
+                }
+                "getSelectedText" -> buffer.substring(selectionStart, selectionEnd)
+                "commitText" -> {
+                    val text = (args[0] as CharSequence).toString()
+                    buffer.replace(selectionStart, selectionEnd, text)
+                    selectionStart += text.length
+                    selectionEnd = selectionStart
+                    true
+                }
+                else -> false
+            }
+        } as InputConnection
+        val controller = InputController(connectionProvider = { connection })
+
+        assertTrue(controller.clearAll())
+        assertEquals("", buffer.toString())
+
+        // The wipe is one deletion run, so the undo-delete gesture brings the
+        // whole document back.
+        assertTrue(controller.undoDelete())
+        assertEquals("你好世界 hello", buffer.toString())
+        assertFalse(controller.undoDelete())
+    }
 }

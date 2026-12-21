@@ -115,7 +115,7 @@ class ImeLifecycleCoordinatorTest {
             events += "restoreKaomoji"
         }
 
-        override fun syncClipboardFromSystemAndCapsule() {
+        override fun syncClipboardFromSystem() {
             events += "syncClipSystem"
         }
 
@@ -137,7 +137,7 @@ class ImeLifecycleCoordinatorTest {
             events += "zhConfigChanged"
         }
 
-        override fun refreshThemeAndCapsuleLayout() {
+        override fun refreshThemeLayout() {
             events += "refreshTheme"
         }
 

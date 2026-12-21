@@ -107,6 +107,7 @@ class KeyboardViewTouchTest {
                 is PackKeyEvent.PageChanged -> planeChanges++
                 is PackKeyEvent.ShiftChanged -> shiftChanges++
                 PackKeyEvent.KaomojiClosed,
+                PackKeyEvent.SyllableBreak,
                 is PackKeyEvent.Custom,
                 -> return false
             }

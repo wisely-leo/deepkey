@@ -20,7 +20,7 @@ class ClipboardPageLayoutTest {
     private fun metrics(landscape: Boolean) = keyboardMetrics(landscape).fullPage
 
     @Test
-    fun bothOrientationsUseTwoColumnsOfThreeRowsAcrossBothTabs() {
+    fun bothOrientationsUseFixedTwoColumnsOfThreeVisibleRowsAcrossBothTabs() {
         for (landscape in listOf(false, true)) {
             val metrics = metrics(landscape)
             val layout = ClipboardPageLayout(
@@ -29,7 +29,7 @@ class ClipboardPageLayoutTest {
                 metrics = metrics,
             )
             assertEquals(2, layout.columns)
-            assertEquals(6, layout.recentItems.size)
+            assertEquals(8, layout.recentItems.size)
             assertEquals(6, layout.favoriteItems.size)
             assertEquals(metrics.gridWidthPx / 2f, layout.cellWidthPx, 0.01f)
             assertEquals(metrics.gridHeightPx / 3f, layout.cellHeightPx, 0.01f)
@@ -42,14 +42,87 @@ class ClipboardPageLayoutTest {
                         layout.indexAt(tab, centers[index].centerX, centers[index].centerY),
                     )
                 }
-                assertNull(layout.cellBounds(tab, 6))
                 // Flush outer edges hit the outermost cards; outside anchor bounds returns -1.
                 assertEquals(0, layout.indexAt(tab, metrics.anchorLeftPx, centers[0].centerY))
                 assertEquals(1, layout.indexAt(tab, metrics.anchorRightPx, centers[1].centerY))
                 assertEquals(-1, layout.indexAt(tab, metrics.anchorLeftPx - 1f, centers[0].top))
                 assertEquals(-1, layout.indexAt(tab, metrics.anchorRightPx + 1f, centers[1].top))
             }
+            // Favorites stay a single page; excess favorites are capped at six.
+            assertNull(layout.cellBounds(ClipboardTab.FAVORITES, 6))
+            // Recent row 3 sits below the viewport at scroll 0 and stays unreachable until scrolled.
+            val offscreen = layout.cellBounds(ClipboardTab.RECENT, 6)!!
+            assertTrue(offscreen.top >= metrics.gridTopPx + metrics.gridHeightPx)
+            assertEquals(
+                -1,
+                layout.indexAt(ClipboardTab.RECENT, offscreen.centerX, offscreen.centerY),
+            )
         }
+    }
+
+    @Test
+    fun hundredRecentEntriesScrollIntoViewWhileFavoritesNeverScroll() {
+        for (landscape in listOf(false, true)) {
+            val metrics = metrics(landscape)
+            val layout = ClipboardPageLayout(
+                recentEntries = (0 until ClipboardPageLayout.MAX_ENTRIES).map { "recent $it" },
+                favoriteEntries = (0 until 8).map { "fav $it" },
+                metrics = metrics,
+            )
+            assertEquals(100, layout.recentItems.size)
+            assertEquals(50, layout.rowCount(ClipboardTab.RECENT))
+            val maxScroll = layout.maxScrollPx(ClipboardTab.RECENT)
+            assertEquals((50 - ClipboardPageLayout.VISIBLE_ROWS) * layout.cellHeightPx, maxScroll, 0.01f)
+            assertEquals(0f, layout.maxScrollPx(ClipboardTab.FAVORITES), 0.01f)
+            assertEquals(0f, layout.clampScroll(ClipboardTab.RECENT, -80f), 0.01f)
+            assertEquals(maxScroll, layout.clampScroll(ClipboardTab.RECENT, maxScroll + 80f), 0.01f)
+
+            assertEquals(0, layout.firstVisibleRow(0f))
+            assertEquals(0, layout.firstVisibleItem(ClipboardTab.RECENT, 0f))
+            assertEquals(6, layout.visibleEndIndex(ClipboardTab.RECENT, 0f))
+
+            // At the bottom, the final row (indices 98/99) is visible and hittable.
+            assertEquals(47, layout.firstVisibleRow(maxScroll))
+            assertEquals(94, layout.firstVisibleItem(ClipboardTab.RECENT, maxScroll))
+            assertEquals(100, layout.visibleEndIndex(ClipboardTab.RECENT, maxScroll))
+            val last = layout.cellBounds(ClipboardTab.RECENT, 99, maxScroll)!!
+            assertTrue(last.top >= metrics.gridTopPx - 0.01f)
+            assertTrue(last.bottom <= metrics.gridTopPx + metrics.gridHeightPx + 0.01f)
+            assertEquals(99, layout.indexAt(ClipboardTab.RECENT, last.centerX, last.centerY, maxScroll))
+            // The top-row card from scroll 0 is far above the viewport and no longer hittable.
+            val scrolledFirst = layout.cellBounds(ClipboardTab.RECENT, 0, maxScroll)!!
+            assertEquals(
+                -1,
+                layout.indexAt(ClipboardTab.RECENT, scrolledFirst.centerX, scrolledFirst.centerY, maxScroll),
+            )
+
+            // A mid-list scroll maps visible card centers to their own content indices.
+            val midScroll = layout.cellHeightPx * 25.5f
+            assertEquals(25, layout.firstVisibleRow(midScroll))
+            assertEquals(50, layout.firstVisibleItem(ClipboardTab.RECENT, midScroll))
+            assertEquals(58, layout.visibleEndIndex(ClipboardTab.RECENT, midScroll))
+            val first = layout.cellBounds(ClipboardTab.RECENT, 50, midScroll)!!
+            val yInsideRow = metrics.gridTopPx + layout.cellHeightPx * 0.25f
+            assertEquals(50, layout.indexAt(ClipboardTab.RECENT, first.centerX, yInsideRow, midScroll))
+            assertEquals(51, layout.indexAt(ClipboardTab.RECENT, layout.cardsRightPx, yInsideRow, midScroll))
+            assertEquals(52, layout.indexAt(ClipboardTab.RECENT, first.centerX, yInsideRow + layout.cellHeightPx, midScroll))
+        }
+    }
+
+    @Test
+    fun partialLastRowLeavesTrailingSlotUnhittableWhenScrolled() {
+        val metrics = metrics(landscape = false)
+        val layout = ClipboardPageLayout(
+            recentEntries = (0 until 7).map { "r$it" },
+            metrics = metrics,
+        )
+        assertEquals(4, layout.rowCount(ClipboardTab.RECENT))
+        val maxScroll = layout.maxScrollPx(ClipboardTab.RECENT)
+        assertEquals(layout.cellHeightPx, maxScroll, 0.01f)
+        val lastCard = layout.cellBounds(ClipboardTab.RECENT, 6, maxScroll)!!
+        assertEquals(6, layout.indexAt(ClipboardTab.RECENT, lastCard.centerX, lastCard.centerY, maxScroll))
+        val trailingSlotX = metrics.gridLeftPx + layout.cellWidthPx * 1.5f
+        assertEquals(-1, layout.indexAt(ClipboardTab.RECENT, trailingSlotX, lastCard.centerY, maxScroll))
     }
 
     @Test

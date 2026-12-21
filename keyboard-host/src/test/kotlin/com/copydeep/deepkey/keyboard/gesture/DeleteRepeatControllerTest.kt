@@ -187,15 +187,15 @@ class DeleteRepeatControllerTest {
     }
 
     @Test
-    fun initialDeleteFailureClearsActivePointerIdImmediately() {
+    fun initialDeleteFailureKeepsTheHoldAliveSoTheBubbleStillOpens() {
         val host = FakeHost().apply { deleteSucceeds = false }
         val controller = DeleteRepeatController(host, timing)
-
         controller.start(7)
-        assertFalse(controller.isActive)
-        assertEquals(-1, controller.activePointerId)
+        assertTrue(controller.isActive)
+        assertEquals(7, controller.activePointerId)
         assertFalse(controller.isRepeating)
         host.advance(timing.startDelayMs + 500)
+        assertEquals(listOf(7), host.repeatStarts)
         assertEquals(1, host.deletes)
     }
 }

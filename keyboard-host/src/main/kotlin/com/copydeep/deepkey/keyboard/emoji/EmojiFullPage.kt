@@ -12,6 +12,7 @@ import com.copydeep.deepkey.keyboard.KeyboardMetrics
 import com.copydeep.deepkey.keyboard.core.FeedbackEvent
 import com.copydeep.deepkey.keyboard.fullpage.KeyboardFullPage
 import com.copydeep.deepkey.keyboard.gesture.DeleteRepeatController
+import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyboardPaints
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
 import com.copydeep.deepkey.keyboard.tuning.KeyboardTuning
@@ -162,6 +163,11 @@ class EmojiFullPage(
             emptyHistoryLabel = controller.emptyHistoryLabel(languageTag),
             returnPressed = controller.isReturnPressed,
             deletePressed = controller.isDeletePressed,
+            backgroundAlpha = if (KeyboardBackdrop.isActive(hostView)) {
+                KeyboardBackdrop.SCRIM_ALPHA
+            } else {
+                255
+            },
         )
     }
 

@@ -7,6 +7,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
 
 /**
@@ -61,15 +62,16 @@ class DeepKeyService : InputMethodService() {
         runtime?.lifecycle?.onUpdateSelection(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
     }
 
+    override fun onUpdateCursorAnchorInfo(cursorAnchorInfo: CursorAnchorInfo?) {
+        super.onUpdateCursorAnchorInfo(cursorAnchorInfo)
+        runtime?.onCursorAnchorInfo(cursorAnchorInfo)
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         runtime?.lifecycle?.onFinishInputView()
         super.onFinishInputView(finishingInput)
     }
 
-    override fun onComputeInsets(outInsets: Insets) {
-        super.onComputeInsets(outInsets)
-        runtime?.computeInsets(outInsets)
-    }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         runtime?.lifecycle?.onBeforeConfigurationChanged()

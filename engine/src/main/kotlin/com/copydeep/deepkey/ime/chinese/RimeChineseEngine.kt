@@ -159,6 +159,7 @@ class RimeChineseEngine constructor(
 
     override fun input(letter: Char, tapHint: PinyinTapHint?): ComposingState? {
         if (scheduler.isClosing) return null
+        scheduler.bumpPreviewSeq()
         scheduler.deferredQueryPending = false
         if (isT9) {
             if (!t9Buffer.append(letter)) return state
@@ -177,6 +178,7 @@ class RimeChineseEngine constructor(
 
     override fun backspace(deferQuery: Boolean): ComposingState? {
         if (scheduler.isClosing) return null
+        scheduler.bumpPreviewSeq()
         val rawShrank: Boolean
         if (isT9) {
             val beforeLen = t9Buffer.rawInput.length
@@ -342,7 +344,9 @@ class RimeChineseEngine constructor(
             val dropHints = consumed.coerceAtMost(qwertyTapHints.size)
             if (dropHints > 0) qwertyTapHints.subList(0, dropHints).clear()
         }
-        val remaining = currentQuery()
+        // A consumed span can end right on a manual separator; the leftover
+        // spelling must not start with one.
+        val remaining = currentQuery().trimStart('\'')
         if (remaining.isEmpty()) {
             val seq = scheduler.nextEpochSeq()
             clearLocalState()
@@ -377,32 +381,120 @@ class RimeChineseEngine constructor(
                 return out.toString().ifEmpty { null }
             }
         }
-        out.append(state?.text.orEmpty())
+        // No candidate finished the input (or there were none): commit the
+        // remaining raw reading too, without the manual separators.
+        out.append(state?.text.orEmpty().filter { it in 'a'..'z' })
         reset()
         return out.toString().ifEmpty { null }
     }
 
-    override fun restore(buffer: String, lockedPinyin: String?): ComposingState? {
+    override fun restore(buffer: String, lockedPinyin: String?): ComposingState? =
+        restoreInternal(buffer, lockedPinyin, async = false, deferQuery = false)
+
+    override fun restoreAfterEdit(
+        buffer: String,
+        lockedPinyin: String?,
+        deferQuery: Boolean,
+    ): ComposingState? = restoreInternal(buffer, lockedPinyin, async = true, deferQuery = deferQuery)
+
+    /**
+     * Runs one throwaway query for [buffer] and puts the live rime input back.
+     *
+     * The menu is computed off the main thread on the same executor as regular
+     * queries, so previews never block typing. Any state change bumps the
+     * preview sequence and the queued task drops itself; the input is restored
+     * inside the native lock so the cached menu of the live buffer stays valid.
+     */
+    override fun previewCandidates(buffer: String, onResult: (List<String>?) -> Unit) {
+        if (scheduler.isClosing || isT9 || scheduler.deferredQueryPending) {
+            onResult(null)
+            return
+        }
+        val sanitized = ChineseEngine.sanitizePinyinBuffer(buffer)
+        val query = currentQuery()
+        if (sanitized.isEmpty() || sanitized == query || !scheduler.isAsync) {
+            onResult(null)
+            return
+        }
+        val seq = scheduler.nextPreviewSeq()
+        val queued = scheduler.executePreview(
+            seq = seq,
+            computeLocked = {
+                try {
+                    pipeline.previewTextsLocked(session, bridge, sanitized)
+                } finally {
+                    // Preview mutated the live rime input: put the real
+                    // spelling back so the cached menu stays selectable.
+                    bridge.setInput(session, query)
+                }
+            },
+            deliverOnMain = { texts -> onResult(texts) },
+        )
+        if (!queued) onResult(null)
+    }
+
+    private fun restoreInternal(
+        buffer: String,
+        lockedPinyin: String?,
+        async: Boolean,
+        deferQuery: Boolean,
+    ): ComposingState? {
         if (scheduler.isClosing) return null
         val seq = scheduler.nextEpochSeq()
+        val keptCandidates = state?.candidates.orEmpty()
         clearLocalState()
         if (isT9) {
             if (!t9Buffer.restore(buffer, lockedPinyin)) {
                 scheduler.scheduleClearNative(seq, session, bridge)
                 return null
             }
-            return refreshSync(reuseSession = false, bumpResetEpoch = true)
+        } else {
+            val sanitized = ChineseEngine.sanitizePinyinBuffer(buffer)
+            if (sanitized.isEmpty()) {
+                scheduler.scheduleClearNative(seq, session, bridge)
+                return null
+            }
+            qwertyBuffer = sanitized
+            qwertyTapHints.clear()
+            for (ch in sanitized) qwertyTapHints.add(PinyinTapHint(ch))
         }
-        val sanitized = ChineseEngine.sanitizePinyinBuffer(buffer)
-        if (sanitized.isEmpty()) {
-            scheduler.scheduleClearNative(seq, session, bridge)
-            return null
+        if (deferQuery) {
+            // Hold the candidate list frozen while the hold-delete repeat keeps
+            // shrinking the buffer; flushDeferredQuery() runs the single query
+            // when the finger lifts.
+            scheduler.deferredQueryPending = true
+            val provisional = restoreProvisional(keptCandidates)
+            state = provisional
+            return provisional
         }
-        qwertyBuffer = sanitized
-        qwertyTapHints.clear()
-        for (ch in sanitized) qwertyTapHints.add(PinyinTapHint(ch))
+        scheduler.deferredQueryPending = false
+        if (async && scheduler.isAsync) {
+            // Seed the provisional state with the previous candidates so the
+            // candidate bar does not flash empty while the worker queries.
+            state = restoreProvisional(keptCandidates)
+            return refreshAsync(
+                reuseSession = false,
+                hint = T9ProvisionalEchoTracker.EditHint.Restore,
+                bumpResetEpoch = true,
+            )
+        }
         return refreshSync(reuseSession = false, bumpResetEpoch = true)
     }
+
+    /** State shown while a restore query is still running (or deferred). */
+    private fun restoreProvisional(candidates: List<String>): ComposingState =
+        if (isT9) {
+            ComposingState(
+                text = t9Buffer.formatDisplayText(firstComment = null, firstEnd = 0),
+                candidates = candidates,
+                pinyinOptions = t9Buffer.pinyinOptions,
+                selectedPinyinIndex = t9Buffer.selectedPinyinIndex,
+                rawBuffer = t9Buffer.rawInput,
+                lockedPinyin = t9Buffer.lockedPinyinSpec,
+            )
+        } else {
+            ComposingState(qwertyBuffer, candidates)
+        }
 
     override fun reset() {
         val seq = scheduler.nextEpochSeq()
@@ -440,6 +532,7 @@ class RimeChineseEngine constructor(
         bumpResetEpoch: Boolean,
     ): ComposingState? {
         if (scheduler.isClosing) return null
+        scheduler.bumpPreviewSeq()
         val query = currentQuery()
         val seq = scheduler.nextSeq(bumpResetEpoch = bumpResetEpoch)
         if (query.isEmpty()) {
@@ -533,6 +626,7 @@ class RimeChineseEngine constructor(
 
     private fun refreshSync(reuseSession: Boolean, bumpResetEpoch: Boolean): ComposingState? {
         if (scheduler.isClosing) return null
+        scheduler.bumpPreviewSeq()
         val query = currentQuery()
         val seq = scheduler.nextSeq(bumpResetEpoch = bumpResetEpoch)
         if (query.isEmpty()) {
@@ -603,6 +697,7 @@ class RimeChineseEngine constructor(
         }
 
     private fun clearLocalState() {
+        scheduler.bumpPreviewSeq()
         qwertyBuffer = ""
         qwertyTapHints.clear()
         t9Buffer.clear()
