@@ -173,12 +173,20 @@ object PortraitStyle : KeyboardStyle {
         val keyAreaTop = if (barVisible) barHeight else topPadding
         val keyArea = KeyboardReference.KEY_AREA_HEIGHT_PT * keyScaleY
         val autoBottom = autoBottomAreaPt(environment.isButtonNavigation) * visualPt
-        val bottom = AdaptivePolicy.resolveBottomAreaPx(
+        val resolvedBottom = AdaptivePolicy.resolveBottomAreaPx(
             overridePt = environment.portraitBottomAreaPt,
             defaultBottomPx = autoBottom,
             visualPtPx = visualPt,
             maxPt = AdaptivePolicy.MAX_PORTRAIT_BOTTOM_AREA_PT,
         )
+        // The fullscreen 26-key layout puts bare globe / dismiss icons in the
+        // bottom area, so keep a minimum band available even with button nav
+        // or a zero bottom-spacing override.
+        val bottom = if (environment.settings.keyboardLayoutMode == KeyboardLayoutMode.FULLSCREEN) {
+            max(resolvedBottom, KeyboardReference.FULLSCREEN_BOTTOM_STRIP_MIN_PT * visualPt)
+        } else {
+            resolvedBottom
+        }
         val rowPitch = KeyboardReference.ROW_PITCH_PT * keyScaleY
         return VerticalMetrics(
             keyHeightPx = keyHeightPx,
@@ -193,6 +201,7 @@ object PortraitStyle : KeyboardStyle {
             totalHeightPx = (keyAreaTop + keyArea + bottom).toInt(),
             visualPtPx = visualPt,
             heightCapFactor = capFactor,
+            bottomExtensionPx = environment.navigationBarBottomInsetPx.coerceAtLeast(0),
         )
     }
 

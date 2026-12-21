@@ -103,6 +103,7 @@ object QwertyGridKit {
         alphaSwitchLabel: String,
         spaceLabel: String,
         returnLabel: String,
+        emojiBottomKey: Boolean = false,
     ): List<KeySpec> {
         val left = when (plane) {
             Plane.LETTERS -> switchNumbersKey(spec, row = 3, widthRef = spec.bottomLeftWidth)
@@ -115,15 +116,26 @@ object QwertyGridKit {
                 row = 3,
             )
         }
-        return listOf(
-            left,
+        val secondKey = if (emojiBottomKey) {
+            KeySpec(
+                id = "emoji",
+                type = KeyType.EMOJI,
+                xRef = spec.bottomLanguageX,
+                widthRef = spec.bottomLanguageWidth,
+                row = 3,
+            )
+        } else {
             KeySpec(
                 id = "language",
                 type = KeyType.LANGUAGE,
                 xRef = spec.bottomLanguageX,
                 widthRef = spec.bottomLanguageWidth,
                 row = 3,
-            ),
+            )
+        }
+        return listOf(
+            left,
+            secondKey,
             KeySpec(
                 id = "space",
                 type = KeyType.SPACE,
@@ -149,6 +161,7 @@ object QwertyGridKit {
         spaceLabel: String,
         returnLabel: String,
         accentLookup: (String) -> AccentRow? = { null },
+        emojiBottomKey: Boolean = false,
     ): List<List<KeySpec>> {
         val row1 = "qwertyuiop".mapIndexed { i, c ->
             letterKey(c, spec.outerMargin + i * spec.keyPitch, spec.keyWidth, 0, accentLookup)
@@ -172,6 +185,7 @@ object QwertyGridKit {
                 alphaSwitchLabel = KeyboardStrings.ABC,
                 spaceLabel = spaceLabel,
                 returnLabel = returnLabel,
+                emojiBottomKey = emojiBottomKey,
             ),
         )
     }

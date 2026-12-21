@@ -125,6 +125,26 @@ enum class KeyType(
         isPlaneSwitchChordBlocked = true,
         isShiftSlideTarget = false,
     ),
+    /** iOS fullscreen-layout emoji key: opens the emoji full page. */
+    EMOJI(
+        isModifierCap = true,
+        feedbackRole = KeyFeedbackRole.MODIFIER,
+        isPlainSlideTarget = false,
+        isIsolatedAction = true,
+        isPlaneSwitchSlideExcluded = true,
+        isPlaneSwitchChordBlocked = true,
+        isShiftSlideTarget = false,
+    ),
+    /** iOS fullscreen-layout dismiss key (replaces the dictation mic). */
+    HIDE_KEYBOARD(
+        isModifierCap = true,
+        feedbackRole = KeyFeedbackRole.MODIFIER,
+        isPlainSlideTarget = false,
+        isIsolatedAction = true,
+        isPlaneSwitchSlideExcluded = true,
+        isPlaneSwitchChordBlocked = true,
+        isShiftSlideTarget = false,
+    ),
 
     /** Chinese symbols-page kaomoji key; opens the candidate strip. */
     KAOMOJI(
@@ -226,6 +246,11 @@ data class KeySpec(
     val rowSpan: Int = 1,
     /** Optional cap-style override (e.g. T9 `^^` sits in the modifier column). */
     val modifierCap: Boolean? = null,
+    /**
+     * Bare icon key painted without a key cap / shadow (used by the iOS
+     * fullscreen layout's bottom globe and dismiss icons).
+     */
+    val bareIcon: Boolean = false,
     /** Fixed candidate rows keyed by the exact base character (case-sensitive). */
     val accentRows: Map<String, AccentRow> = emptyMap(),
 )

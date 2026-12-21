@@ -1,6 +1,7 @@
 package com.copydeep.deepkey.keyboard.emoji
 
 import android.graphics.Canvas
+import android.graphics.RectF
 import android.os.Handler
 import android.view.MotionEvent
 import android.view.View
@@ -8,10 +9,12 @@ import com.copydeep.deepkey.core.model.EmojiCategory
 import com.copydeep.deepkey.core.model.EmojiData
 import com.copydeep.deepkey.core.model.EmojiSection
 import com.copydeep.deepkey.core.model.FullPageId
+import com.copydeep.deepkey.keyboard.FullscreenBottomStrip
 import com.copydeep.deepkey.keyboard.KeyboardMetrics
 import com.copydeep.deepkey.keyboard.core.FeedbackEvent
 import com.copydeep.deepkey.keyboard.fullpage.KeyboardFullPage
 import com.copydeep.deepkey.keyboard.gesture.DeleteRepeatController
+import com.copydeep.deepkey.keyboard.theme.KeyIcons
 import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyboardPaints
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
@@ -22,7 +25,7 @@ import com.copydeep.deepkey.keyboard.tuning.KeyboardTuning
  * data, layout cache, touch/scroll controller, and canvas painter.
  */
 class EmojiFullPage(
-    paints: KeyboardPaints,
+    private val paints: KeyboardPaints,
     private val hostView: View,
     private val handler: Handler,
     private val tuning: KeyboardTuning,
@@ -33,6 +36,9 @@ class EmojiFullPage(
     private val invalidate: () -> Unit,
     private val onEmojiSelected: (String) -> Unit,
     private val onCloseRequested: () -> Unit,
+    private val fullscreenStripProvider: () -> Boolean = { false },
+    private val onSwitchKeyboard: () -> Unit = {},
+    private val onHideKeyboard: () -> Unit = {},
 ) : KeyboardFullPage {
 
     override val id: FullPageId = FullPageId.EMOJI
@@ -47,6 +53,11 @@ class EmojiFullPage(
 
     var layout: EmojiPageLayout? = null
         private set
+    private enum class StripTarget { GLOBE, HIDE_KEYBOARD }
+    private val stripRect = RectF()
+    private var stripTarget: StripTarget? = null
+    private var stripInside = false
+    private var stripPointerId = -1
 
     val controller: EmojiPageController = EmojiPageController(
         object : EmojiPageController.Host {
@@ -136,12 +147,14 @@ class EmojiFullPage(
     }
 
     override fun onExit(detaching: Boolean) {
+        clearStripState()
         controller.cancel(notifyDeleteEnded = false)
         painter.clearCaches()
         layout = null
     }
 
     override fun cancelTouch(notifyDeleteEnded: Boolean) {
+        clearStripState()
         controller.cancel(notifyDeleteEnded = notifyDeleteEnded)
     }
 
@@ -169,9 +182,131 @@ class EmojiFullPage(
                 255
             },
         )
+        if (fullscreenStripProvider()) {
+            drawFullscreenStrip(canvas, metrics, theme)
+        }
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean = controller.onTouchEvent(event)
+    private fun drawFullscreenStrip(
+        canvas: Canvas,
+        metrics: KeyboardMetrics,
+        theme: KeyboardTheme,
+    ) {
+        val geometry = FullscreenBottomStrip.geometry(metrics) ?: return
+        val half = geometry.sizePx / 2f
+        stripRect.set(
+            geometry.leftCenterXPx - half,
+            geometry.topPx,
+            geometry.leftCenterXPx + half,
+            geometry.topPx + geometry.sizePx,
+        )
+        val globePressed = stripTarget == StripTarget.GLOBE && stripInside
+        KeyIcons.drawGlobe(
+            canvas = canvas,
+            rect = stripRect,
+            alpha = if (globePressed) KeyIcons.PRESSED_ALPHA else 255,
+            icons = metrics.appearance.icons,
+            theme = theme,
+            path = paints.iconPath,
+            ovalRect = paints.iconRect,
+            paint = paints.icon,
+            sizeScale = KeyIcons.FULLSCREEN_GLOBE_SCALE,
+        )
+        stripRect.set(
+            geometry.rightCenterXPx - half,
+            geometry.topPx,
+            geometry.rightCenterXPx + half,
+            geometry.topPx + geometry.sizePx,
+        )
+        val hidePressed = stripTarget == StripTarget.HIDE_KEYBOARD && stripInside
+        KeyIcons.drawHideKeyboard(
+            canvas = canvas,
+            rect = stripRect,
+            alpha = if (hidePressed) KeyIcons.PRESSED_ALPHA else 255,
+            icons = metrics.appearance.icons,
+            theme = theme,
+            path = paints.iconPath,
+            ovalRect = paints.iconRect,
+            paint = paints.icon,
+            sizeScale = KeyIcons.FULLSCREEN_HIDE_KEYBOARD_SCALE,
+        )
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (handleStripTouch(event)) return true
+        return controller.onTouchEvent(event)
+    }
+
+    private fun handleStripTouch(event: MotionEvent): Boolean {
+        if (stripTarget == null && !fullscreenStripProvider()) return false
+        val geometry = FullscreenBottomStrip.geometry(metricsProvider()) ?: return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val target = when {
+                    geometry.containsLeft(event.x, event.y) -> StripTarget.GLOBE
+                    geometry.containsRight(event.x, event.y) -> StripTarget.HIDE_KEYBOARD
+                    else -> null
+                } ?: return false
+                stripTarget = target
+                stripInside = true
+                stripPointerId = event.getPointerId(0)
+                feedback(FeedbackEvent.HAPTIC_TAP)
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val target = stripTarget ?: return false
+                val index = event.findPointerIndex(stripPointerId)
+                if (index < 0) return true
+                val inside = when (target) {
+                    StripTarget.GLOBE -> geometry.containsLeft(event.getX(index), event.getY(index))
+                    StripTarget.HIDE_KEYBOARD -> geometry.containsRight(event.getX(index), event.getY(index))
+                }
+                if (inside != stripInside) {
+                    stripInside = inside
+                    invalidate()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                val target = stripTarget ?: return false
+                if (event.getPointerId(event.actionIndex) != stripPointerId) return true
+                val inside = stripInside
+                clearStripState()
+                invalidate()
+                if (inside) performStripAction(target)
+                return true
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (stripTarget == null) return false
+                if (event.getPointerId(event.actionIndex) == stripPointerId) {
+                    clearStripState()
+                    invalidate()
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (stripTarget == null) return false
+                clearStripState()
+                invalidate()
+                return true
+            }
+        }
+        return stripTarget != null
+    }
+
+    private fun performStripAction(target: StripTarget) {
+        when (target) {
+            StripTarget.GLOBE -> onSwitchKeyboard()
+            StripTarget.HIDE_KEYBOARD -> onHideKeyboard()
+        }
+    }
+
+    private fun clearStripState() {
+        stripTarget = null
+        stripInside = false
+        stripPointerId = -1
+    }
 
     fun snapshot(): EmojiPageController.EmojiPageSnapshot = controller.snapshot()
 

@@ -12,6 +12,15 @@
 
     <string name="settings_section_manage">通用</string>
     <string name="settings_section_about">关于</string>
+    <string name="update_check_title">检查更新</string>
+    <string name="update_check_checking">检查中…</string>
+    <string name="update_check_failed">检查更新失败，请检查网络连接</string>
+    <string name="update_check_latest">已是最新版本 v%1$s</string>
+    <string name="update_check_available_title">发现新版本 v%1$s</string>
+    <string name="update_check_current_version">当前版本 v%1$s</string>
+    <string name="update_check_download">前往下载</string>
+    <string name="update_check_no_notes">该版本未提供更新日志。</string>
+    <string name="update_check_open_failed">没有可用的浏览器来打开发布页</string>
     <string name="keyboards_setting_title">键盘布局</string>
     <string name="keyboards_badge_qwerty">英 / 全拼</string>
     <string name="keyboards_badge_t9">英 / 九宫格</string>
@@ -86,7 +95,14 @@
     <string name="trackpad_drag_mode_direct_sub">拖动时实时移动编辑器的真实光标</string>
     <string name="trackpad_drag_mode_preview">预览光标</string>
     <string name="trackpad_drag_mode_preview_sub">拖动时显示跟随的预览光标，松手落位</string>
-    <string name="settings_section_layout">底部留白</string>
+    <string name="keyboard_layout_title">键盘布局</string>
+    <string name="keyboard_layout_sub">仅对 26 键生效</string>
+    <string name="keyboard_layout_dialog_sub">选择 26 键键盘的按键布局</string>
+    <string name="keyboard_layout_standard">常规布局</string>
+    <string name="keyboard_layout_standard_sub">当前默认的 26 键布局</string>
+    <string name="keyboard_layout_fullscreen">全面屏布局</string>
+    <string name="keyboard_layout_fullscreen_sub">iOS 全面屏键位：表情键 + 底部地球与收起键盘键</string>
+    <string name="settings_section_layout">布局</string>
     <string name="bottom_spacing_title">竖屏</string>
     <string name="landscape_bottom_spacing_title">横屏</string>
     <string name="bottom_spacing_auto">自动 · %d pt</string>

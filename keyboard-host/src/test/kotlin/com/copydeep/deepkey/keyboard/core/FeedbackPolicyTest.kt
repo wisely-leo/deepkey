@@ -56,6 +56,8 @@ class FeedbackPolicyTest {
                 KeyType.SWITCH_SYMBOLS,
                 KeyType.SWITCH_ALPHA,
                 KeyType.LANGUAGE,
+                KeyType.EMOJI,
+                KeyType.HIDE_KEYBOARD,
                 KeyType.T9_PINYIN_SELECT,
                 KeyType.T9_DELIMITER,
                 KeyType.T9_MORE,

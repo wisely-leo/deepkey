@@ -21,6 +21,16 @@ data class FeedbackSettings(
     }
 }
 
+/**
+ * 26-key keyboard layout style. [FULLSCREEN] mirrors the iOS fullscreen layout
+ * (emoji key on the bottom row plus bare globe / dismiss icons in the bottom
+ * accessory area); it never applies to the T9 pack.
+ */
+enum class KeyboardLayoutMode {
+    STANDARD,
+    FULLSCREEN,
+}
+
 /** Simplified Chinese keyboard layout selected alongside English (mutually exclusive). */
 enum class ChineseLayout {
     QWERTY,
@@ -47,6 +57,8 @@ enum class ChineseLayout {
 data class KeyboardSettings(
     /** Selected Simplified Chinese layout (QWERTY or T9), or null when Chinese is disabled. */
     val chineseLayout: ChineseLayout? = ChineseLayout.QWERTY,
+    /** 26-key key layout style (standard vs iOS fullscreen); ignored by T9. */
+    val keyboardLayoutMode: KeyboardLayoutMode = DEFAULT_KEYBOARD_LAYOUT_MODE,
     /** Portrait bottom blank area in reference pt (0..96); null = automatic. */
     val portraitBottomAreaPt: Float? = null,
     /** Landscape bottom blank area in reference pt (0..44); null = automatic. */
@@ -95,7 +107,8 @@ data class KeyboardSettings(
      * metrics recompute or view relayout.
      */
     fun hasSameAppearance(other: KeyboardSettings): Boolean =
-        portraitBottomAreaPt == other.portraitBottomAreaPt &&
+        keyboardLayoutMode == other.keyboardLayoutMode &&
+            portraitBottomAreaPt == other.portraitBottomAreaPt &&
             landscapeBottomAreaPt == other.landscapeBottomAreaPt &&
             keyFontScale == other.keyFontScale &&
             englishCandidateFontScale == other.englishCandidateFontScale &&
@@ -140,7 +153,9 @@ data class KeyboardSettings(
         val zhFontCustom = clean.chineseCandidateFontScale?.let {
             fontScaleToPercent(it) != DEFAULT_FONT_PERCENT
         } == true
-        return portraitCustom || landscapeCustom || keyFontCustom || enFontCustom || zhFontCustom
+        val layoutCustom = clean.keyboardLayoutMode != DEFAULT_KEYBOARD_LAYOUT_MODE
+        return portraitCustom || landscapeCustom || keyFontCustom || enFontCustom || zhFontCustom ||
+            layoutCustom
     }
 
     fun sanitized(): KeyboardSettings = copy(
@@ -156,7 +171,7 @@ data class KeyboardSettings(
         const val DEFAULT_PINYIN_CORRECTION_ENABLED = true
         const val DEFAULT_COLOROS_BLUR_ENABLED = true
         val DEFAULT_TRACKPAD_DRAG_MODE = TrackpadDragMode.NONE
-
+        val DEFAULT_KEYBOARD_LAYOUT_MODE = KeyboardLayoutMode.STANDARD
         val Default = KeyboardSettings()
 
         // Unified bottom blank area in reference pt (step 2 pt).

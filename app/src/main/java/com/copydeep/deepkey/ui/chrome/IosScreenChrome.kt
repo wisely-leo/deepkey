@@ -274,7 +274,6 @@ internal object IosScreenChrome {
         return fallback.widthPixels to fallback.heightPixels
     }
 
-    @SuppressLint("InflateParams")
     fun showIosConfirmDialog(
         context: Context,
         titleRes: Int,
@@ -282,16 +281,38 @@ internal object IosScreenChrome {
         positiveRes: Int = R.string.data_dialog_clear_confirm,
         negativeRes: Int = R.string.data_dialog_cancel,
         onConfirm: () -> Unit,
+    ): Dialog = showIosConfirmDialog(
+        context = context,
+        title = context.getString(titleRes),
+        message = context.getString(messageRes),
+        positiveRes = positiveRes,
+        negativeRes = negativeRes,
+        onConfirm = onConfirm,
+    )
+
+    @SuppressLint("InflateParams")
+    fun showIosConfirmDialog(
+        context: Context,
+        title: CharSequence,
+        message: CharSequence,
+        positiveRes: Int = R.string.data_dialog_clear_confirm,
+        negativeRes: Int = R.string.data_dialog_cancel,
+        positiveAccent: Boolean = false,
+        onConfirm: () -> Unit,
     ): Dialog {
         val view = LayoutInflater.from(context).inflate(R.layout.dialog_ios_confirm, null)
-        view.findViewById<TextView>(R.id.confirm_title).setText(titleRes)
-        view.findViewById<TextView>(R.id.confirm_message).setText(messageRes)
+        view.findViewById<TextView>(R.id.confirm_title).text = title
+        view.findViewById<TextView>(R.id.confirm_message).text = message
 
         val cancelBtn = view.findViewById<TextView>(R.id.confirm_cancel)
         cancelBtn.setText(negativeRes)
 
         val positiveBtn = view.findViewById<TextView>(R.id.confirm_positive)
         positiveBtn.setText(positiveRes)
+        if (positiveAccent) {
+            positiveBtn.setBackgroundResource(R.drawable.bg_ios_chip_accent)
+            positiveBtn.setTextColor(context.getColor(R.color.ios_accent))
+        }
 
         val dialog = createIosCardDialog(context, view, maxWidthDp = 360, horizontalMarginDp = 28)
         cancelBtn.setOnClickListener { dialog.dismiss() }
@@ -313,12 +334,22 @@ internal object IosScreenChrome {
         title: String,
         subtitle: String?,
         body: String,
+        actionRes: Int? = null,
+        onAction: (() -> Unit)? = null,
     ): Dialog {
         val view = LayoutInflater.from(context).inflate(R.layout.dialog_ios_text_viewer, null)
         view.findViewById<TextView>(R.id.viewer_body).text = body
-
         val dialog = createIosCardDialog(context, view, maxWidthDp = 500, horizontalMarginDp = 16)
         bindSheetHeader(root = view, dialog = dialog, title = title, subtitle = subtitle)
+        val actionBtn = view.findViewById<TextView>(R.id.viewer_action)
+        if (actionRes != null && onAction != null) {
+            actionBtn.setText(actionRes)
+            actionBtn.setOnClickListener {
+                dialog.dismiss()
+                onAction()
+            }
+            actionBtn.visibility = View.VISIBLE
+        }
         dialog.show()
         return dialog
     }

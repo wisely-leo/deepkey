@@ -288,12 +288,41 @@
             <TextView
                 style="@style/IosSectionHeader"
                 android:text="@string/settings_section_layout" />
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_ios_card"
                 android:orientation="vertical">
+                <LinearLayout
+                    android:id="@+id/keyboard_layout_row"
+                    style="@style/IosNavRow"
+                    android:background="@drawable/bg_ios_card_top_ripple">
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="10dp">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/keyboard_layout_title"
+                            android:textColor="@color/ios_text_primary"
+                            android:textSize="15sp" />
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/keyboard_layout_sub"
+                            android:textColor="@color/ios_text_tertiary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                    <TextView
+                        android:id="@+id/keyboard_layout_value"
+                        style="@style/IosNavRowValue" />
+                </LinearLayout>
+                <View style="@style/IosDivider" />
 
                 <LinearLayout style="@style/IosSliderBlock">
 

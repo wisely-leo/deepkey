@@ -118,15 +118,16 @@ class KeyPainter(
         val drawColor = theme.trackpadSurfaceColor(color, baseColor, fade)
 
         val shadowAlpha = ((1f - fade) * Color.alpha(theme.shadow)).roundToInt().coerceIn(0, 255)
-        paints.drawSquircleCap(
-            canvas = canvas,
-            rect = item.rect,
-            cap = metrics.appearance.cap,
-            fillColor = drawColor,
-            shadowColor = theme.shadow,
-            shadowAlpha = shadowAlpha,
-        )
-
+        if (!key.bareIcon) {
+            paints.drawSquircleCap(
+                canvas = canvas,
+                rect = item.rect,
+                cap = metrics.appearance.cap,
+                fillColor = drawColor,
+                shadowColor = theme.shadow,
+                shadowAlpha = shadowAlpha,
+            )
+        }
         drawKeyContent(canvas, item, activeShift, pressedNow, drawColor, metrics, theme, state, charBaselineOffset)
     }
 
@@ -144,10 +145,12 @@ class KeyPainter(
         val key = item.key
         if (state.blankKeyId == key.id) return
         val baseAlpha = ((1f - state.trackpadContentFade) * 255f).toInt().coerceIn(0, 255)
-        val contentAlpha = if (state.dimInactiveKeys && key.id != state.focusedOverlayKeyId) {
-            (baseAlpha * KeyboardTheme.T9_DIMMED_KEY_ALPHA).roundToInt().coerceIn(0, 255)
-        } else {
-            baseAlpha
+        val contentAlpha = when {
+            state.dimInactiveKeys && key.id != state.focusedOverlayKeyId ->
+                (baseAlpha * KeyboardTheme.T9_DIMMED_KEY_ALPHA).roundToInt().coerceIn(0, 255)
+            key.bareIcon && pressed ->
+                (baseAlpha * KeyIcons.PRESSED_ALPHA / 255).coerceIn(0, 255)
+            else -> baseAlpha
         }
         if (contentAlpha == 0) return
         val rect = item.rect
@@ -274,6 +277,9 @@ class KeyPainter(
                 path = paints.iconPath,
                 ovalRect = paints.iconRect,
                 paint = paints.icon,
+                // Bare fullscreen-strip globe reads slightly larger for visual
+                // balance against the denser dismiss-keyboard icon.
+                sizeScale = if (key.bareIcon) KeyIcons.FULLSCREEN_GLOBE_SCALE else 1f,
             )
             KeyType.KAOMOJI -> {
                 // Kaomoji key face; matches Chinese QWERTY's exact typography across all modes.
@@ -284,6 +290,28 @@ class KeyPainter(
                 drawFittedCenteredText(canvas, key.label, rect, metrics.appearance.cap.labelInsetPx)
                 paints.text.alpha = 255
             }
+            KeyType.EMOJI -> KeyIcons.drawEmoji(
+                canvas = canvas,
+                rect = rect,
+                alpha = contentAlpha,
+                icons = metrics.appearance.icons,
+                theme = theme,
+                path = paints.iconPath,
+                ovalRect = paints.iconRect,
+                paint = paints.icon,
+                cutoutColor = if (key.bareIcon) theme.background else capColor,
+            )
+            KeyType.HIDE_KEYBOARD -> KeyIcons.drawHideKeyboard(
+                canvas = canvas,
+                rect = rect,
+                alpha = contentAlpha,
+                icons = metrics.appearance.icons,
+                theme = theme,
+                path = paints.iconPath,
+                ovalRect = paints.iconRect,
+                paint = paints.icon,
+                sizeScale = if (key.bareIcon) KeyIcons.FULLSCREEN_HIDE_KEYBOARD_SCALE else 1f,
+            )
         }
     }
 

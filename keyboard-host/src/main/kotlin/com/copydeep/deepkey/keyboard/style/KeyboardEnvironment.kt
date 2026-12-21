@@ -30,6 +30,14 @@ data class KeyboardEnvironment(
      * where Android already places the IME above the ~48dp navigation bar.
      */
     val isButtonNavigation: Boolean = false,
+    /**
+     * Height of the system navigation bar / gesture area along the bottom
+     * edge, in pixels, when the keyboard window draws edge-to-edge behind it.
+     * The keyboard background continues through this strip while keys keep
+     * their regular bottom spacing above it. Zero when the window still ends
+     * above the system bar.
+     */
+    val navigationBarBottomInsetPx: Int = 0,
     /** User-adjustable language, bottom-spacing, and typography preferences. */
     val settings: KeyboardSettings = KeyboardSettings.Default,
 ) {
@@ -57,6 +65,7 @@ data class KeyboardEnvironment(
             windowWidthPx: Int = 0,
             windowLeftPx: Float = 0f,
             settings: KeyboardSettings = KeyboardSettings.Default,
+            navigationBarBottomInsetPx: Int = 0,
         ): KeyboardEnvironment {
             val resources = context.resources
             val metrics = resources.displayMetrics
@@ -71,6 +80,7 @@ data class KeyboardEnvironment(
                 windowLeftPx = windowLeftPx,
                 orientation = orientationOf(configuration, displayWidth, displayHeight),
                 isButtonNavigation = isButtonNavigation(context),
+                navigationBarBottomInsetPx = navigationBarBottomInsetPx.coerceAtLeast(0),
                 settings = settings,
             )
         }
@@ -88,6 +98,7 @@ data class KeyboardEnvironment(
             landscape: Boolean = false,
             isButtonNavigation: Boolean = false,
             settings: KeyboardSettings = KeyboardSettings.Default,
+            navigationBarBottomInsetPx: Int = 0,
         ): KeyboardEnvironment {
             val width = max(windowWidthPx, 1)
             val displayWidth = max(displayWidthPx, width)
@@ -112,6 +123,7 @@ data class KeyboardEnvironment(
                     KeyboardOrientation.PORTRAIT
                 },
                 isButtonNavigation = isButtonNavigation,
+                navigationBarBottomInsetPx = navigationBarBottomInsetPx.coerceAtLeast(0),
                 settings = settings,
             )
         }

@@ -18,6 +18,7 @@ import com.copydeep.deepkey.keyboard.style.PortraitStyle
 import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.ui.chrome.AppLocaleActivity
 import com.copydeep.deepkey.ui.chrome.IosScreenChrome
+import com.copydeep.deepkey.ui.chrome.KeyboardLayoutDialog
 import com.copydeep.deepkey.ui.chrome.TrackpadDragDialog
 import kotlin.math.roundToInt
 
@@ -131,6 +132,22 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         }
         settingsSyncs += { settings ->
             trackpadDragValue.setText(TrackpadDragDialog.titleResOf(settings.trackpadDragMode))
+        }
+        val keyboardLayoutRow = findViewById<View>(R.id.keyboard_layout_row)
+        val keyboardLayoutValue = findViewById<TextView>(R.id.keyboard_layout_value)
+        keyboardLayoutRow.setOnClickListener {
+            KeyboardLayoutDialog.show(this) {
+                val updated = settingsStore.load()
+                keyboardLayoutValue.setText(
+                    KeyboardLayoutDialog.titleResOf(updated.keyboardLayoutMode),
+                )
+                refreshResetAllState(updated)
+            }
+        }
+        settingsSyncs += { settings ->
+            keyboardLayoutValue.setText(
+                KeyboardLayoutDialog.titleResOf(settings.keyboardLayoutMode),
+            )
         }
     }
 

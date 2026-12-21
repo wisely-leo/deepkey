@@ -809,11 +809,251 @@ class InputControllerTest {
 
         assertTrue(controller.clearAll())
         assertEquals("", buffer.toString())
-
         // The wipe is one deletion run, so the undo-delete gesture brings the
         // whole document back.
         assertTrue(controller.undoDelete())
         assertEquals("你好世界 hello", buffer.toString())
         assertFalse(controller.undoDelete())
+    }
+
+    @Test
+    fun clearAllFinishesComposingBeforeWipingSoMarkedTextIsClearedToo() {
+        // BaseInputConnection.commitText() replaces an active composing region
+        // instead of the selection; without finishing the composing text first
+        // an up-slide wipe would only drop the pinyin buffer.
+        val editor = FakeInputEditor("hello你好")
+        editor.markComposing(5, 7)
+        val controller = InputController(connectionProvider = { editor.connection })
+
+        assertTrue(controller.clearAll())
+        assertEquals("", editor.buffer.toString())
+        assertEquals(1, editor.finishComposingCalls)
+        assertTrue(controller.undoDelete())
+        assertEquals("hello你好", editor.buffer.toString())
+    }
+
+    @Test
+    fun clearAllFallsBackToSelectAllWhenSetSelectionIsRejected() {
+        val editor = FakeInputEditor("draft text", ignoreSetSelection = true)
+        val controller = InputController(connectionProvider = { editor.connection })
+
+        assertTrue(controller.clearAll())
+        assertEquals("", editor.buffer.toString())
+        assertTrue(controller.undoDelete())
+        assertEquals("draft text", editor.buffer.toString())
+    }
+
+    @Test
+    fun clearAllFallsBackToDeleteSurroundingWhenCommitTextSilentlyDoesNothing() {
+        val editor = FakeInputEditor("keep me", commitDoesNothing = true)
+        val controller = InputController(connectionProvider = { editor.connection })
+
+        assertTrue(controller.clearAll())
+        assertEquals("", editor.buffer.toString())
+        assertTrue(controller.undoDelete())
+        assertEquals("keep me", editor.buffer.toString())
+    }
+
+    @Test
+    fun clearAllReportsFailureWhenEveryStrategyIsSilentlyIgnored() {
+        val editor = FakeInputEditor(
+            "stuck",
+            commitDoesNothing = true,
+            ignoreDeleteSurrounding = true,
+        )
+        val controller = InputController(connectionProvider = { editor.connection })
+
+        assertFalse(controller.clearAll())
+        assertEquals("stuck", editor.buffer.toString())
+        assertFalse(controller.undoDelete())
+    }
+
+    @Test
+    fun clearAllUsesSystemSelectAllWhenEditorHidesItsText() {
+        val editor = FakeInputEditor(
+            "secret",
+            hideTextBefore = true,
+            hideTextAfter = true,
+        )
+        val controller = InputController(connectionProvider = { editor.connection })
+
+        assertTrue(controller.clearAll())
+        assertEquals("", editor.buffer.toString())
+        // The text was never readable, so undo restores what Select All gave.
+        assertTrue(controller.undoDelete())
+        assertEquals("secret", editor.buffer.toString())
+    }
+
+    @Test
+    fun clearAllReportsFailureWhenTextIsHiddenAndSelectAllIsRejected() {
+        val editor = FakeInputEditor(
+            "secret",
+            hideTextBefore = true,
+            hideTextAfter = true,
+            ignoreContextMenu = true,
+            ignoreSetSelection = true,
+            commitDoesNothing = true,
+            ignoreDeleteSurrounding = true,
+        )
+        val controller = InputController(connectionProvider = { editor.connection })
+
+        assertFalse(controller.clearAll())
+        assertEquals("secret", editor.buffer.toString())
+    }
+
+    @Test
+    fun clearAllWipesFromTheReadableSideWhenOnlyPartOfTheDocumentIsVisible() {
+        val editor = FakeInputEditor(
+            "abcdef",
+            hideTextBefore = true,
+            ignoreContextMenu = true,
+        )
+        editor.setSelection(0, 0)
+        val controller = InputController(connectionProvider = { editor.connection })
+
+        assertTrue(controller.clearAll())
+        assertEquals("", editor.buffer.toString())
+        // Only the after-cursor window was readable; Select All was rejected,
+        // so no complete undo snapshot can be offered.
+        assertFalse(controller.undoDelete())
+    }
+
+    /**
+     * Minimal stand-in for BaseInputConnection: keeps a text buffer, selection
+     * and composing span, and can be told to ignore or silently drop specific
+     * edits to reproduce misbehaving editors.
+     */
+    private class FakeInputEditor(
+        initial: String,
+        private val ignoreSetSelection: Boolean = false,
+        private val commitDoesNothing: Boolean = false,
+        private val commitTextReturns: Boolean = true,
+        private val ignoreContextMenu: Boolean = false,
+        private val ignoreDeleteSurrounding: Boolean = false,
+        private val hideTextBefore: Boolean = false,
+        private val hideTextAfter: Boolean = false,
+    ) {
+        val buffer = StringBuilder(initial)
+        var selectionStart = buffer.length
+        var selectionEnd = buffer.length
+        private var composingStart = -1
+        private var composingEnd = -1
+        var finishComposingCalls = 0
+            private set
+
+        fun markComposing(start: Int, end: Int) {
+            composingStart = start
+            composingEnd = end
+            selectionStart = end
+            selectionEnd = end
+        }
+
+        fun setSelection(start: Int, end: Int): Boolean {
+            if (start < 0 || end < start || end > buffer.length) return false
+            selectionStart = start
+            selectionEnd = end
+            return true
+        }
+
+        val connection: InputConnection = Proxy.newProxyInstance(
+            InputConnection::class.java.classLoader,
+            arrayOf(InputConnection::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "beginBatchEdit", "endBatchEdit" -> true
+                "finishComposingText" -> {
+                    finishComposingCalls++
+                    composingStart = -1
+                    composingEnd = -1
+                    true
+                }
+                "getTextBeforeCursor" -> {
+                    if (hideTextBefore) {
+                        null
+                    } else {
+                        val n = args[0] as Int
+                        val caret = selectionStart.coerceIn(0, buffer.length)
+                        buffer.substring((caret - n).coerceAtLeast(0), caret)
+                    }
+                }
+                "getTextAfterCursor" -> {
+                    if (hideTextAfter) {
+                        null
+                    } else {
+                        val n = args[0] as Int
+                        val caret = selectionEnd.coerceIn(0, buffer.length)
+                        buffer.substring(caret, (caret + n).coerceAtMost(buffer.length))
+                    }
+                }
+                "setSelection" -> {
+                    if (ignoreSetSelection) {
+                        false
+                    } else {
+                        val start = args[0] as Int
+                        val end = args[1] as Int
+                        setSelection(start, end)
+                    }
+                }
+                "getSelectedText" -> {
+                    if (selectionEnd < selectionStart) {
+                        ""
+                    } else {
+                        buffer.substring(selectionStart, selectionEnd)
+                    }
+                }
+                "performContextMenuAction" -> {
+                    if (args[0] != android.R.id.selectAll || ignoreContextMenu) {
+                        false
+                    } else {
+                        setSelection(0, buffer.length)
+                    }
+                }
+                "commitText" -> {
+                    val text = (args[0] as CharSequence).toString()
+                    if (!commitTextReturns) {
+                        false
+                    } else if (
+                        (commitDoesNothing && text.isEmpty()) ||
+                        selectionStart < 0 || selectionEnd < selectionStart
+                    ) {
+                        true
+                    } else {
+                        // Mirrors BaseInputConnection.replaceText(): a live
+                        // composing region is replaced instead of the selection.
+                        val start: Int
+                        val end: Int
+                        if (composingStart >= 0 && composingEnd >= composingStart) {
+                            start = composingStart.coerceIn(0, buffer.length)
+                            end = composingEnd.coerceIn(start, buffer.length)
+                            composingStart = -1
+                            composingEnd = -1
+                        } else {
+                            start = selectionStart.coerceIn(0, buffer.length)
+                            end = selectionEnd.coerceIn(start, buffer.length)
+                        }
+                        buffer.replace(start, end, text)
+                        selectionStart = start + text.length
+                        selectionEnd = selectionStart
+                        true
+                    }
+                }
+                "deleteSurroundingText" -> {
+                    if (ignoreDeleteSurrounding || selectionStart < 0 || selectionEnd < selectionStart) {
+                        false
+                    } else {
+                        val before = args[0] as Int
+                        val after = args[1] as Int
+                        val start = (selectionStart - before).coerceAtLeast(0)
+                        val end = (selectionEnd + after).coerceAtMost(buffer.length)
+                        buffer.delete(start, end)
+                        selectionStart = start
+                        selectionEnd = start
+                        true
+                    }
+                }
+                "deleteSurroundingTextInCodePoints" -> false
+                else -> false
+            }
+        } as InputConnection
     }
 }

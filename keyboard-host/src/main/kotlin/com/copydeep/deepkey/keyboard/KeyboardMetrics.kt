@@ -36,6 +36,12 @@ data class KeyboardMetrics(
     val keyAreaHeightPx: Float,
     val bottomAreaTopPx: Float,
     val bottomAreaHeightPx: Float,
+    /**
+     * Background-only strip below the regular keyboard that extends the
+     * window behind the system navigation bar. [totalHeightPx] includes this
+     * strip; key geometry does not.
+     */
+    val bottomExtensionPx: Int = 0,
     val keyHeightPx: Float,
     val rowPitchPx: Float,
     val fontSizePx: Float,
@@ -176,7 +182,7 @@ data class KeyboardMetrics(
                 contentWidthPx = contentWidth,
                 scaleX = scaleX,
                 scaleY = vertical.scaleY,
-                totalHeightPx = vertical.totalHeightPx,
+                totalHeightPx = vertical.totalHeightPx + vertical.bottomExtensionPx,
                 topPaddingPx = vertical.topPaddingPx,
                 suggestionBarVisible = suggestionBarVisible,
                 suggestionBarHeightPx = vertical.suggestionBarHeightPx,
@@ -186,6 +192,7 @@ data class KeyboardMetrics(
                 keyAreaHeightPx = vertical.keyAreaHeightPx,
                 bottomAreaTopPx = vertical.keyAreaTopPx + vertical.keyAreaHeightPx,
                 bottomAreaHeightPx = vertical.bottomAreaHeightPx,
+                bottomExtensionPx = vertical.bottomExtensionPx,
                 keyHeightPx = vertical.keyHeightPx,
                 rowPitchPx = vertical.rowPitchPx,
                 fontSizePx = typography.fontSizePx,

@@ -17,6 +17,7 @@ import com.copydeep.deepkey.keyboard.kit.StandardSymbolJumpRules
 import com.copydeep.deepkey.keyboard.pack.HostKeyboardPack
 import com.copydeep.deepkey.keyboard.pack.HostPageBuildContext
 import com.copydeep.deepkey.keyboard.pack.PackSurfaceExtension
+import com.copydeep.deepkey.keyboard.style.KeyboardLayoutMode
 import com.copydeep.deepkey.keyboard.style.LayoutSpec
 
 /**
@@ -55,26 +56,34 @@ object ZhQwertyPack : HostKeyboardPack {
             is PageSwitchRequest.Explicit -> request.target.takeIf { it in pages }
         }
 
-    fun rows(pageId: KeyPageId, layout: LayoutSpec): List<List<KeySpec>> = when (pageId) {
+    fun rows(
+        pageId: KeyPageId,
+        layout: LayoutSpec,
+        fullscreenLayout: Boolean = false,
+    ): List<List<KeySpec>> = when (pageId) {
         KeyPageId.LETTERS -> QwertyGridKit.standardQwertyLetterRows(
             spec = layout,
             spaceLabel = KeyboardStrings.SPACE_ZH,
             returnLabel = KeyboardStrings.RETURN_ZH,
             accentLookup = ZhAccentRows::forBase,
+            emojiBottomKey = fullscreenLayout,
         )
         KeyPageId.NUMBERS -> QwertySymbolKit.chineseNumberRows(
             spec = layout,
             accentLookup = ZhAccentRows::forBase,
+            emojiBottomKey = fullscreenLayout,
         )
         KeyPageId.SYMBOLS -> QwertySymbolKit.chineseSymbolRows(
             spec = layout,
             accentLookup = ZhAccentRows::forBase,
+            emojiBottomKey = fullscreenLayout,
         )
         else -> QwertyGridKit.standardQwertyLetterRows(
             spec = layout,
             spaceLabel = KeyboardStrings.SPACE_ZH,
             returnLabel = KeyboardStrings.RETURN_ZH,
             accentLookup = ZhAccentRows::forBase,
+            emojiBottomKey = fullscreenLayout,
         )
     }
 
@@ -83,7 +92,12 @@ object ZhQwertyPack : HostKeyboardPack {
         context: HostPageBuildContext,
         extension: PackSurfaceExtension?,
     ): List<KeyRect> = QwertyGridKit.projectKeys(
-        rows = rows(pageId, context.metrics.layout),
+        rows = rows(
+            pageId = pageId,
+            layout = context.metrics.layout,
+            fullscreenLayout = context.environment.settings.keyboardLayoutMode ==
+                KeyboardLayoutMode.FULLSCREEN,
+        ),
         metrics = context.metrics,
     ) { key ->
         if (context.composing && key.type == KeyType.SPACE) {

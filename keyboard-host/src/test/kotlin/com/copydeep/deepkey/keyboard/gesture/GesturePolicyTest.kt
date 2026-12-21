@@ -29,7 +29,13 @@ class GesturePolicyTest {
 
     @Test
     fun isolatedActionKeysContainOnlyDeleteReturnAndLanguage() {
-        val isolated = setOf(KeyType.DELETE, KeyType.RETURN, KeyType.LANGUAGE)
+        val isolated = setOf(
+            KeyType.DELETE,
+            KeyType.RETURN,
+            KeyType.LANGUAGE,
+            KeyType.EMOJI,
+            KeyType.HIDE_KEYBOARD,
+        )
         for (type in KeyType.entries) {
             assertEquals(
                 "isolated action handling for $type",
@@ -46,6 +52,8 @@ class GesturePolicyTest {
             KeyType.DELETE,
             KeyType.RETURN,
             KeyType.LANGUAGE,
+            KeyType.EMOJI,
+            KeyType.HIDE_KEYBOARD,
             KeyType.SWITCH_SYMBOLS,
             KeyType.T9_MORE,
             KeyType.T9_PINYIN_SELECT,
@@ -78,6 +86,8 @@ class GesturePolicyTest {
             KeyType.SWITCH_ALPHA,
             KeyType.T9_MORE,
             KeyType.LANGUAGE,
+            KeyType.EMOJI,
+            KeyType.HIDE_KEYBOARD,
         )
         for (type in KeyType.entries) {
             assertEquals(

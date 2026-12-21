@@ -3,6 +3,7 @@ package com.copydeep.deepkey
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
@@ -10,6 +11,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Toast
 import com.copydeep.deepkey.ime.KeyboardSettingsStore
 import com.copydeep.deepkey.ime.UserDataManager
 import com.copydeep.deepkey.ime.chinese.RimeAssets
@@ -20,6 +22,7 @@ import com.copydeep.deepkey.ui.chrome.AppLocaleActivity
 import com.copydeep.deepkey.ui.chrome.AuthorInfoDialog
 import com.copydeep.deepkey.ui.chrome.IosScreenChrome
 import com.copydeep.deepkey.ui.chrome.KeyboardLanguagesDialog
+import com.copydeep.deepkey.update.UpdateChecker
 import kotlin.math.roundToInt
 
 /**
@@ -34,6 +37,8 @@ class SetupActivity : AppLocaleActivity() {
     private lateinit var keyboardSettingsSummary: TextView
     private lateinit var personalDataSummary: TextView
     private lateinit var appLanguageSummary: TextView
+    private lateinit var updateCheckValue: TextView
+    private var updateCheckInFlight = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,12 +67,15 @@ class SetupActivity : AppLocaleActivity() {
             IosScreenChrome.appVersionName(this),
         )
 
+        updateCheckValue = findViewById(R.id.update_check_value)
+        findViewById<View>(R.id.check_update_row).setOnClickListener {
+            checkForUpdates()
+        }
         findViewById<View>(R.id.author_info).setOnClickListener {
             showManagedDialog {
                 AuthorInfoDialog.show(this)
             }
         }
-
         findViewById<View>(R.id.open_source_credits).setOnClickListener {
             startActivity(Intent(this, LicensesActivity::class.java))
         }
@@ -164,6 +172,54 @@ class SetupActivity : AppLocaleActivity() {
 
         val selectedLanguage = AppLanguageManager.getSelected(this)
         appLanguageSummary.setText(selectedLanguage.badgeRes)
+    }
+
+    private fun checkForUpdates() {
+        if (updateCheckInFlight) return
+        updateCheckInFlight = true
+        updateCheckValue.setText(R.string.update_check_checking)
+        Thread {
+            val release = UpdateChecker.fetchLatestRelease()
+            runOnUiThread {
+                updateCheckInFlight = false
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                updateCheckValue.text = ""
+                showUpdateResult(release)
+            }
+        }.start()
+    }
+
+    private fun showUpdateResult(release: UpdateChecker.Release?) {
+        if (release == null) {
+            Toast.makeText(this, R.string.update_check_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val currentLabel = IosScreenChrome.appVersionName(this)
+        val currentParts = UpdateChecker.parseVersion(currentLabel).orEmpty()
+        if (!UpdateChecker.isNewer(release.versionParts, currentParts)) {
+            Toast.makeText(this, getString(R.string.update_check_latest, currentLabel), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val notes = release.notes.ifBlank { getString(R.string.update_check_no_notes) }
+        showManagedDialog {
+            IosScreenChrome.showIosTextViewerDialog(
+                context = this,
+                title = getString(R.string.update_check_available_title, release.versionLabel),
+                subtitle = getString(R.string.update_check_current_version, currentLabel),
+                body = notes,
+                actionRes = R.string.update_check_download,
+                onAction = { openReleasePage(release.htmlUrl) },
+            )
+        }
+    }
+
+    private fun openReleasePage(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "no browser available for $url", e)
+            Toast.makeText(this, R.string.update_check_open_failed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     /**

@@ -253,6 +253,24 @@
             <View style="@style/IosDivider" />
 
             <LinearLayout
+                android:id="@+id/check_update_row"
+                style="@style/IosNavRow"
+                android:background="@drawable/bg_ios_card_middle_ripple">
+
+                <TextView
+                    style="@style/IosNavRowTitle"
+                    android:text="@string/update_check_title" />
+
+                <TextView
+                    android:id="@+id/update_check_value"
+                    style="@style/IosNavRowValue" />
+
+                <TextView style="@style/IosNavChevron" />
+            </LinearLayout>
+
+            <View style="@style/IosDivider" />
+
+            <LinearLayout
                 android:id="@+id/open_source_credits"
                 style="@style/IosNavRow"
                 android:background="@drawable/bg_ios_card_bottom_ripple">

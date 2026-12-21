@@ -413,46 +413,127 @@ class InputController(
      */
     fun clearAll(): Boolean {
         val connection = ic ?: return false
+        // BaseInputConnection.commitText() replaces a live composing region
+        // instead of the selection, so an active pinyin buffer would be the
+        // only thing wiped. Commit the composing text first: the characters
+        // stay in the editor and are deleted below with the rest.
+        connection.finishComposingText()
         val before = connection.getTextBeforeCursor(CLEAR_CONTEXT, 0)
         val after = connection.getTextAfterCursor(CLEAR_CONTEXT, 0)
         val beforeLen = before?.length ?: 0
         val afterLen = after?.length ?: 0
-        if (beforeLen == 0 && afterLen == 0) {
-            // Editors that hide their text from getTextBeforeCursor still
-            // honour Select All, which lets the wipe work there too.
-            connection.performContextMenuAction(android.R.id.selectAll)
-            val cleared = connection.getSelectedText(0)?.toString().orEmpty()
-            val wiped = connection.commitText("", 1)
-            if (wiped) {
-                flushDeletion()
-                deletedRuns.clear()
-                rememberCleared(cleared)
-            }
-            return wiped
-        }
         // Only remember text that was read in full; a capped window cannot be
         // restored faithfully, so undo history stays empty for it.
-        val cleared = if (beforeLen < CLEAR_CONTEXT && afterLen < CLEAR_CONTEXT) {
-            before?.toString().orEmpty() + after?.toString().orEmpty()
+        val cleared = if (
+            before != null && after != null &&
+            beforeLen < CLEAR_CONTEXT && afterLen < CLEAR_CONTEXT
+        ) {
+            before.toString() + after.toString()
         } else {
             null
         }
-        flushDeletion()
-        deletedRuns.clear()
-        connection.beginBatchEdit()
-        try {
-            // Selecting everything and committing an empty string is the only
-            // way to also drop the text after the cursor. Editors that reject
-            // setSelection fall back to the system Select All action.
-            if (!connection.setSelection(0, beforeLen + afterLen) || !connection.commitText("", 1)) {
-                connection.performContextMenuAction(android.R.id.selectAll)
+        var selectedByAction: String? = null
+        val wipeBySelectAll: () -> Boolean = {
+            wipeAttempt(connection) {
+                // A rejected Select All leaves the caret untouched; committing
+                // an empty text there would "succeed" without deleting anything.
+                if (!connection.performContextMenuAction(android.R.id.selectAll)) {
+                    return@wipeAttempt false
+                }
+                selectedByAction = connection.getSelectedText(0)
+                    ?.toString()
+                    ?.takeIf { it.isNotEmpty() }
                 connection.commitText("", 1)
             }
+        }
+        val wiped = when {
+            // Editors that hide their text from getTextBeforeCursor still
+            // honour Select All, which lets the wipe work there too.
+            beforeLen == 0 && afterLen == 0 -> wipeBySelectAll()
+            // One side unreadable: the offsets may not cover the document,
+            // so the system Select All action is tried first.
+            before == null || after == null -> (
+                wipeBySelectAll() ||
+                    wipeReadableText(connection, before, after, beforeLen, afterLen)
+                )
+            else -> wipeReadableText(connection, before, after, beforeLen, afterLen)
+        }
+        if (!wiped) return false
+        flushDeletion()
+        deletedRuns.clear()
+        val remembered = cleared ?: selectedByAction
+        if (remembered != null) rememberCleared(remembered)
+        return true
+    }
+
+    /**
+     * Wipes a document whose text window was readable. Selection + commit is
+     * the normal path, the system Select All action covers connections that
+     * reject setSelection, and deleteSurroundingText covers connections that
+     * ignore both selection and an empty commit. Each attempt is verified
+     * against the text the connection still reports, because some editors
+     * return true while doing nothing.
+     */
+    private fun wipeReadableText(
+        connection: InputConnection,
+        before: CharSequence?,
+        after: CharSequence?,
+        beforeLen: Int,
+        afterLen: Int,
+    ): Boolean {
+        val totalLen = beforeLen + afterLen
+        if (
+            wipeAttempt(connection) {
+                connection.setSelection(0, totalLen) && connection.commitText("", 1)
+            }
+        ) {
+            return true
+        }
+        if (
+            wipeAttempt(connection) {
+                connection.performContextMenuAction(android.R.id.selectAll) &&
+                    connection.commitText("", 1)
+            }
+        ) {
+            return true
+        }
+        val beforeCodePoints = before?.let { Character.codePointCount(it, 0, it.length) } ?: beforeLen
+        val afterCodePoints = after?.let { Character.codePointCount(it, 0, it.length) } ?: afterLen
+        return wipeAttempt(connection) {
+            connection.setSelection(beforeLen, beforeLen)
+            connection.deleteSurroundingText(beforeLen, afterLen) ||
+                connection.deleteSurroundingTextInCodePoints(beforeCodePoints, afterCodePoints)
+        }
+    }
+
+    /** Runs one wipe attempt inside a batch edit and checks whether it took. */
+    private fun wipeAttempt(
+        connection: InputConnection,
+        attempt: () -> Boolean,
+    ): Boolean {
+        var accepted = false
+        connection.beginBatchEdit()
+        try {
+            accepted = attempt()
         } finally {
             connection.endBatchEdit()
         }
-        if (cleared != null) rememberCleared(cleared)
-        return true
+        if (!accepted) return false
+        return documentEmptied(connection) ?: true
+    }
+
+    /**
+     * True when the editor reports no text around the caret, false when
+     * readable text remains, and null when the connection hides its text.
+     * The selection is collapsed first: while a full-range selection is active
+     * getTextAfterCursor() returns "" even though text is still there.
+     */
+    private fun documentEmptied(connection: InputConnection): Boolean? {
+        connection.setSelection(0, 0)
+        val before = connection.getTextBeforeCursor(1, 0)
+        val after = connection.getTextAfterCursor(1, 0)
+        if (before == null || after == null) return null
+        return before.isEmpty() && after.isEmpty()
     }
 
     /** Records a whole-document wipe as the newest undo run. */

@@ -26,4 +26,23 @@
             android:textIsSelectable="true"
             android:textSize="12sp" />
     </com.copydeep.deepkey.ui.chrome.MaxHeightScrollView>
+
+    <TextView
+        android:id="@+id/viewer_action"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/bg_ios_chip_accent"
+        android:clickable="true"
+        android:focusable="true"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:minHeight="48dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:textColor="@color/ios_accent"
+        android:textSize="15sp"
+        android:visibility="gone" />
 </LinearLayout>

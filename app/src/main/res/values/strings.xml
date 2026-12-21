@@ -16,6 +16,15 @@
 
     <string name="settings_section_manage">General</string>
     <string name="settings_section_about">About</string>
+    <string name="update_check_title">Check for Updates</string>
+    <string name="update_check_checking">Checking…</string>
+    <string name="update_check_failed">Update check failed. Check your network connection.</string>
+    <string name="update_check_latest">You are on the latest version (v%1$s)</string>
+    <string name="update_check_available_title">New version v%1$s</string>
+    <string name="update_check_current_version">Current version: v%1$s</string>
+    <string name="update_check_download">Download</string>
+    <string name="update_check_no_notes">No release notes were provided for this version.</string>
+    <string name="update_check_open_failed">No browser is available to open the release page.</string>
     <string name="keyboards_setting_title">Keyboards</string>
     <string name="keyboards_badge_qwerty">EN / QWERTY</string>
     <string name="keyboards_badge_t9">EN / 9-Key</string>
@@ -107,7 +116,14 @@
     <string name="trackpad_drag_mode_direct_sub">The editor caret follows the finger while dragging</string>
     <string name="trackpad_drag_mode_preview">Preview Cursor</string>
     <string name="trackpad_drag_mode_preview_sub">Show a floating caret while dragging; it drops on release</string>
-    <string name="settings_section_layout">Bottom Spacing</string>
+    <string name="keyboard_layout_title">Keyboard Layout</string>
+    <string name="keyboard_layout_sub">Applies to 26-key keyboards only</string>
+    <string name="keyboard_layout_dialog_sub">Choose the 26-key key layout</string>
+    <string name="keyboard_layout_standard">Standard Layout</string>
+    <string name="keyboard_layout_standard_sub">The current default 26-key layout</string>
+    <string name="keyboard_layout_fullscreen">Fullscreen Layout</string>
+    <string name="keyboard_layout_fullscreen_sub">iOS fullscreen keys: emoji key plus bottom globe and dismiss-keyboard keys</string>
+    <string name="settings_section_layout">Layout</string>
     <string name="bottom_spacing_title">Portrait</string>
     <string name="landscape_bottom_spacing_title">Landscape</string>
     <string name="bottom_spacing_auto">Auto · %d pt</string>

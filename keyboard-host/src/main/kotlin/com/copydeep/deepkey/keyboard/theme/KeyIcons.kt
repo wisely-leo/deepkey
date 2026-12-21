@@ -26,6 +26,10 @@ object KeyIcons {
 
     /** Pressed alpha used for full-page bottom-bar outline icons and labels. */
     const val PRESSED_ALPHA = 140
+    /** Enlargement of the bare fullscreen-strip globe for optical balance. */
+    const val FULLSCREEN_GLOBE_SCALE = 1.5f
+    /** Enlargement of the bare fullscreen-strip dismiss-keyboard icon. */
+    const val FULLSCREEN_HIDE_KEYBOARD_SCALE = 1.4f
 
     private fun pressedAlpha(alpha: Int, pressed: Boolean): Int =
         if (pressed) (alpha * PRESSED_ALPHA) / 255 else alpha
@@ -501,9 +505,10 @@ object KeyIcons {
         path: Path,
         ovalRect: RectF,
         paint: Paint,
+        sizeScale: Float = 1f,
     ) {
         val stroke = max(1f, icons.globeStrokePx)
-        val r = max(1f, (icons.globeDiameterPx - stroke) / 2f)
+        val r = max(1f, (icons.globeDiameterPx * sizeScale - stroke) / 2f)
         val cx = rect.centerX()
         val cy = rect.centerY()
 
@@ -531,6 +536,222 @@ object KeyIcons {
         path.moveTo(cx - xEdge, cy + yEdge)
         path.quadTo(cx, cy + yCtrl, cx + xEdge, cy + yEdge)
         canvas.drawPath(path, paint)
+        paint.alpha = 255
+    }
+    /**
+     * Draws the iOS-style emoji smiley icon: outlined circle, filled oval eyes
+     * and a filled crescent smiling mouth.
+     */
+    fun drawEmoji(
+        canvas: Canvas,
+        rect: RectF,
+        alpha: Int,
+        icons: KeyIconMetrics,
+        theme: KeyboardTheme,
+        path: Path,
+        ovalRect: RectF,
+        paint: Paint,
+        cutoutColor: Int = 0,
+    ) {
+        val stroke = max(1f, icons.globeStrokePx)
+        val r = max(1f, (icons.globeDiameterPx - stroke) / 2f)
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        // Light theme follows the outline reference; dark theme follows its
+        // solid-face reference, with eyes and mouth knocked back out in the
+        // key's own fill colour so the glyph sits cleanly on any key cap.
+        val filled = theme.isDark
+        val featureColor = if (filled) {
+            if (cutoutColor != 0) cutoutColor else theme.background
+        } else {
+            theme.text
+        }
+        paint.color = theme.text
+        paint.alpha = alpha
+        if (filled) {
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(cx, cy, r + stroke * 0.5f, paint)
+        } else {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = stroke
+            canvas.drawCircle(cx, cy, r, paint)
+        }
+        // Filled round eyes matching the reference smiley proportions.
+        paint.style = Paint.Style.FILL
+        paint.color = featureColor
+        paint.alpha = if (filled) 255 else alpha
+        val eyeRx = r * 0.125f
+        val eyeRy = r * 0.125f
+        val eyeY = cy - r * 0.35f
+        val eyeOffsetX = r * (if (filled) 0.37f else 0.335f)
+        ovalRect.set(cx - eyeOffsetX - eyeRx, eyeY - eyeRy, cx - eyeOffsetX + eyeRx, eyeY + eyeRy)
+        canvas.drawOval(ovalRect, paint)
+        ovalRect.set(cx + eyeOffsetX - eyeRx, eyeY - eyeRy, cx + eyeOffsetX + eyeRx, eyeY + eyeRy)
+        canvas.drawOval(ovalRect, paint)
+        // Filled open grin. Draw the mouth as two simple closed regions (upper
+        // lip band and lower lip with side rims) instead of one even-odd path
+        // with a hole: simple contours keep their anti-aliasing on GPU
+        // canvases, and the rounded tooth strip reads cleanly at key size.
+        val mouthHalfW = r * 0.70f
+        val mouthTopY = cy + r * (if (filled) 0.06f else 0.095f)
+        val mouthTopControlY = cy + r * (if (filled) 0.20f else 0.28f)
+        val mouthBottomY = cy + r * (if (filled) 0.715f else 0.8025f)
+        val mouthRy = mouthBottomY - mouthTopY
+        val kappa = 0.5523f
+        val teethHalfW = r * (if (filled) 0.50f else 0.47f)
+        val teethTopY = cy + r * (if (filled) 0.14f else 0.28f)
+        val teethTopControlY = cy + r * (if (filled) 0.30f else 0.38f)
+        val teethBottomY = cy + r * (if (filled) 0.30f else 0.3675f)
+        val teethBottomControlY = cy + r * (if (filled) 0.49f else 0.56f)
+        val teethCapR = r * (if (filled) 0.07f else 0.055f)
+        val teethCapKappa = kappa * teethCapR
+        val teethMidY = (teethTopY + teethBottomY) * 0.5f
+        val rightCapX = cx + teethHalfW + teethCapR
+        val leftCapX = cx - teethHalfW - teethCapR
+        // Upper lip: between the outer top curve and the tooth strip's top edge.
+        path.reset()
+        path.moveTo(cx - mouthHalfW, mouthTopY)
+        path.quadTo(cx, mouthTopControlY, cx + mouthHalfW, mouthTopY)
+        path.lineTo(cx + teethHalfW, teethTopY)
+        path.quadTo(cx, teethTopControlY, cx - teethHalfW, teethTopY)
+        path.close()
+        canvas.drawPath(path, paint)
+        // Lower lip plus the side rims wrapping around the tooth strip's
+        // rounded ends.
+        path.reset()
+        path.moveTo(cx - mouthHalfW, mouthTopY)
+        path.cubicTo(
+            cx - mouthHalfW,
+            mouthTopY + kappa * mouthRy,
+            cx - kappa * mouthHalfW,
+            mouthBottomY,
+            cx,
+            mouthBottomY,
+        )
+        path.cubicTo(
+            cx + kappa * mouthHalfW,
+            mouthBottomY,
+            cx + mouthHalfW,
+            mouthTopY + kappa * mouthRy,
+            cx + mouthHalfW,
+            mouthTopY,
+        )
+        path.lineTo(cx + teethHalfW, teethTopY)
+        path.cubicTo(
+            cx + teethHalfW + teethCapKappa,
+            teethTopY,
+            rightCapX,
+            teethMidY - teethCapKappa,
+            rightCapX,
+            teethMidY,
+        )
+        path.cubicTo(
+            rightCapX,
+            teethMidY + teethCapKappa,
+            cx + teethHalfW + teethCapKappa,
+            teethBottomY,
+            cx + teethHalfW,
+            teethBottomY,
+        )
+        path.quadTo(cx, teethBottomControlY, cx - teethHalfW, teethBottomY)
+        path.cubicTo(
+            cx - teethHalfW - teethCapKappa,
+            teethBottomY,
+            leftCapX,
+            teethMidY + teethCapKappa,
+            leftCapX,
+            teethMidY,
+        )
+        path.cubicTo(
+            leftCapX,
+            teethMidY - teethCapKappa,
+            cx - teethHalfW - teethCapKappa,
+            teethTopY,
+            cx - teethHalfW,
+            teethTopY,
+        )
+        path.close()
+        canvas.drawPath(path, paint)
+        paint.color = theme.text
+        paint.alpha = 255
+    }
+    /**
+     * Draws the fullscreen layout's dismiss-keyboard icon: a rounded keyboard
+     * outline (two rows of six keys, a bottom row with a wide space bar) with
+     * a downward chevron underneath, matching the reference illustration.
+     */
+    fun drawHideKeyboard(
+        canvas: Canvas,
+        rect: RectF,
+        alpha: Int,
+        icons: KeyIconMetrics,
+        theme: KeyboardTheme,
+        path: Path,
+        ovalRect: RectF,
+        paint: Paint,
+        sizeScale: Float = 1f,
+    ) {
+        val stroke = max(1f, icons.globeStrokePx * 0.9f)
+        val width = max(1f, icons.globeDiameterPx * 1.15f * sizeScale)
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val left = cx - width / 2f
+        val top = cy - width * 0.425f
+        val keyboardHeight = width * 0.61f
+        val keyboardBottom = top + keyboardHeight
+        paint.color = theme.text
+        paint.alpha = alpha
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = stroke
+        paint.strokeCap = Paint.Cap.BUTT
+        paint.strokeJoin = Paint.Join.MITER
+        // Rounded keyboard outline.
+        ovalRect.set(left, top, left + width, keyboardBottom)
+        val corner = width * 0.09f
+        canvas.drawRoundRect(ovalRect, corner, corner, paint)
+        // Keys: 6 + 6 in the first two rows, then key + space bar + key.
+        paint.style = Paint.Style.FILL
+        val innerLeft = left + width * 0.135f
+        val innerWidth = width * 0.74f
+        val keyWidth = width * 0.0714f
+        val keyHeight = width * 0.0714f
+        val gap = (innerWidth - 6f * keyWidth) / 5f
+        val rowPitch = width * 0.132f
+        val rowTop = top + width * 0.143f
+        val keyRadius = keyWidth * 0.32f
+        for (row in 0 until 2) {
+            val ky = rowTop + row * rowPitch
+            for (col in 0 until 6) {
+                val kx = innerLeft + col * (keyWidth + gap)
+                ovalRect.set(kx, ky, kx + keyWidth, ky + keyHeight)
+                canvas.drawRoundRect(ovalRect, keyRadius, keyRadius, paint)
+            }
+        }
+        val thirdY = rowTop + 2f * rowPitch
+        ovalRect.set(innerLeft, thirdY, innerLeft + keyWidth, thirdY + keyHeight)
+        canvas.drawRoundRect(ovalRect, keyRadius, keyRadius, paint)
+        val rightKeyX = innerLeft + 5f * (keyWidth + gap)
+        ovalRect.set(rightKeyX, thirdY, rightKeyX + keyWidth, thirdY + keyHeight)
+        canvas.drawRoundRect(ovalRect, keyRadius, keyRadius, paint)
+        val spaceX = innerLeft + keyWidth + gap
+        val spaceWidth = 4f * keyWidth + 3f * gap
+        ovalRect.set(spaceX, thirdY, spaceX + spaceWidth, thirdY + keyHeight)
+        canvas.drawRoundRect(ovalRect, keyRadius, keyRadius, paint)
+        // Downward chevron below the keyboard.
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = stroke
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        val chevronHalf = width * 0.24f
+        val chevronTop = keyboardBottom + width * 0.14f
+        val chevronTip = keyboardBottom + width * 0.215f
+        path.reset()
+        path.moveTo(cx - chevronHalf, chevronTop)
+        path.lineTo(cx, chevronTip)
+        path.lineTo(cx + chevronHalf, chevronTop)
+        canvas.drawPath(path, paint)
+        paint.strokeCap = Paint.Cap.BUTT
+        paint.strokeJoin = Paint.Join.MITER
         paint.alpha = 255
     }
 }

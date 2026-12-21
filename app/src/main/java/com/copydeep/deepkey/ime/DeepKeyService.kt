@@ -26,7 +26,7 @@ class DeepKeyService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        extendWindowIntoCutout()
+        configureWindow()
         val rt = runtime ?: ImeRuntime(this).also {
             runtime = it
             it.start()
@@ -76,7 +76,7 @@ class DeepKeyService : InputMethodService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         runtime?.lifecycle?.onBeforeConfigurationChanged()
         super.onConfigurationChanged(newConfig)
-        extendWindowIntoCutout()
+        configureWindow()
         runtime?.lifecycle?.onAfterConfigurationChanged()
     }
 
@@ -94,11 +94,13 @@ class DeepKeyService : InputMethodService() {
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     /**
-     * Let the IME window paint the keyboard background under the camera
-     * cutout. The key content stays in its safe centered area; this only
-     * removes the app-colored strip beside it in full-screen apps.
+     * Lets the IME window paint the keyboard background under the camera
+     * cutout and behind the system navigation bar. The key content stays in
+     * its safe area (the keyboard view reserves a background-only strip for
+     * the navigation bar inset), so the window simply becomes continuous with
+     * the screen edges instead of leaving an app-colored strip behind.
      */
-    private fun extendWindowIntoCutout() {
+    private fun configureWindow() {
         val wmWindow = window?.window ?: return
         wmWindow.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         val attrs = wmWindow.attributes
@@ -111,5 +113,23 @@ class DeepKeyService : InputMethodService() {
             attrs.layoutInDisplayCutoutMode = mode
             wmWindow.attributes = attrs
         }
+        // Edge-to-edge bottom: stop DecorView from reserving the navigation
+        // bar inset (and painting its own bar strip) so the keyboard canvas
+        // fills the strip and the bar icons draw transparently over it.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wmWindow.setDecorFitsSystemWindows(false)
+        } else {
+            @Suppress("DEPRECATION")
+            wmWindow.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
+        wmWindow.setNavigationBarColor(Color.TRANSPARENT)
+        wmWindow.setNavigationBarDividerColor(Color.TRANSPARENT)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Avoid the system scrim behind a transparent bar in 3-button mode.
+            wmWindow.setNavigationBarContrastEnforced(false)
+        }
+        wmWindow.decorView.requestApplyInsets()
     }
 }

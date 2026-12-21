@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.RectF
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -163,6 +164,9 @@ class KeyboardView @JvmOverloads constructor(
         invalidate = ::invalidate,
         onEmojiSelected = { emoji -> listener?.onGlobalEvent(GlobalImeEvent.EmojiSelected(emoji)) },
         onCloseRequested = { closeEmojiPage() },
+        fullscreenStripProvider = { geometry.showsFullscreen26BottomStrip() },
+        onSwitchKeyboard = { listener?.onGlobalEvent(GlobalImeEvent.SwitchNextKeyboard) },
+        onHideKeyboard = { listener?.onGlobalEvent(GlobalImeEvent.HideKeyboard) },
     )
     internal val clipboardFullPage = ClipboardFullPage(
         paints = renderer.paints,
@@ -693,8 +697,30 @@ class KeyboardView @JvmOverloads constructor(
 
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
         val result = super.onApplyWindowInsets(insets)
+        val bottomInset = bottomSystemBarInsetPx(insets)
+        if (geometry.updateNavigationBarBottomInset(bottomInset)) {
+            requestLayout()
+            invalidate()
+        }
         post(syncWindowPositionRunnable)
         return result
+    }
+    /**
+     * Height of the system navigation bar / gesture strip that overlaps the
+     * bottom of the edge-to-edge IME window. On Android 15+ IMEs may receive
+     * this strip as captionBar insets when the system lets the IME render its
+     * own navigation bar, so both sources are considered.
+     */
+    private fun bottomSystemBarInsetPx(insets: WindowInsets): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            @Suppress("DEPRECATION")
+            return insets.systemWindowInsetBottom.coerceAtLeast(0)
+        }
+        var bottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            bottom = maxOf(bottom, insets.getInsets(WindowInsets.Type.captionBar()).bottom)
+        }
+        return bottom.coerceAtLeast(0)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {

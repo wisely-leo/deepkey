@@ -51,6 +51,7 @@ object QwertySymbolKit {
         returnLabel: String,
         accentLookup: (String) -> AccentRow? = { null },
         middleKeyOverride: ((index: Int, token: String, xRef: Float, widthRef: Float) -> KeySpec?)? = null,
+        emojiBottomKey: Boolean = false,
     ): List<List<KeySpec>> {
         val row1 = row1Chars.mapIndexed { i, c ->
             QwertyGridKit.charKey(c, spec.outerMargin + i * spec.keyPitch, spec.keyWidth, 0, accentLookup)
@@ -96,6 +97,7 @@ object QwertySymbolKit {
                 alphaSwitchLabel = alphaSwitchLabel,
                 spaceLabel = spaceLabel,
                 returnLabel = returnLabel,
+                emojiBottomKey = emojiBottomKey,
             ),
         )
     }
@@ -107,6 +109,7 @@ object QwertySymbolKit {
         spaceLabel: String = KeyboardStrings.SPACE_EN,
         returnLabel: String = KeyboardStrings.RETURN_EN,
         accentLookup: (String) -> AccentRow? = { null },
+        emojiBottomKey: Boolean = false,
     ): List<List<KeySpec>> = buildPageRows(
         plane = Plane.NUMBERS,
         spec = spec,
@@ -118,6 +121,7 @@ object QwertySymbolKit {
         spaceLabel = spaceLabel,
         returnLabel = returnLabel,
         accentLookup = accentLookup,
+        emojiBottomKey = emojiBottomKey,
     )
 
     /** Standard ASCII English symbols page (`[]{}#%^*+=`, `_\|~<>€£¥•`, `.,?!'`). */
@@ -127,6 +131,7 @@ object QwertySymbolKit {
         spaceLabel: String = KeyboardStrings.SPACE_EN,
         returnLabel: String = KeyboardStrings.RETURN_EN,
         accentLookup: (String) -> AccentRow? = { null },
+        emojiBottomKey: Boolean = false,
     ): List<List<KeySpec>> = buildPageRows(
         plane = Plane.SYMBOLS,
         spec = spec,
@@ -138,6 +143,7 @@ object QwertySymbolKit {
         spaceLabel = spaceLabel,
         returnLabel = returnLabel,
         accentLookup = accentLookup,
+        emojiBottomKey = emojiBottomKey,
     )
 
     /** Standard iOS 18 Chinese 6-key numbers/punctuation page. */
@@ -147,6 +153,7 @@ object QwertySymbolKit {
         spaceLabel: String = KeyboardStrings.SPACE_ZH,
         returnLabel: String = KeyboardStrings.RETURN_ZH,
         accentLookup: (String) -> AccentRow? = StandardSymbolAccents::chineseForBase,
+        emojiBottomKey: Boolean = false,
     ): List<List<KeySpec>> = buildPageRows(
         plane = Plane.NUMBERS,
         spec = spec,
@@ -158,6 +165,7 @@ object QwertySymbolKit {
         spaceLabel = spaceLabel,
         returnLabel = returnLabel,
         accentLookup = accentLookup,
+        emojiBottomKey = emojiBottomKey,
     )
 
     /** Standard iOS 18 Chinese 6-key symbols page (with kaomoji key). */
@@ -167,6 +175,7 @@ object QwertySymbolKit {
         spaceLabel: String = KeyboardStrings.SPACE_ZH,
         returnLabel: String = KeyboardStrings.RETURN_ZH,
         accentLookup: (String) -> AccentRow? = StandardSymbolAccents::chineseForBase,
+        emojiBottomKey: Boolean = false,
     ): List<List<KeySpec>> = buildPageRows(
         plane = Plane.SYMBOLS,
         spec = spec,
@@ -185,6 +194,7 @@ object QwertySymbolKit {
                 null
             }
         },
+        emojiBottomKey = emojiBottomKey,
     )
 
     /** Standard kaomoji key (`^_^`) helper used by Chinese symbol pages. */

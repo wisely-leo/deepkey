@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.copydeep.deepkey.keyboard.style.ChineseLayout
 import com.copydeep.deepkey.keyboard.style.FeedbackSettings
+import com.copydeep.deepkey.keyboard.style.KeyboardLayoutMode
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
 import com.copydeep.deepkey.keyboard.style.TrackpadDragMode
 
@@ -18,6 +19,7 @@ class KeyboardSettingsStore(context: Context) {
 
     fun load(): KeyboardSettings = KeyboardSettings(
         chineseLayout = loadChineseLayout(),
+        keyboardLayoutMode = loadKeyboardLayoutMode(),
         portraitBottomAreaPt = loadOptionalFloat(KEY_PORTRAIT_BOTTOM_PT),
         landscapeBottomAreaPt = loadOptionalFloat(KEY_LANDSCAPE_BOTTOM_PT),
         keyFontScale = loadOptionalFloat(KEY_FONT_SCALE),
@@ -115,6 +117,10 @@ class KeyboardSettingsStore(context: Context) {
     fun saveColorOSBlurEnabled(enabled: Boolean) {
         saveBoolean(KEY_COLOROS_BLUR_ENABLED, enabled)
     }
+    fun saveKeyboardLayoutMode(mode: KeyboardLayoutMode) {
+        preferences.edit().putString(KEY_KEYBOARD_LAYOUT_MODE, mode.name).apply()
+    }
+    fun resetKeyboardLayoutMode() = removeKey(KEY_KEYBOARD_LAYOUT_MODE)
 
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         preferences.registerOnSharedPreferenceChangeListener(listener)
@@ -134,6 +140,10 @@ class KeyboardSettingsStore(context: Context) {
     private fun loadTrackpadDragMode(): TrackpadDragMode =
         parseTrackpadDragMode(
             runCatching { preferences.getString(KEY_TRACKPAD_DRAG_MODE, null) }.getOrNull(),
+        )
+    private fun loadKeyboardLayoutMode(): KeyboardLayoutMode =
+        parseKeyboardLayoutMode(
+            runCatching { preferences.getString(KEY_KEYBOARD_LAYOUT_MODE, null) }.getOrNull(),
         )
 
     private fun loadOptionalFloat(key: String): Float? {
@@ -168,10 +178,13 @@ class KeyboardSettingsStore(context: Context) {
         const val KEY_PINYIN_CORRECTION_ENABLED = "pinyin_correction_enabled"
         const val KEY_TRACKPAD_DRAG_MODE = "trackpad_drag_mode"
         const val KEY_COLOROS_BLUR_ENABLED = "coloros_blur_enabled"
-
+        const val KEY_KEYBOARD_LAYOUT_MODE = "keyboard_layout_mode"
         internal fun parseTrackpadDragMode(stored: String?): TrackpadDragMode =
             TrackpadDragMode.entries.firstOrNull { it.name == stored }
                 ?: KeyboardSettings.DEFAULT_TRACKPAD_DRAG_MODE
+        internal fun parseKeyboardLayoutMode(stored: String?): KeyboardLayoutMode =
+            KeyboardLayoutMode.entries.firstOrNull { it.name == stored }
+                ?: KeyboardSettings.DEFAULT_KEYBOARD_LAYOUT_MODE
         internal fun parseChineseLayout(stored: String?): ChineseLayout? = when (stored) {
             VALUE_CHINESE_NONE -> null
             ChineseLayout.T9.name -> ChineseLayout.T9
@@ -180,6 +193,7 @@ class KeyboardSettingsStore(context: Context) {
         }
 
         private val APPEARANCE_KEYS = setOf(
+            KEY_KEYBOARD_LAYOUT_MODE,
             KEY_PORTRAIT_BOTTOM_PT,
             KEY_LANDSCAPE_BOTTOM_PT,
             KEY_FONT_SCALE,

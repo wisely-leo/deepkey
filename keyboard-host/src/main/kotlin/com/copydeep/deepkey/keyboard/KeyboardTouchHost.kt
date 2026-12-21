@@ -310,6 +310,10 @@ internal class KeyboardTouchHost(
             KeyType.SWITCH_ALPHA,
             -> switchTargetFor(key.type)?.let { switchPage(it) }
             KeyType.LANGUAGE -> view.listener?.onGlobalEvent(GlobalImeEvent.SwitchNextKeyboard)
+            KeyType.EMOJI -> view.listener?.onGlobalEvent(
+                GlobalImeEvent.OpenFullPage(FullPageId.EMOJI),
+            )
+            KeyType.HIDE_KEYBOARD -> view.listener?.onGlobalEvent(GlobalImeEvent.HideKeyboard)
             KeyType.KAOMOJI -> {
                 if (view.activePack.isSymbolOrNumberPage(view.pageId)) {
                     returnToLetters()
@@ -703,7 +707,8 @@ internal class KeyboardTouchHost(
         override val theme: KeyboardTheme get() = view.theme
         override val moveSlopPx: Float get() = view.moveSlopPx
         override val chromeLanguageTag: String get() = view.chromeLanguageTag
-
+        override val usesFullscreenBottomStrip: Boolean
+            get() = view.geometry.showsFullscreen26BottomStrip()
         override fun resolveCurrentKey(keyId: String): KeyRect? =
             view.geometry.keyRects.firstOrNull { it.key.id == keyId }
 

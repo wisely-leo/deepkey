@@ -48,4 +48,18 @@ class EnQwertyPackTest {
         assertEquals(7, numbers[2].size) // #+= + 5 middle keys + delete
         assertEquals(7, symbols[2].size) // 123 + 5 middle keys + delete
     }
+
+    @Test
+    fun fullscreenLayoutSwapsTheBottomLanguageKeyForEmojiOnEveryPage() {
+        val spec = KeyboardStyles.forLandscape(false).layout
+        for (pageId in listOf(KeyPageId.LETTERS, KeyPageId.NUMBERS, KeyPageId.SYMBOLS)) {
+            val standard = EnQwertyPack.rows(pageId, spec)
+            val fullscreen = EnQwertyPack.rows(pageId, spec, fullscreenLayout = true)
+            assertTrue(standard.last().any { it.type == com.copydeep.deepkey.core.model.KeyType.LANGUAGE })
+            assertFalse(standard.last().any { it.type == com.copydeep.deepkey.core.model.KeyType.EMOJI })
+            val fullscreenBottom = fullscreen.last()
+            assertTrue(fullscreenBottom.any { it.type == com.copydeep.deepkey.core.model.KeyType.EMOJI })
+            assertFalse(fullscreenBottom.any { it.type == com.copydeep.deepkey.core.model.KeyType.LANGUAGE })
+        }
+    }
 }

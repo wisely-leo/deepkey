@@ -66,6 +66,12 @@ data class VerticalMetrics(
     val visualPtPx: Float = scaleY,
     /** Ratio in `(0, 1]` applied when the orientation height cap compresses vertical metrics. */
     val heightCapFactor: Float = 1f,
+    /**
+     * Extra background-only strip below the regular keyboard used to extend
+     * the window behind the system navigation bar (pixels, `>= 0`). Not part
+     * of [totalHeightPx]; callers add it when measuring the window.
+     */
+    val bottomExtensionPx: Int = 0,
 )
 
 /** Pixel values produced by one orientation's typography rules. */

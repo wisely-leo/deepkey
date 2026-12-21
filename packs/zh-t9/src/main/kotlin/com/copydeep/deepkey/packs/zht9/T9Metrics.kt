@@ -250,7 +250,10 @@ data class T9Metrics(
                 contentWidthPx = contentWidth,
                 scaleX = scaleX,
                 scaleY = scaleY,
-                totalHeightPx = (keyAreaTop + keyAreaHeight + bottomAreaHeight).toInt(),
+                totalHeightPx = (
+                    keyAreaTop + keyAreaHeight + bottomAreaHeight +
+                        environment.navigationBarBottomInsetPx.coerceAtLeast(0)
+                ).toInt(),
                 pinyinBarHeightPx = pinyinBarHeight,
                 pinyinBarDividerPx = max(1f, PINYIN_BAR_DIVIDER_PT * scaleY),
                 pinyinBarFontSizePx = PINYIN_BAR_FONT_SIZE_PT * scaleY * candidateScale,

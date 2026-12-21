@@ -31,6 +31,13 @@ internal class LanguageMenuController(
         val moveSlopPx: Float
         val chromeLanguageTag: String
 
+        /**
+         * True when the fullscreen 26-key layout is active. Its bottom strip
+         * already exposes dedicated Emoji and Hide keys, so the globe menu
+         * keeps only the Clipboard row.
+         */
+        val usesFullscreenBottomStrip: Boolean
+
         fun resolveCurrentKey(keyId: String): KeyRect?
         fun feedback(event: FeedbackEvent)
         fun onClipboardMenuSelected()
@@ -42,6 +49,8 @@ internal class LanguageMenuController(
         const val CLIPBOARD = 0
         const val EMOJI = 1
         const val HIDE = 2
+        private val ALL_OPTIONS = intArrayOf(CLIPBOARD, EMOJI, HIDE)
+        private val FULLSCREEN_OPTIONS = intArrayOf(CLIPBOARD)
     }
 
     private var popup: LanguageMenuPopup? = null
@@ -59,6 +68,7 @@ internal class LanguageMenuController(
         private set
 
     private var selected = HIDE
+    private var menuOptions: IntArray = ALL_OPTIONS
 
     fun start(pointerId: Int, key: KeyRect, x: Float, y: Float) {
         cancel()
@@ -77,14 +87,17 @@ internal class LanguageMenuController(
                 return@schedule
             }
             val liveMetrics = host.metrics
-            val labels = KeyboardStrings.locale(host.chromeLanguageTag).globeMenu
+            val options = if (host.usesFullscreenBottomStrip) FULLSCREEN_OPTIONS else ALL_OPTIONS
+            val allLabels = KeyboardStrings.locale(host.chromeLanguageTag).globeMenu
+            val labels = options.map { allLabels[it] }
+            val defaultSelected = options.lastIndex
             val menuPopup = popup ?: LanguageMenuPopup(host.overlayHost).also { popup = it }
             val shown = menuPopup.show(
                 keyRect = currentKey.rect,
                 metrics = liveMetrics,
                 theme = host.theme,
                 labels = labels,
-                selected = HIDE,
+                selected = defaultSelected,
                 onPreempted = ::clearStateWithoutDismissingWindow,
             )
             if (!shown) {
@@ -92,8 +105,9 @@ internal class LanguageMenuController(
                 return@schedule
             }
             this.key = currentKey
+            menuOptions = options
             isActive = true
-            selected = HIDE
+            selected = defaultSelected
             cancelThresholds = tuning.gestures.languageMenuCancel.resolve(
                 landscape = liveMetrics.isLandscape,
                 keyWidthPx = currentKey.rect.width(),
@@ -123,7 +137,7 @@ internal class LanguageMenuController(
             return true
         }
         val index = popup?.indexAt(y) ?: -1
-        if (index in CLIPBOARD..HIDE) {
+        if (index in menuOptions.indices) {
             if (index != selected) {
                 selected = index
                 popup?.updateSelection(index)
@@ -137,7 +151,7 @@ internal class LanguageMenuController(
     fun up(pointerId: Int): Boolean {
         if (pointerId != this.pointerId) return false
         val wasActive = isActive
-        val choice = selected
+        val choice = menuOptions.getOrNull(selected)
         cancel()
         if (!wasActive) return false
         when (choice) {
@@ -165,6 +179,7 @@ internal class LanguageMenuController(
         key = null
         isActive = false
         selected = HIDE
+        menuOptions = ALL_OPTIONS
         cancelThresholds = ResolvedCancelThresholds()
     }
 }

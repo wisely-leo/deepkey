@@ -53,4 +53,14 @@ object KeyboardReference {
     const val LANDSCAPE_ROW_PITCH_DP = 34.3f
     const val LANDSCAPE_TOP_PADDING_DP = 4f
     const val LANDSCAPE_SUGGESTION_BAR_HEIGHT_DP = 37.7f
+    /**
+     * iOS fullscreen 26-key layout bottom accessory strip (globe + dismiss
+     * icon): the keyboard reserves at least this blank band so the bare icons
+     * stay comfortably tappable, matching the measured iOS fullscreen frame.
+     */
+    const val FULLSCREEN_BOTTOM_STRIP_MIN_PT = 56f
+    /** Touch target size in reference pt of each bare bottom-strip icon. */
+    const val FULLSCREEN_ICON_SIZE_PT = 44f
+    /** Distance from the content block edge to each icon's horizontal center. */
+    const val FULLSCREEN_ICON_CENTER_INSET_PT = 44f
 }

@@ -11,7 +11,7 @@ data class KeyboardTheme(
     val background: Int,
     /** Expanded Chinese candidate panel surface (lifted slightly in dark mode). */
     val panelBackground: Int,
-    /** Full-page picker surface (Emoji & Clipboard; lighter than [background] in light mode). */
+    /** Full-page picker surface (Emoji & Clipboard); matches [background] for a seamless switch. */
     val emojiBackground: Int,
     // Key caps & elevated floating surfaces (popups fuse seamlessly with key caps)
     val key: Int,
@@ -97,7 +97,7 @@ data class KeyboardTheme(
             isDark = false,
             background = 0xFFD0D3D9.toInt(),
             panelBackground = 0xFFD0D3D9.toInt(),
-            emojiBackground = 0xFFEAECEF.toInt(),
+            emojiBackground = 0xFFD0D3D9.toInt(),
             key = 0xFFFFFFFF.toInt(),
             keyPressed = 0xFFAAB0BB.toInt(),
             modifier = 0xFFAAB0BB.toInt(),

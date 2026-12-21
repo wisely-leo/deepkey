@@ -145,7 +145,17 @@ object LandscapeStyle : KeyboardStyle {
         // scale with the content block and cap total bar-on height so short
         // aspect ratios or enlarged Display Size never bury the input field.
         val pxPerRefDp = contentWidthPx / AdaptivePolicy.LANDSCAPE_REFERENCE_CONTENT_DP
-        val rawBottomPx = AdaptivePolicy.LANDSCAPE_AUTO_BOTTOM_AREA_PT * iosPtToPx(contentWidthPx)
+        val fullscreenLayout =
+            environment.settings.keyboardLayoutMode == KeyboardLayoutMode.FULLSCREEN
+        val autoBottomPt = if (fullscreenLayout) {
+            max(
+                AdaptivePolicy.LANDSCAPE_AUTO_BOTTOM_AREA_PT,
+                KeyboardReference.FULLSCREEN_BOTTOM_STRIP_MIN_PT,
+            )
+        } else {
+            AdaptivePolicy.LANDSCAPE_AUTO_BOTTOM_AREA_PT
+        }
+        val rawBottomPx = autoBottomPt * iosPtToPx(contentWidthPx)
         val rawBarOnHeightPx = (
             KeyboardReference.LANDSCAPE_SUGGESTION_BAR_HEIGHT_DP +
                 3f * KeyboardReference.LANDSCAPE_ROW_PITCH_DP +
@@ -179,13 +189,18 @@ object LandscapeStyle : KeyboardStyle {
             3f * KeyboardReference.LANDSCAPE_ROW_PITCH_DP +
                 KeyboardReference.LANDSCAPE_KEY_HEIGHT_DP
             ) * cappedPxPerRefDp
-        val defaultBottom = AdaptivePolicy.LANDSCAPE_AUTO_BOTTOM_AREA_PT * visualPtPx
-        val bottom = AdaptivePolicy.resolveBottomAreaPx(
+        val defaultBottom = autoBottomPt * visualPtPx
+        val resolvedBottom = AdaptivePolicy.resolveBottomAreaPx(
             overridePt = environment.landscapeBottomAreaPt,
             defaultBottomPx = defaultBottom,
             visualPtPx = visualPtPx,
             maxPt = AdaptivePolicy.MAX_LANDSCAPE_BOTTOM_AREA_PT,
         )
+        val bottom = if (fullscreenLayout) {
+            max(resolvedBottom, KeyboardReference.FULLSCREEN_BOTTOM_STRIP_MIN_PT * visualPtPx)
+        } else {
+            resolvedBottom
+        }
         val rowPitch = KeyboardReference.LANDSCAPE_ROW_PITCH_DP * cappedPxPerRefDp
         return VerticalMetrics(
             keyHeightPx = keyHeightPx,
@@ -200,6 +215,7 @@ object LandscapeStyle : KeyboardStyle {
             totalHeightPx = (keyAreaTop + keyArea + bottom).toInt(),
             visualPtPx = visualPtPx,
             heightCapFactor = capFactor,
+            bottomExtensionPx = environment.navigationBarBottomInsetPx.coerceAtLeast(0),
         )
     }
 

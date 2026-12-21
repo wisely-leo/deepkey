@@ -1,12 +1,18 @@
 package com.copydeep.deepkey.keyboard
 
 import android.content.res.Configuration
+import android.graphics.RectF
+import com.copydeep.deepkey.core.model.KeySpec
+import com.copydeep.deepkey.core.model.KeyType
 import com.copydeep.deepkey.core.model.KeyboardPackId
 import com.copydeep.deepkey.core.model.PinyinTapHint
 import com.copydeep.deepkey.keyboard.kit.QwertyGridKit
 import com.copydeep.deepkey.keyboard.pack.HostPageBuildContext
 import com.copydeep.deepkey.keyboard.style.KeyboardEnvironment
+import com.copydeep.deepkey.keyboard.style.KeyboardLayoutMode
+import com.copydeep.deepkey.keyboard.style.KeyboardReference
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
+import kotlin.math.min
 
 /**
  * Owns environment caching, [KeyboardMetrics] computation, pack-delegated
@@ -21,6 +27,13 @@ internal class KeyboardGeometryStore(
     var environment: KeyboardEnvironment = KeyboardEnvironment.read(view.context)
         private set
     var environmentDirty: Boolean = false
+    /**
+     * Bottom system navigation bar / gesture inset reported by the IME
+     * window. The window draws behind this strip; metrics add it as
+     * background-only space so keys stay in their regular positions.
+     */
+    var navigationBarBottomInsetPx: Int = 0
+        private set
     val screenLocation: IntArray = IntArray(2)
 
     var metrics: KeyboardMetrics = KeyboardMetrics.compute(environment)
@@ -88,6 +101,7 @@ internal class KeyboardGeometryStore(
                 windowWidthPx = windowWidthPx,
                 windowLeftPx = windowLeftPx,
                 settings = settings,
+                navigationBarBottomInsetPx = navigationBarBottomInsetPx,
             )
         environmentDirty = false
         val effectiveBarVisible = view.suggestionBarVisible &&
@@ -132,7 +146,7 @@ internal class KeyboardGeometryStore(
     }
 
     fun rebuildKeys() {
-        keyRects = view.activePack.buildKeyRects(
+        val packKeys = view.activePack.buildKeyRects(
             pageId = view.pageId,
             context = HostPageBuildContext(
                 environment = environment,
@@ -143,7 +157,90 @@ internal class KeyboardGeometryStore(
             ),
             extension = view.activePackExtension,
         )
+        val bottomStripKeys = if (showsFullscreen26BottomStrip()) {
+            fullscreenBottomStripKeys()
+        } else {
+            emptyList()
+        }
+        keyRects = if (bottomStripKeys.isEmpty()) {
+            packKeys
+        } else {
+            packKeys + bottomStripKeys
+        }
         view.activePackExtension?.syncAuxiliaryLayouts()
+    }
+    /**
+     * The iOS fullscreen layout only applies to 26-key packs (English and
+     * Chinese QWERTY); T9 keeps its own independent frame and layout.
+     */
+    internal fun showsFullscreen26BottomStrip(): Boolean =
+        environment.settings.keyboardLayoutMode == KeyboardLayoutMode.FULLSCREEN &&
+            !view.activePack.capabilities.usesT9Grid
+    /**
+     * Bare globe (language) and dismiss-keyboard icons drawn in the bottom
+     * blank area of the iOS fullscreen 26-key layout. The dismiss icon
+     * replaces iOS's dictation mic.
+     */
+    private fun fullscreenBottomStripKeys(): List<KeyRect> {
+        val strip = FullscreenBottomStrip.geometry(metrics) ?: return emptyList()
+        val size = strip.sizePx
+        val top = strip.topPx
+        val leftCenterX = strip.leftCenterXPx
+        val rightCenterX = strip.rightCenterXPx
+        val language = KeyRect(
+            key = KeySpec(
+                id = "fullscreen:language",
+                type = KeyType.LANGUAGE,
+                xRef = 0f,
+                widthRef = 0f,
+                row = 4,
+                bareIcon = true,
+            ),
+            rect = RectF(
+                leftCenterX - size / 2f,
+                top,
+                leftCenterX + size / 2f,
+                top + size,
+            ),
+        )
+        val hideKeyboard = KeyRect(
+            key = KeySpec(
+                id = "fullscreen:hide_keyboard",
+                type = KeyType.HIDE_KEYBOARD,
+                xRef = 0f,
+                widthRef = 0f,
+                row = 4,
+                bareIcon = true,
+            ),
+            rect = RectF(
+                rightCenterX - size / 2f,
+                top,
+                rightCenterX + size / 2f,
+                top + size,
+            ),
+        )
+        return listOf(language, hideKeyboard)
+    }
+    private fun fullscreenBottomStripKeyAt(x: Float, y: Float): KeyRect? =
+        keyRects.firstOrNull { item ->
+            item.key.bareIcon && item.rect.contains(x, y)
+        }
+
+    /**
+     * Records the bottom navigation bar inset delivered to the keyboard view
+     * and refreshes metrics when it changes. Returns true when the geometry
+     * should be re-measured.
+     */
+    fun updateNavigationBarBottomInset(insetPx: Int): Boolean {
+        val sanitized = insetPx.coerceAtLeast(0)
+        if (sanitized == navigationBarBottomInsetPx) return false
+        navigationBarBottomInsetPx = sanitized
+        if (testEnvironmentOverride != null) return false
+        applyEnvironment(
+            windowWidthPx = if (view.width > 0) view.width else environment.windowWidthPx,
+            windowLeftPx = environment.windowLeftPx,
+        )
+        return true
     }
 
     fun matchesCachedEnvironment(windowWidthPx: Int): Boolean {
@@ -182,6 +279,7 @@ internal class KeyboardGeometryStore(
      */
     fun findKey(x: Float, y: Float): KeyRect? {
         if (view.activePackExtension?.excludesKeyHitTest(x, y) == true) return null
+        fullscreenBottomStripKeyAt(x, y)?.let { return it }
         val frame = view.activePackExtension?.frameOverride
         val contentLeft = frame?.keyContentLeftPx ?: metrics.contentLeftPx
         val contentRight = contentLeft + (frame?.keyContentWidthPx ?: metrics.contentWidthPx)
