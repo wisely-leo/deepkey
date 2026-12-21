@@ -507,6 +507,13 @@ class InputController(
                     )
                 }
             }
+            // `before` is known to be empty here: nothing sits before the
+            // caret. A held repeat must stop instead of dispatching a key
+            // event (and its haptic tick) on every tick for text that is not
+            // there. The first press may still probe once with KEYCODE_DEL
+            // when the selection is unconfirmed (rich-text block boundary,
+            // custom InputConnection).
+            if (before.isEmpty() && isRepeat) return DeleteAction.NoOp
             val confirmedAtStart = trackedSelStart == 0 && trackedSelEnd == 0
             if (!confirmedAtStart) return DeleteAction.SendDeleteKey
             return if (isRepeat) DeleteAction.NoOp else DeleteAction.CompatDeleteOnce

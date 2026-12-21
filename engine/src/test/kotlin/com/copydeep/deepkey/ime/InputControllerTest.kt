@@ -444,7 +444,8 @@ class InputControllerTest {
         )
 
         // Unknown selection (-1, -1) or non-zero selection with empty before-text
-        // (custom BaseInputConnection or rich-text block boundary): dispatch KEYCODE_DEL.
+        // (custom BaseInputConnection or rich-text block boundary): the first
+        // press still probes with KEYCODE_DEL once.
         assertEquals(
             InputController.DeleteAction.SendDeleteKey,
             InputController.resolveDeleteAction(
@@ -464,6 +465,38 @@ class InputControllerTest {
                 before = "",
                 trackedSelStart = 12,
                 trackedSelEnd = 12,
+                isRepeat = false,
+            ),
+        )
+    }
+
+    @Test
+    fun resolveDeleteActionStopsHeldRepeatWhenBeforeTextIsEmpty() {
+        // Nothing sits before the caret: a held repeat must stop instead of
+        // dispatching KEYCODE_DEL (and a haptic tick) on every tick, even when
+        // the tracked selection never confirmed (0, 0).
+        for ((start, end) in listOf(-1 to -1, 12 to 12, 0 to 0)) {
+            assertEquals(
+                InputController.DeleteAction.NoOp,
+                InputController.resolveDeleteAction(
+                    isRawKeyInput = false,
+                    selected = null,
+                    before = "",
+                    trackedSelStart = start,
+                    trackedSelEnd = end,
+                    isRepeat = true,
+                ),
+            )
+        }
+        // Raw-key editors keep receiving KEYCODE_DEL for as long as the key is held.
+        assertEquals(
+            InputController.DeleteAction.SendDeleteKey,
+            InputController.resolveDeleteAction(
+                isRawKeyInput = true,
+                selected = null,
+                before = "",
+                trackedSelStart = 0,
+                trackedSelEnd = 0,
                 isRepeat = true,
             ),
         )
