@@ -1,0 +1,135 @@
+/*
+ * SoftUi - Android UI component library
+ * Copyright (C)2026 wisely-leo
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+package io.github.wiselyleo.softui;
+
+import android.view.View;
+import android.view.ViewTreeObserver;
+
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+final class GlassSync {
+    static final int[] LOC1 = new int[2], LOC2 = new int[2];
+    private static final ArrayList<WeakReference<GlassView>> VIEWS = new ArrayList<>();
+    private static final WeakHashMap<View, Boolean> WATCHED = new WeakHashMap<>();
+    /**
+     * 每个滚动容器（ScrollView）各自挂一份滚动监听。
+     * 旧实现是全局只挂一个（hooked / hookedTvo）：系统深浅色切换时多个 Activity 同时
+     * recreate()，后台 Activity 的 ScrollView 会把全局挂载顶掉（随后它 stop / destroy
+     * 又把挂载清掉），前台页面已挂过的 ScrollView 不会再重挂，接收不到滚动回调，
+     * relX / relY 不再更新，毛玻璃就“冻结”了；只能在界面里重建页面刷一次才好。
+     * 按容器各自挂载后，谁的窗口在滚动谁自己回调，互不干扰。
+     */
+    private static final WeakHashMap<View, Hook> HOOKS = new WeakHashMap<>();
+    private static boolean pending;
+    private static long pendingAt;
+    private static int ticks;
+
+    private static final class Hook {
+        final ViewTreeObserver tvo;
+        final ViewTreeObserver.OnScrollChangedListener listener;
+        Hook(ViewTreeObserver tvo, ViewTreeObserver.OnScrollChangedListener listener) {
+            this.tvo = tvo;
+            this.listener = listener;
+        }
+    }
+
+    private GlassSync() {}
+    static void register(GlassView v) {
+        prune();
+        for (WeakReference<GlassView> r : VIEWS) {
+            if (r.get() == v) return;
+        }
+        VIEWS.add(new WeakReference<>(v));
+    }
+    static void attach(final View sc) {
+        if (sc == null) return;
+        hook(sc);
+        if (WATCHED.put(sc, Boolean.TRUE) == null) {
+            sc.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) { hook(v); }
+                @Override public void onViewDetachedFromWindow(View v) { unhook(v); }
+            });
+        }
+    }
+    private static void hook(final View sc) {
+        ViewTreeObserver tvo = sc.getViewTreeObserver();
+        Hook old = HOOKS.get(sc);
+        if (old != null && old.tvo == tvo) return;
+        if (old != null) {
+            try { old.tvo.removeOnScrollChangedListener(old.listener); } catch (Throwable ignored) {}
+            HOOKS.remove(sc);
+        }
+        final WeakReference<View> ref = new WeakReference<>(sc);
+        ViewTreeObserver.OnScrollChangedListener l = () -> {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (pending && now - pendingAt < 96L) return;
+            pending = true;
+            pendingAt = now;
+            View v = ref.get();
+            if (v == null) { pending = false; return; }
+            v.post(() -> { pending = false; tick(); });
+        };
+        tvo.addOnScrollChangedListener(l);
+        HOOKS.put(sc, new Hook(tvo, l));
+        SoftUi.diag("滚动监听挂载: sv@" + Integer.toHexString(System.identityHashCode(sc))
+                + " tvo@" + Integer.toHexString(System.identityHashCode(tvo))
+                + " 监听数=" + HOOKS.size());
+    }
+    static void unhook(final View sc) {
+        if (sc == null) return;
+        Hook h = HOOKS.remove(sc);
+        if (h != null) {
+            try { h.tvo.removeOnScrollChangedListener(h.listener); } catch (Throwable ignored) {}
+        }
+    }
+    static void unhookIfDetached() {
+        try {
+            Iterator<Map.Entry<View, Hook>> it = HOOKS.entrySet().iterator();
+            while (it.hasNext()) {
+                Map.Entry<View, Hook> e = it.next();
+                View sc = e.getKey();
+                if (sc != null && sc.isAttachedToWindow()) continue;
+                Hook h = e.getValue();
+                if (h != null) {
+                    try { h.tvo.removeOnScrollChangedListener(h.listener); } catch (Throwable ignored) {}
+                }
+                it.remove();
+            }
+        } catch (Throwable ignored) {}
+    }
+    private static void tick() {
+        prune();
+        ticks++;
+        int alive = 0;
+        for (int i = 0; i < VIEWS.size(); i++) {
+            GlassView v = VIEWS.get(i).get();
+            if (v == null || !v.isAttachedToWindow()) continue;
+            if (!v.isShown()) continue;
+            v.onTick();
+            alive++;
+        }
+        if (ticks <= 3 || ticks % 120 == 0) {
+            SoftUi.diag("tick#" + ticks + " 层数=" + alive + " 监听数=" + HOOKS.size());
+        }
+    }
+    static void refresh() {
+        prune();
+        for (int i = 0; i < VIEWS.size(); i++) {
+            GlassView v = VIEWS.get(i).get();
+            if (v == null || !v.isAttachedToWindow()) continue;
+            v.doTick();
+        }
+    }
+    private static void prune() {
+        for (int i = VIEWS.size() - 1; i >= 0; i--) {
+            if (VIEWS.get(i).get() == null) VIEWS.remove(i);
+        }
+    }
+}

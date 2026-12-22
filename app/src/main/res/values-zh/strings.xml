@@ -11,7 +11,21 @@
     <string name="enable_keyboard">启用键盘</string>
 
     <string name="settings_section_manage">通用</string>
+    <string name="settings_section_appearance">外观</string>
     <string name="settings_section_about">关于</string>
+    <string name="wallpaper_title">壁纸</string>
+    <string name="wallpaper_badge_default">未设置</string>
+    <string name="wallpaper_badge_custom">自选图片</string>
+    <string name="wallpaper_dialog_title">更换壁纸</string>
+    <string name="wallpaper_dialog_subtitle">仅应用于主页。</string>
+    <string name="wallpaper_option_pick">从相册选择</string>
+    <string name="wallpaper_option_reset">移除壁纸</string>
+    <string name="wallpaper_import_applied">壁纸已更换</string>
+    <string name="wallpaper_reset_applied">已移除壁纸</string>
+    <string name="wallpaper_already_default">当前未设置壁纸</string>
+    <string name="wallpaper_too_large">图片过大（超过 15 MB），请换一张</string>
+    <string name="wallpaper_decode_failed">图片解码失败</string>
+    <string name="wallpaper_no_gallery">没有可用的相册应用</string>
     <string name="update_check_title">检查更新</string>
     <string name="update_check_checking">检查中…</string>
     <string name="update_check_failed">检查更新失败，请检查网络连接</string>
@@ -55,6 +69,7 @@
     <string name="licenses_read_failed">无法读取该许可文本</string>
 
     <string name="license_item_deepkey_desc">输入法客户端、渲染与手势引擎</string>
+    <string name="license_item_softui_desc">零依赖 Android UI 组件库（仅 UI 层，已内嵌）</string>
     <string name="license_item_wmkeyboard_desc">librime JNI 桥接参考</string>
     <string name="license_item_androidx_kotlin_title">AndroidX 与 Kotlin</string>
     <string name="license_item_androidx_kotlin_desc">Android 基础组件与 Kotlin 运行库</string>
@@ -76,7 +91,9 @@
     <string name="settings_reset">重置</string>
     <string name="settings_section_feedback">键盘反馈</string>
     <string name="setting_key_sound_title">声音</string>
+    <string name="setting_key_sound_sub">按键时播放按键音</string>
     <string name="setting_haptic_feedback_title">触感</string>
+    <string name="setting_haptic_feedback_sub">按键时轻微振动</string>
     <string name="settings_section_features">功能</string>
     <string name="setting_fuzzy_pinyin_title">模糊拼音</string>
     <string name="setting_fuzzy_pinyin_sub">支持 zh/z、ch/c、sh/s 与 en/eng、in/ing</string>
@@ -113,7 +130,9 @@
     <string name="keyboard_layout_fullscreen_sub">iOS 全面屏键位：表情键 + 底部地球与收起键盘键</string>
     <string name="settings_section_layout">布局</string>
     <string name="bottom_spacing_title">竖屏</string>
+    <string name="bottom_spacing_sub">竖屏键盘底部留白高度</string>
     <string name="landscape_bottom_spacing_title">横屏</string>
+    <string name="landscape_bottom_spacing_sub">横屏键盘底部留白高度</string>
     <string name="bottom_spacing_auto">自动 · %d pt</string>
 
     <string name="settings_section_typography">字号</string>
@@ -158,6 +177,7 @@
     </plurals>
     <string name="data_clipboard_with_favorites">%1$s（%2$s）</string>
 
+    <string name="dialog_ok">确定</string>
     <string name="data_dialog_close">关闭</string>
     <string name="data_dialog_cancel">取消</string>
     <string name="data_dialog_clear_confirm">重置</string>

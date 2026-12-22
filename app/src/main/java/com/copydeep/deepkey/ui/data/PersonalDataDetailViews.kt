@@ -1,34 +1,63 @@
 package com.copydeep.deepkey.ui.data
 
 import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.copydeep.deepkey.R
-import com.copydeep.deepkey.core.text.GraphemeText
 import com.copydeep.deepkey.core.model.ClipboardEntry
+import com.copydeep.deepkey.core.text.GraphemeText
 import com.copydeep.deepkey.ui.chrome.FlowChipLayout
-import com.copydeep.deepkey.ui.chrome.IosScreenChrome
+import com.copydeep.deepkey.ui.chrome.SoftUiDialogs
+import io.github.wiselyleo.softui.SoftUi
 
 internal fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
 internal fun Context.dpF(value: Float): Float = value * resources.displayMetrics.density
 
 /**
- * Reusable iOS 18 detail card building blocks (empty state card, metric pairs,
- * wrapping frequency chips, emoji grid, and clipboard entry cards) used by
- * [PersonalDataDetailDialog].
+ * SoftUi 详情卡片的构建块（空态卡、双列统计、换行频率 chip、emoji 网格、
+ * 剪贴板条目卡），供 [PersonalDataDetailDialog] 使用。
  */
 internal object PersonalDataDetailViews {
 
     private const val EMOJI_GRID_COLUMNS = 5
     private const val MAX_CLIPBOARD_CARD_PREVIEW_CHARS = 512
+
+    private val MEDIUM_TYPEFACE: Typeface =
+        Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val MEDIUM_BOLD_TYPEFACE: Typeface =
+        Typeface.create("sans-serif-medium", Typeface.BOLD)
+
+    /** SoftUi 的“浅填充块”色：与面板白底形成轻微层次。 */
+    private val surfaceFill: Int
+        get() = SoftUi.INPUT_FILL
+
+    private fun accentFill(context: Context): Int =
+        withAlpha(SoftUi.ACCENT, if (SoftUi.DARK) 0.22f else 0.12f)
+
+    private fun withAlpha(color: Int, alpha: Float): Int =
+        (color and 0x00FFFFFF) or
+            ((alpha * 255f).toInt().coerceIn(0, 255) shl 24)
+
+    private fun text(
+        context: Context,
+        content: CharSequence,
+        sizeSp: Float,
+        color: Int,
+        medium: Boolean = false,
+    ): TextView = SoftUi.text(context, content.toString(), sizeSp, color).apply {
+        if (medium) typeface = MEDIUM_TYPEFACE
+    }
 
     fun addEmptyStateCard(
         container: LinearLayout,
@@ -40,7 +69,7 @@ internal object PersonalDataDetailViews {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setBackgroundResource(R.drawable.bg_ios_detail_surface)
+            background = SoftUi.roundRect(surfaceFill, 18f, context)
             setPadding(context.dp(20), context.dp(24), context.dp(20), context.dp(22))
         }
 
@@ -49,29 +78,22 @@ internal object PersonalDataDetailViews {
             TextView(context).apply {
                 text = glyph
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                setBackgroundResource(R.drawable.bg_ios_chip_accent)
-                setTextColor(context.getColor(R.color.ios_accent))
-                textSize = 20f
-                typeface = IosScreenChrome.MEDIUM_TYPEFACE
+                background = SoftUi.roundRect(accentFill(context), 16f, context)
+                setTextColor(SoftUi.ACCENT)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                typeface = MEDIUM_TYPEFACE
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(size, size)
             },
         )
         card.addView(
-            TextView(context).apply {
-                text = headline
-                setTextColor(context.getColor(R.color.ios_text_primary))
-                textSize = 15f
-                typeface = IosScreenChrome.MEDIUM_TYPEFACE
+            text(context, headline, SoftUi.BODY_SIZE - 1f, SoftUi.TEXT_PRIMARY, medium = true).apply {
                 gravity = Gravity.CENTER
                 layoutParams = matchWrapParams(topMargin = context.dp(12))
             },
         )
         card.addView(
-            TextView(context).apply {
-                text = description
-                setTextColor(context.getColor(R.color.ios_text_secondary))
-                textSize = 13f
+            text(context, description, SoftUi.SUB_SIZE, SoftUi.TEXT_SECONDARY).apply {
                 gravity = Gravity.CENTER
                 setLineSpacing(context.dpF(4f), 1f)
                 layoutParams = matchWrapParams(topMargin = context.dp(8))
@@ -111,24 +133,18 @@ internal object PersonalDataDetailViews {
         label: String,
     ): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundResource(R.drawable.bg_ios_detail_surface)
+        background = SoftUi.roundRect(surfaceFill, 16f, context)
         setPadding(context.dp(14), context.dp(11), context.dp(14), context.dp(11))
 
         addView(
-            TextView(context).apply {
-                text = value
-                setTextColor(context.getColor(R.color.ios_text_primary))
-                textSize = 20f
-                typeface = IosScreenChrome.MEDIUM_BOLD_TYPEFACE
+            text(context, value, 20f, SoftUi.TEXT_PRIMARY).apply {
+                typeface = MEDIUM_BOLD_TYPEFACE
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             },
         )
         addView(
-            TextView(context).apply {
-                text = label
-                setTextColor(context.getColor(R.color.ios_text_secondary))
-                textSize = 12f
+            text(context, label, SoftUi.SUB_SIZE - 1f, SoftUi.TEXT_SECONDARY).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -140,11 +156,7 @@ internal object PersonalDataDetailViews {
     fun addBlockTitle(container: LinearLayout, title: String) {
         val context = container.context
         container.addView(
-            TextView(context).apply {
-                text = title
-                setTextColor(context.getColor(R.color.ios_text_secondary))
-                textSize = 12f
-                typeface = IosScreenChrome.MEDIUM_TYPEFACE
+            text(context, title, SoftUi.SUB_SIZE, SoftUi.TEXT_SECONDARY, medium = true).apply {
                 layoutParams = matchWrapParams(
                     topMargin = context.dp(14),
                     bottomMargin = context.dp(8),
@@ -156,10 +168,7 @@ internal object PersonalDataDetailViews {
     fun addBlockFootnote(container: LinearLayout, note: String) {
         val context = container.context
         container.addView(
-            TextView(context).apply {
-                text = note
-                setTextColor(context.getColor(R.color.ios_text_tertiary))
-                textSize = 12f
+            text(context, note, SoftUi.SUB_SIZE, SoftUi.TEXT_SECONDARY).apply {
                 setLineSpacing(context.dpF(3f), 1f)
                 layoutParams = matchWrapParams(topMargin = context.dp(8))
             },
@@ -195,19 +204,17 @@ internal object PersonalDataDetailViews {
         count: Int,
         accent: Boolean,
     ): TextView {
-        val countText = " ${context.getString(R.string.data_emoji_count_badge, count)}"
+        val countText = " " + context.getString(R.string.data_emoji_count_badge, count)
         val span = SpannableStringBuilder(primary).apply {
             append(countText)
             setSpan(
-                ForegroundColorSpan(
-                    context.getColor(if (accent) R.color.ios_accent else R.color.ios_text_primary),
-                ),
+                ForegroundColorSpan(if (accent) SoftUi.ACCENT else SoftUi.TEXT_PRIMARY),
                 0,
                 primary.length,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
             setSpan(
-                ForegroundColorSpan(context.getColor(R.color.ios_text_secondary)),
+                ForegroundColorSpan(SoftUi.TEXT_SECONDARY),
                 primary.length,
                 length,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
@@ -221,9 +228,9 @@ internal object PersonalDataDetailViews {
         }
         return TextView(context).apply {
             text = span
-            setBackgroundResource(if (accent) R.drawable.bg_ios_chip_accent else R.drawable.bg_ios_chip)
-            typeface = IosScreenChrome.MEDIUM_TYPEFACE
-            textSize = 13f
+            background = SoftUi.roundRect(if (accent) accentFill(context) else surfaceFill, 11f, context)
+            typeface = MEDIUM_TYPEFACE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, SoftUi.SUB_SIZE)
             setPadding(context.dp(10), context.dp(5), context.dp(10), context.dp(5))
         }
     }
@@ -254,22 +261,24 @@ internal object PersonalDataDetailViews {
                     val tile = LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER_HORIZONTAL
-                        setBackgroundResource(R.drawable.bg_ios_detail_surface)
+                        background = SoftUi.roundRect(surfaceFill, 14f, context)
                         setPadding(context.dp(4), context.dp(8), context.dp(4), context.dp(7))
                         addView(
                             TextView(context).apply {
                                 text = emoji
-                                textSize = 23f
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f)
                                 gravity = Gravity.CENTER
                                 maxLines = 1
                             },
                         )
                         addView(
-                            TextView(context).apply {
-                                text = context.getString(R.string.data_emoji_count_badge, count)
-                                setTextColor(context.getColor(R.color.ios_text_secondary))
-                                textSize = 11f
-                                typeface = IosScreenChrome.MEDIUM_TYPEFACE
+                            text(
+                                context,
+                                context.getString(R.string.data_emoji_count_badge, count),
+                                11f,
+                                SoftUi.TEXT_SECONDARY,
+                                medium = true,
+                            ).apply {
                                 gravity = Gravity.CENTER
                                 maxLines = 1
                                 layoutParams = LinearLayout.LayoutParams(
@@ -296,7 +305,7 @@ internal object PersonalDataDetailViews {
         val context = container.context
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.bg_ios_detail_surface)
+            background = SoftUi.roundRect(surfaceFill, 16f, context)
             setPadding(context.dp(14), context.dp(11), context.dp(14), context.dp(12))
             layoutParams = matchWrapParams(topMargin = if (index > 0) context.dp(8) else 0)
         }
@@ -307,24 +316,28 @@ internal object PersonalDataDetailViews {
         }
 
         headerRow.addView(
-            TextView(context).apply {
-                text = context.getString(R.string.data_clipboard_rank, index + 1)
-                setBackgroundResource(R.drawable.bg_ios_chip)
-                setTextColor(context.getColor(R.color.ios_text_secondary))
-                textSize = 11f
-                typeface = IosScreenChrome.MEDIUM_TYPEFACE
+            text(
+                context,
+                context.getString(R.string.data_clipboard_rank, index + 1),
+                11f,
+                SoftUi.TEXT_SECONDARY,
+                medium = true,
+            ).apply {
+                background = SoftUi.roundRect(surfaceFill, 8f, context)
                 setPadding(context.dp(7), context.dp(2), context.dp(7), context.dp(2))
             },
         )
 
         if (entry.favorite) {
             headerRow.addView(
-                TextView(context).apply {
-                    text = context.getString(R.string.data_clipboard_fixed_pill)
-                    setBackgroundResource(R.drawable.bg_ios_chip_accent)
-                    setTextColor(context.getColor(R.color.ios_accent))
-                    textSize = 11f
-                    typeface = IosScreenChrome.MEDIUM_TYPEFACE
+                text(
+                    context,
+                    context.getString(R.string.data_clipboard_fixed_pill),
+                    11f,
+                    SoftUi.ACCENT,
+                    medium = true,
+                ).apply {
+                    background = SoftUi.roundRect(accentFill(context), 8f, context)
                     setPadding(context.dp(8), context.dp(2), context.dp(8), context.dp(2))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -337,11 +350,12 @@ internal object PersonalDataDetailViews {
         headerRow.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
 
         headerRow.addView(
-            TextView(context).apply {
-                text = PersonalDataFormatter.clipboardMeta(context, entry)
-                setTextColor(context.getColor(R.color.ios_text_tertiary))
-                textSize = 11f
-            },
+            text(
+                context,
+                PersonalDataFormatter.clipboardMeta(context, entry),
+                11f,
+                SoftUi.TEXT_SECONDARY,
+            ),
         )
 
         card.addView(headerRow)
@@ -354,10 +368,7 @@ internal object PersonalDataDetailViews {
             rawBody
         }
         card.addView(
-            TextView(context).apply {
-                text = bodyText
-                setTextColor(context.getColor(R.color.ios_text_primary))
-                textSize = 14f
+            text(context, bodyText, SoftUi.SUB_SIZE + 1f, SoftUi.TEXT_PRIMARY).apply {
                 setLineSpacing(context.dpF(3f), 1f)
                 maxLines = 4
                 ellipsize = TextUtils.TruncateAt.END

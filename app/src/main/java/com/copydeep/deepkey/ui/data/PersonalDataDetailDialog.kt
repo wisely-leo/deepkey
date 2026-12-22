@@ -1,18 +1,15 @@
 package com.copydeep.deepkey.ui.data
 
-import android.annotation.SuppressLint
-import android.app.Dialog
 import android.content.Context
-import android.view.LayoutInflater
 import android.view.View
 import android.widget.LinearLayout
-import android.widget.TextView
 import com.copydeep.deepkey.R
 import com.copydeep.deepkey.ime.UserDataSummary
-import com.copydeep.deepkey.ui.chrome.IosScreenChrome
+import io.github.wiselyleo.softui.SoftUi
+import com.copydeep.deepkey.ui.chrome.SoftUiDialogs
 
 /**
- * Coordinates structured iOS 18 detail cards for each personal data store,
+ * Coordinates structured SoftUi detail cards for each personal data store,
  * delegating formatting to [PersonalDataFormatter] and view construction to
  * [PersonalDataDetailViews].
  */
@@ -27,7 +24,7 @@ internal object PersonalDataDetailDialog {
         context: Context,
         summary: UserDataSummary,
         onClear: () -> Unit,
-    ): Dialog {
+    ): SoftUiDialogs.Panel {
         val snapshot = summary.english
         return showDetailCard(
             context = context,
@@ -92,7 +89,7 @@ internal object PersonalDataDetailDialog {
         context: Context,
         summary: UserDataSummary,
         onClear: () -> Unit,
-    ): Dialog {
+    ): SoftUiDialogs.Panel {
         val bytes = summary.chineseUserDbBytes
         val history = summary.chineseHistory
         val hasDb = bytes > 0L
@@ -180,7 +177,7 @@ internal object PersonalDataDetailDialog {
         context: Context,
         summary: UserDataSummary,
         onClear: () -> Unit,
-    ): Dialog {
+    ): SoftUiDialogs.Panel {
         val items = summary.emoji
         val totalTaps = items.sumOf { it.second.toLong() }
         return showDetailCard(
@@ -227,7 +224,7 @@ internal object PersonalDataDetailDialog {
         context: Context,
         summary: UserDataSummary,
         onClear: () -> Unit,
-    ): Dialog {
+    ): SoftUiDialogs.Panel {
         val items = summary.kaomoji
         val totalTaps = items.sumOf { it.second.toLong() }
         return showDetailCard(
@@ -277,7 +274,7 @@ internal object PersonalDataDetailDialog {
         context: Context,
         summary: UserDataSummary,
         onClear: () -> Unit,
-    ): Dialog {
+    ): SoftUiDialogs.Panel {
         val items = summary.clipboard
         return showDetailCard(
             context = context,
@@ -317,7 +314,6 @@ internal object PersonalDataDetailDialog {
         null
     }
 
-    @SuppressLint("InflateParams")
     private fun showDetailCard(
         context: Context,
         titleRes: Int,
@@ -325,43 +321,13 @@ internal object PersonalDataDetailDialog {
         clearLabelRes: Int?,
         onClearClicked: () -> Unit,
         populateBody: (LinearLayout) -> Unit,
-    ): Dialog {
-        val view = LayoutInflater.from(context).inflate(R.layout.dialog_personal_data_detail, null)
-        val body = view.findViewById<LinearLayout>(R.id.detail_body)
-        val footer = view.findViewById<View>(R.id.detail_footer)
-        val clearButton = view.findViewById<TextView>(R.id.detail_clear_button)
-
-        val dialog = IosScreenChrome.createIosCardDialog(
-            context = context,
-            contentView = view,
-            maxWidthDp = 460,
-            horizontalMarginDp = 16,
-        )
-        IosScreenChrome.bindSheetHeader(
-            root = view,
-            dialog = dialog,
-            title = context.getString(titleRes),
-            subtitle = subtitle,
-        )
-
+    ): SoftUiDialogs.Panel = SoftUiDialogs.detail(
+        context = context,
+        title = context.getString(titleRes),
+        subtitle = subtitle,
+        actionRes = clearLabelRes,
+        onAction = onClearClicked,
+    ) { body ->
         populateBody(body)
-
-        if (clearLabelRes != null) {
-            footer.visibility = View.VISIBLE
-            clearButton.setText(clearLabelRes)
-            var clearClicked = false
-            clearButton.setOnClickListener {
-                if (clearClicked) return@setOnClickListener
-                clearClicked = true
-                clearButton.isEnabled = false
-                dialog.dismiss()
-                onClearClicked()
-            }
-        } else {
-            footer.visibility = View.GONE
-        }
-
-        dialog.show()
-        return dialog
     }
 }

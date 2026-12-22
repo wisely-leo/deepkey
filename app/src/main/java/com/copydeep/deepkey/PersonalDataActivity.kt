@@ -1,24 +1,28 @@
 package com.copydeep.deepkey
 
-import android.app.Dialog
 import android.content.Context
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.annotation.IdRes
 import androidx.annotation.StringRes
 import com.copydeep.deepkey.ime.UserDataManager
 import com.copydeep.deepkey.ime.UserDataSummary
 import com.copydeep.deepkey.ui.chrome.AppLocaleActivity
-import com.copydeep.deepkey.ui.chrome.IosScreenChrome
+import com.copydeep.deepkey.ui.chrome.SoftUiDialogs
 import com.copydeep.deepkey.ui.data.PersonalDataDetailDialog
 import com.copydeep.deepkey.ui.data.PersonalDataFormatter
+import io.github.wiselyleo.softui.SoftUi
 
 /**
  * Secondary screen dedicated to inspecting and resetting on-device personal data
  * (English prediction dictionary, Chinese LevelDB userdb, emoji frequency history,
  * kaomoji frequency history, and local clipboard history).
+ *
+ * <p>DeepKey: 本页已切换到 SoftUi（仅 UI 层，业务逻辑不变）。
  */
 class PersonalDataActivity : AppLocaleActivity() {
 
@@ -28,6 +32,9 @@ class PersonalDataActivity : AppLocaleActivity() {
     private lateinit var dataKaomojiValue: TextView
     private lateinit var dataClipboardValue: TextView
     private lateinit var dataClearAllRow: TextView
+    private var page: View? = null
+    private var backHandle: SoftUi.BackHandle? = null
+    private var leaving = false
     private var dialogRequestSeq = 0
     private var inspectRequestSeq = 0
     private var lastHasAnyData = false
@@ -53,15 +60,14 @@ class PersonalDataActivity : AppLocaleActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_personal_data)
-
-        IosScreenChrome.bindSubpageTopBar(this, R.string.personal_data_title)
-        IosScreenChrome.applySubpageWindowInsets(
-            root = findViewById(R.id.subpage_root),
-            content = findViewById(R.id.personal_data_content),
+        SoftUi.initTheme(this)
+        SoftUi.setDialogLabels(
+            getString(R.string.dialog_ok),
+            getString(R.string.data_dialog_cancel),
+            getString(R.string.data_dialog_close),
         )
-
-        bindViews()
+        SoftUi.edgeToEdge(this)
+        buildPage(animateIn = savedInstanceState == null)
     }
 
     override fun onStart() {
@@ -87,97 +93,204 @@ class PersonalDataActivity : AppLocaleActivity() {
         super.onPause()
     }
 
-    private fun bindViews() {
-        dataEnglishValue = findViewById(R.id.data_english_value)
-        dataChineseValue = findViewById(R.id.data_chinese_value)
-        dataEmojiValue = findViewById(R.id.data_emoji_value)
-        dataKaomojiValue = findViewById(R.id.data_kaomoji_value)
-        dataClipboardValue = findViewById(R.id.data_clipboard_value)
-        dataClearAllRow = findViewById(R.id.data_clear_all_row)
+    override fun onDestroy() {
+        backHandle?.unregister()
+        backHandle = null
+        super.onDestroy()
+    }
 
-        bindDataRow(
-            rowId = R.id.data_english_row,
-            showDetail = PersonalDataDetailDialog::showEnglish,
-            clearTitleRes = R.string.data_english_clear,
-            clearMessageRes = R.string.data_english_confirm,
-            clearAction = UserDataManager::clearEnglish,
-        )
-        bindDataRow(
-            rowId = R.id.data_chinese_row,
-            showDetail = PersonalDataDetailDialog::showChinese,
-            clearTitleRes = R.string.data_chinese_clear,
-            clearMessageRes = R.string.data_chinese_confirm,
-            clearAction = UserDataManager::clearChinese,
-        )
-        bindDataRow(
-            rowId = R.id.data_emoji_row,
-            showDetail = PersonalDataDetailDialog::showEmoji,
-            clearTitleRes = R.string.data_emoji_clear,
-            clearMessageRes = R.string.data_emoji_confirm,
-            clearAction = UserDataManager::clearEmoji,
-        )
-        bindDataRow(
-            rowId = R.id.data_kaomoji_row,
-            showDetail = PersonalDataDetailDialog::showKaomoji,
-            clearTitleRes = R.string.data_kaomoji_clear,
-            clearMessageRes = R.string.data_kaomoji_confirm,
-            clearAction = UserDataManager::clearKaomoji,
-        )
-        bindDataRow(
-            rowId = R.id.data_clipboard_row,
-            showDetail = PersonalDataDetailDialog::showClipboard,
-            clearTitleRes = R.string.data_clipboard_clear,
-            clearMessageRes = R.string.data_clipboard_confirm,
-            clearAction = UserDataManager::clearClipboard,
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (SoftUi.dismissTopPanel()) return
+        goBack()
+    }
+
+    /** 顶栏返回按钮 / 系统返回共用：向右滑出后关闭。 */
+    private fun goBack() {
+        val pageView = page
+        if (pageView == null) {
+            finish()
+            return
+        }
+        if (leaving || isFinishing || isDestroyed) return
+        leaving = true
+        val width = pageView.width.takeIf { it > 0 }
+            ?: resources.displayMetrics.widthPixels
+        if (pageView.translationX >= width - 1) {
+            finish()
+            return
+        }
+        SoftUi.slideOut(pageView) { finish() }
+    }
+
+    private fun buildPage(animateIn: Boolean) {
+        val pageView = SoftUi.scrollingScreen(this, getString(R.string.personal_data_title)) {
+            goBack()
+        }
+        page = pageView
+        pageView.findViewWithTag<TextView>("softui:title")?.id = R.id.subpage_title
+        val content = SoftUi.contentOf(pageView) ?: return
+        content.id = R.id.personal_data_content
+
+        val intro = TextView(this).apply {
+            text = getString(R.string.data_overview_intro)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, SoftUi.SUB_SIZE)
+            setTextColor(SoftUi.TEXT_SECONDARY)
+            setLineSpacing(SoftUi.dp(this@PersonalDataActivity, 3f).toFloat(), 1f)
+        }
+        SoftUi.stack(content, SoftUi.card(this, intro))
+
+        dataEnglishValue = valueText().apply { id = R.id.data_english_value }
+        dataChineseValue = valueText().apply { id = R.id.data_chinese_value }
+        dataEmojiValue = valueText().apply { id = R.id.data_emoji_value }
+        dataKaomojiValue = valueText().apply { id = R.id.data_kaomoji_value }
+        dataClipboardValue = valueText().apply { id = R.id.data_clipboard_value }
+
+        val englishRow = SoftUi.actionArrow(
+            this,
+            getString(R.string.data_english_title),
+            dataEnglishValue,
+        ) {
+            openDataDetail(
+                showDetail = PersonalDataDetailDialog::showEnglish,
+                clearTitleRes = R.string.data_english_clear,
+                clearMessageRes = R.string.data_english_confirm,
+                clearAction = UserDataManager::clearEnglish,
+            )
+        }.apply { id = R.id.data_english_row }
+        val chineseRow = SoftUi.actionArrow(
+            this,
+            getString(R.string.data_chinese_title),
+            dataChineseValue,
+        ) {
+            openDataDetail(
+                showDetail = PersonalDataDetailDialog::showChinese,
+                clearTitleRes = R.string.data_chinese_clear,
+                clearMessageRes = R.string.data_chinese_confirm,
+                clearAction = UserDataManager::clearChinese,
+            )
+        }.apply { id = R.id.data_chinese_row }
+        val emojiRow = SoftUi.actionArrow(
+            this,
+            getString(R.string.data_emoji_title),
+            dataEmojiValue,
+        ) {
+            openDataDetail(
+                showDetail = PersonalDataDetailDialog::showEmoji,
+                clearTitleRes = R.string.data_emoji_clear,
+                clearMessageRes = R.string.data_emoji_confirm,
+                clearAction = UserDataManager::clearEmoji,
+            )
+        }.apply { id = R.id.data_emoji_row }
+        val kaomojiRow = SoftUi.actionArrow(
+            this,
+            getString(R.string.data_kaomoji_title),
+            dataKaomojiValue,
+        ) {
+            openDataDetail(
+                showDetail = PersonalDataDetailDialog::showKaomoji,
+                clearTitleRes = R.string.data_kaomoji_clear,
+                clearMessageRes = R.string.data_kaomoji_confirm,
+                clearAction = UserDataManager::clearKaomoji,
+            )
+        }.apply { id = R.id.data_kaomoji_row }
+        val clipboardRow = SoftUi.actionArrow(
+            this,
+            getString(R.string.data_clipboard_title),
+            dataClipboardValue,
+        ) {
+            openDataDetail(
+                showDetail = PersonalDataDetailDialog::showClipboard,
+                clearTitleRes = R.string.data_clipboard_clear,
+                clearMessageRes = R.string.data_clipboard_confirm,
+                clearAction = UserDataManager::clearClipboard,
+            )
+        }.apply { id = R.id.data_clipboard_row }
+
+        SoftUi.stack(
+            content,
+            SoftUi.card(
+                this,
+                englishRow,
+                chineseRow,
+                emojiRow,
+                kaomojiRow,
+                clipboardRow,
+            ),
         )
 
-        dataClearAllRow.setOnClickListener {
-            if (UserDataManager.isClearInFlight) return@setOnClickListener
-            val requestId = ++dialogRequestSeq
-            refreshPersonalDataUi { summary ->
-                if (UserDataManager.isClearInFlight || requestId != dialogRequestSeq || !canShowDialog) {
-                    return@refreshPersonalDataUi
-                }
-                if (!summary.hasAnyData) return@refreshPersonalDataUi
-                showManagedDialog {
-                    IosScreenChrome.showIosConfirmDialog(
-                        context = this,
-                        titleRes = R.string.data_clear_all_title,
-                        messageRes = R.string.data_clear_all_confirm,
-                    ) {
-                        if (UserDataManager.isClearInFlight) return@showIosConfirmDialog
-                        UserDataManager.clearAll(applicationContext) {}
-                    }
+        dataClearAllRow = SoftUi.button(
+            this,
+            getString(R.string.data_clear_all),
+            SoftUi.BUTTON_DESTRUCTIVE,
+        ) {
+            confirmClearAll()
+        }.apply {
+            id = R.id.data_clear_all_row
+        }
+        SoftUi.stack(content, SoftUi.card(this, dataClearAllRow))
+
+        val navHeight = SoftUi.navBarH(this)
+        if (navHeight > 0) {
+            content.addView(
+                View(this),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    navHeight,
+                ),
+            )
+        }
+        setContentView(pageView)
+        backHandle = SoftUi.bindBack(pageView) { goBack() }
+        if (animateIn) SoftUi.slideIn(pageView)
+    }
+
+    private fun valueText(): TextView =
+        SoftUi.text(this, "", SoftUi.SUB_SIZE, SoftUi.TEXT_SECONDARY)
+
+    private fun confirmClearAll() {
+        if (UserDataManager.isClearInFlight) return
+        val requestId = ++dialogRequestSeq
+        refreshPersonalDataUi { summary ->
+            if (UserDataManager.isClearInFlight || requestId != dialogRequestSeq || !canShowDialog) {
+                return@refreshPersonalDataUi
+            }
+            if (!summary.hasAnyData) return@refreshPersonalDataUi
+            showManagedDialog {
+                SoftUiDialogs.confirm(
+                    context = this,
+                    titleRes = R.string.data_clear_all_title,
+                    messageRes = R.string.data_clear_all_confirm,
+                ) {
+                    if (UserDataManager.isClearInFlight) return@confirm
+                    UserDataManager.clearAll(applicationContext) {}
                 }
             }
         }
     }
 
-    private fun bindDataRow(
-        @IdRes rowId: Int,
-        showDetail: (PersonalDataActivity, UserDataSummary, () -> Unit) -> Dialog,
+    private fun openDataDetail(
+        showDetail: (PersonalDataActivity, UserDataSummary, () -> Unit) -> SoftUiDialogs.Panel,
         @StringRes clearTitleRes: Int,
         @StringRes clearMessageRes: Int,
         clearAction: (Context, (Boolean) -> Unit) -> Unit,
     ) {
-        findViewById<View>(rowId).setOnClickListener {
-            if (UserDataManager.isClearInFlight) return@setOnClickListener
-            val requestId = ++dialogRequestSeq
-            refreshPersonalDataUi { summary ->
-                if (UserDataManager.isClearInFlight || requestId != dialogRequestSeq || !canShowDialog) {
-                    return@refreshPersonalDataUi
-                }
-                showManagedDialog {
-                    showDetail(this, summary) {
-                        showManagedDialog {
-                            IosScreenChrome.showIosConfirmDialog(
-                                context = this,
-                                titleRes = clearTitleRes,
-                                messageRes = clearMessageRes,
-                            ) {
-                                if (UserDataManager.isClearInFlight) return@showIosConfirmDialog
-                                clearAction(applicationContext) {}
-                            }
+        if (UserDataManager.isClearInFlight) return
+        val requestId = ++dialogRequestSeq
+        refreshPersonalDataUi { summary ->
+            if (UserDataManager.isClearInFlight || requestId != dialogRequestSeq || !canShowDialog) {
+                return@refreshPersonalDataUi
+            }
+            showManagedDialog {
+                showDetail(this, summary) {
+                    showManagedDialog {
+                        SoftUiDialogs.confirm(
+                            context = this,
+                            titleRes = clearTitleRes,
+                            messageRes = clearMessageRes,
+                        ) {
+                            if (UserDataManager.isClearInFlight) return@confirm
+                            clearAction(applicationContext) {}
                         }
                     }
                 }

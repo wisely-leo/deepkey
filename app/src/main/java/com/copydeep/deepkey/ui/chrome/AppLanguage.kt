@@ -1,17 +1,16 @@
 package com.copydeep.deepkey.ui.chrome
 
 import android.app.Activity
-import android.app.Dialog
 import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
-import android.view.View
 import androidx.annotation.StringRes
 import androidx.core.content.edit
 import com.copydeep.deepkey.R
+import io.github.wiselyleo.softui.BackActivity
 import java.util.Locale
 
 /** Supported app UI display language modes. */
@@ -164,11 +163,15 @@ internal object AppLanguageManager {
 /**
  * Base [Activity] applying [AppLanguageManager] locale configuration consistently across
  * [SetupActivity] and all secondary screens.
+ *
+ * <p>DeepKey: 继承 SoftUi 的 [BackActivity]（仍是普通 Activity，不改变 locale / 弹窗管理），
+ * 以便 SoftUi 页面在 onPause / onDestroy 时收到 `SoftUi.onActivityPaused` 与
+ * `SoftUi.onActivityDestroyed` 回调（预抓底层毛玻璃快照、清理景深与下层模糊覆盖层）。
  */
-abstract class AppLocaleActivity : Activity() {
+abstract class AppLocaleActivity : BackActivity() {
 
     private var appliedLanguage: AppLanguage? = null
-    private var activeDialog: Dialog? = null
+    private var activePanel: SoftUiDialogs.Panel? = null
     private var isActivityResumed = false
 
     /** True on API < 33 when [onResume] has already scheduled [recreate] for a locale change. */
@@ -210,35 +213,23 @@ abstract class AppLocaleActivity : Activity() {
     }
 
     /**
-     * Dismisses any currently shown modal dialog before displaying a new one,
-     * preventing double-tap stacking, background `dialog.show()` crashes, and
-     * `WindowLeaked` on configuration change or activity teardown.
+     * Dismisses any currently shown SoftUi panel before displaying a new one,
+     * preventing double-tap stacking and panels left behind on activity teardown.
      */
-    protected fun showManagedDialog(createAndShow: () -> Dialog) {
+    protected fun showManagedDialog(createAndShow: () -> SoftUiDialogs.Panel) {
         if (!canShowDialog) return
         dismissManagedDialog()
-        val dialog = createAndShow()
-        if (!dialog.isShowing) return
-        activeDialog = dialog
-        // Observe decorView detachment instead of calling dialog.setOnDismissListener,
-        // so any OnDismissListener installed by the dialog creator is never overwritten.
-        val decorView = dialog.window?.decorView
-        if (decorView != null) {
-            decorView.addOnAttachStateChangeListener(
-                object : View.OnAttachStateChangeListener {
-                    override fun onViewAttachedToWindow(v: View) = Unit
-                    override fun onViewDetachedFromWindow(v: View) {
-                        v.removeOnAttachStateChangeListener(this)
-                        if (activeDialog === dialog) activeDialog = null
-                    }
-                },
-            )
+        val panel = createAndShow()
+        if (!panel.isShowing) return
+        activePanel = panel
+        panel.setOnDismissListener {
+            if (activePanel === panel) activePanel = null
         }
     }
 
     protected fun dismissManagedDialog() {
-        val current = activeDialog ?: return
-        activeDialog = null
+        val current = activePanel ?: return
+        activePanel = null
         runCatching {
             if (current.isShowing) current.dismiss()
         }

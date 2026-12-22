@@ -1,7 +1,6 @@
 package com.copydeep.deepkey.ui.chrome
 
 import android.app.Activity
-import android.app.Dialog
 import com.copydeep.deepkey.R
 import com.copydeep.deepkey.ime.KeyboardSettingsStore
 import com.copydeep.deepkey.keyboard.style.ChineseLayout
@@ -17,13 +16,13 @@ internal object KeyboardLanguagesDialog {
         activity: Activity,
         settingsStore: KeyboardSettingsStore,
         onChanged: () -> Unit,
-    ): Dialog = IosOptionSheetDialog.show(
+    ): SoftUiDialogs.Panel = SoftUiOptionSheet.show(
         activity = activity,
         titleRes = R.string.keyboards_dialog_title,
         subtitleRes = R.string.keyboards_dialog_subtitle,
-        mode = IosOptionSheetDialog.SelectionMode.MULTI,
+        mode = SoftUiOptionSheet.SelectionMode.MULTI,
         options = listOf(
-            IosOptionSheetDialog.OptionSpec(
+            SoftUiOptionSheet.OptionSpec(
                 sectionTitleRes = R.string.keyboards_section_english,
                 titleRes = R.string.english_keyboard_title,
                 subtitleRes = R.string.english_keyboard_always_enabled,
@@ -31,7 +30,7 @@ internal object KeyboardLanguagesDialog {
                 isEnabled = { false },
                 onClick = { _, _ -> Unit },
             ),
-            IosOptionSheetDialog.OptionSpec(
+            SoftUiOptionSheet.OptionSpec(
                 sectionTitleRes = R.string.keyboards_section_chinese,
                 titleRes = R.string.chinese_qwerty_keyboard_title,
                 isChecked = { settingsStore.load().chineseLayout == ChineseLayout.QWERTY },
@@ -44,7 +43,7 @@ internal object KeyboardLanguagesDialog {
                     onChanged()
                 },
             ),
-            IosOptionSheetDialog.OptionSpec(
+            SoftUiOptionSheet.OptionSpec(
                 titleRes = R.string.chinese_t9_keyboard_title,
                 isChecked = { settingsStore.load().chineseLayout == ChineseLayout.T9 },
                 onClick = { _, sync ->

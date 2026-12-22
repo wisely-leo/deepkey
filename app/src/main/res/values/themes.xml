@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.DeepKey" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <!-- DeepKey: SoftUi 页面由视图自行做滑入/滑出，关闭系统默认 Activity 过渡，避免与 SoftUi
+         的预测返回 / slideIn / slideOut 动画叠加（对齐 SoftUi demo 的 NoWindowAnimation）。 -->
+    <style name="NoWindowAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/none</item>
+        <item name="android:activityOpenExitAnimation">@anim/none</item>
+        <item name="android:activityCloseEnterAnimation">@anim/none</item>
+        <item name="android:activityCloseExitAnimation">@anim/none</item>
+    </style>    <style name="Theme.DeepKey" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:colorAccent">@color/ios_accent</item>
         <item name="android:windowBackground">@color/ios_bg</item>
@@ -10,169 +17,28 @@
         <item name="android:windowLightNavigationBar">true</item>
     </style>
 
-    <style name="IosSectionHeader">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">24dp</item>
-        <item name="android:layout_marginBottom">8dp</item>
-        <item name="android:paddingStart">16dp</item>
-        <item name="android:paddingEnd">16dp</item>
-        <item name="android:textColor">@color/ios_text_secondary</item>
-        <item name="android:textSize">13sp</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
-    </style>
 
-    <style name="IosIntroCard">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">16dp</item>
-        <item name="android:background">@drawable/bg_ios_card</item>
-        <item name="android:paddingStart">16dp</item>
-        <item name="android:paddingTop">14dp</item>
-        <item name="android:paddingEnd">16dp</item>
-        <item name="android:paddingBottom">14dp</item>
-        <item name="android:lineSpacingExtra">4dp</item>
-        <item name="android:textColor">@color/ios_text_secondary</item>
-        <item name="android:textSize">14sp</item>
-    </style>
 
-    <style name="IosDivider">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">1px</item>
-        <item name="android:layout_marginStart">16dp</item>
-        <item name="android:background">@color/ios_divider</item>
-    </style>
 
-    <style name="IosSeekBar">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:minHeight">32dp</item>
-        <item name="android:paddingStart">11dp</item>
-        <item name="android:paddingEnd">11dp</item>
-        <item name="android:thumbOffset">11dp</item>
-        <item name="android:progressDrawable">@drawable/seekbar_ios_track</item>
-        <item name="android:thumb">@drawable/seekbar_ios_thumb</item>
-        <item name="android:splitTrack">false</item>
-    </style>
 
-    <style name="IosResetAction">
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:minHeight">28dp</item>
-        <item name="android:minWidth">0dp</item>
-        <item name="android:paddingStart">10dp</item>
-        <item name="android:paddingEnd">2dp</item>
-        <item name="android:paddingTop">4dp</item>
-        <item name="android:paddingBottom">4dp</item>
-        <item name="android:gravity">center_vertical</item>
-        <item name="android:background">@null</item>
-        <item name="android:text">@string/settings_reset</item>
-        <item name="android:textColor">@color/text_ios_reset</item>
-        <item name="android:textSize">14sp</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-    </style>
 
-    <style name="IosNavRow">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="android:gravity">center_vertical</item>
-        <item name="android:minHeight">50dp</item>
-        <item name="android:orientation">horizontal</item>
-        <item name="android:paddingStart">16dp</item>
-        <item name="android:paddingTop">13dp</item>
-        <item name="android:paddingEnd">14dp</item>
-        <item name="android:paddingBottom">13dp</item>
-    </style>
 
-    <style name="IosNavRowTitle">
-        <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_weight">1</item>
-        <item name="android:paddingEnd">10dp</item>
-        <item name="android:textColor">@color/ios_text_primary</item>
-        <item name="android:textSize">15sp</item>
-    </style>
 
-    <style name="IosNavRowValue">
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:textColor">@color/ios_text_secondary</item>
-        <item name="android:textSize">14sp</item>
-    </style>
 
-    <style name="IosNavChevron">
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:importantForAccessibility">no</item>
-        <item name="android:paddingStart">6dp</item>
-        <item name="android:paddingEnd">0dp</item>
-        <item name="android:text">›</item>
-        <item name="android:textColor">@color/ios_text_tertiary</item>
-        <item name="android:textSize">18sp</item>
-    </style>
 
-    <style name="IosSliderBlock">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:orientation">vertical</item>
-        <item name="android:paddingStart">16dp</item>
-        <item name="android:paddingTop">13dp</item>
-        <item name="android:paddingEnd">14dp</item>
-        <item name="android:paddingBottom">8dp</item>
-    </style>
 
-    <style name="IosSliderHeader">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:gravity">center_vertical</item>
-        <item name="android:orientation">horizontal</item>
-    </style>
 
-    <style name="IosSliderTitle">
-        <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_weight">1</item>
-        <item name="android:textColor">@color/ios_text_primary</item>
-        <item name="android:textSize">15sp</item>
-    </style>
 
-    <style name="IosAuthorRow">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:clickable">false</item>
-        <item name="android:focusable">true</item>
-        <item name="android:foreground">?android:attr/selectableItemBackground</item>
-        <item name="android:longClickable">true</item>
-        <item name="android:orientation">vertical</item>
-        <item name="android:paddingStart">14dp</item>
-        <item name="android:paddingTop">11dp</item>
-        <item name="android:paddingEnd">14dp</item>
-        <item name="android:paddingBottom">11dp</item>
-    </style>
 
-    <style name="IosAuthorLabel">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:textColor">@color/ios_text_secondary</item>
-        <item name="android:textSize">12sp</item>
-    </style>
 
-    <style name="IosAuthorValue">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">2dp</item>
-        <item name="android:textColor">@color/ios_text_primary</item>
-        <item name="android:textSize">14sp</item>
+    <!-- DeepKey: SoftUi 页面主题：关闭系统默认 Activity 过渡，只保留 SoftUi 自身的滑入/滑出与
+         预测返回动画；首页与 SoftUi 二级页共用。 -->
+    <style name="Theme.DeepKey.SoftUi" parent="Theme.DeepKey">
+        <item name="android:windowAnimationStyle">@style/NoWindowAnimation</item>
     </style>
-
-    <style name="IosAuthorDivider">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">1px</item>
-        <item name="android:layout_marginStart">14dp</item>
-        <item name="android:background">@color/ios_divider</item>
+    <!-- SoftUi 二级页：透明窗口，预测返回 / slideOut 滑动时露出下层首页（对齐 SoftUi demo）。 -->
+    <style name="Theme.DeepKey.SoftUi.Secondary" parent="Theme.DeepKey.SoftUi">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
     </style>
 </resources>

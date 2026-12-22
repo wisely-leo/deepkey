@@ -2,29 +2,27 @@ package com.copydeep.deepkey.ui.chrome
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.Dialog
-import android.graphics.Typeface
-import android.view.Gravity
-import android.view.LayoutInflater
 import android.view.View
-import android.widget.CheckBox
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.RadioButton
+import android.widget.CheckBox
 import android.widget.TextView
 import androidx.annotation.StringRes
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import com.copydeep.deepkey.R
+import io.github.wiselyleo.softui.Row
+import io.github.wiselyleo.softui.SoftUi
 
 /**
- * Shared iOS-styled modal option sheet supporting both single-select
- * ([SelectionMode.SINGLE], RadioButton a11y semantics) and multi-select
- * ([SelectionMode.MULTI], CheckBox a11y semantics) option lists.
+ * SoftUi 风格的模态选项弹层，支持单选（[SelectionMode.SINGLE]，RadioButton 语义）
+ * 与多选（[SelectionMode.MULTI]，CheckBox 语义）。
  *
- * Used by [AppLanguageDialog] and [KeyboardLanguagesDialog].
+ * 用于 [AppLanguageDialog] 与 [KeyboardLanguagesDialog]，视觉与 [SoftUiDialogs] 一致。
  */
-internal object IosOptionSheetDialog {
+internal object SoftUiOptionSheet {
 
     enum class SelectionMode { SINGLE, MULTI }
 
@@ -34,13 +32,13 @@ internal object IosOptionSheetDialog {
         val isEnabled: () -> Boolean = { true },
         @param:StringRes val sectionTitleRes: Int? = null,
         @param:StringRes val subtitleRes: Int? = null,
-        val onClick: (Dialog, sync: () -> Unit) -> Unit,
+        val onClick: (SoftUiDialogs.Panel, sync: () -> Unit) -> Unit,
     )
 
     private class OptionViews(
-        val row: LinearLayout,
+        val row: Row,
         val title: TextView,
-        val check: TextView,
+        val mark: TextView,
         var checked: Boolean = false,
     )
 
@@ -51,21 +49,25 @@ internal object IosOptionSheetDialog {
         @StringRes subtitleRes: Int,
         mode: SelectionMode,
         options: List<OptionSpec>,
-    ): Dialog {
-        val view = LayoutInflater.from(activity).inflate(R.layout.dialog_ios_option_sheet, null)
-        val container = view.findViewById<LinearLayout>(R.id.option_sheet_options_container)
-        val dialog = IosScreenChrome.createIosCardDialog(
+    ): SoftUiDialogs.Panel {
+        val container = LinearLayout(activity).apply {
+            id = R.id.option_sheet_options_container
+            orientation = LinearLayout.VERTICAL
+        }
+        val dialog = SoftUiDialogs.sheet(
             context = activity,
-            contentView = view,
-            maxWidthDp = 420,
-            horizontalMarginDp = 20,
-        )
-        IosScreenChrome.bindSheetHeader(
-            root = view,
-            dialog = dialog,
             title = activity.getString(titleRes),
             subtitle = activity.getString(subtitleRes),
-        )
+            maxHeightFraction = 0.70f,
+        ) { body, _, _ ->
+            body.addView(
+                container,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
 
         val roleClassName = when (mode) {
             SelectionMode.SINGLE -> RadioButton::class.java.name
@@ -73,13 +75,7 @@ internal object IosOptionSheetDialog {
         }
         val rows = options.mapIndexed { index, spec ->
             spec.sectionTitleRes?.let { headerRes ->
-                container.addView(
-                    createSectionHeader(
-                        activity = activity,
-                        titleRes = headerRes,
-                        topGap = index > 0,
-                    ),
-                )
+                container.addView(createSectionHeader(activity, headerRes, index > 0))
             }
             createOptionRow(
                 activity = activity,
@@ -89,27 +85,20 @@ internal object IosOptionSheetDialog {
                 roleClassName = roleClassName,
             ).also { container.addView(it.row) }
         }
-
         fun sync() {
             for (i in options.indices) {
                 applyOptionState(
-                    activity = activity,
                     option = rows[i],
                     checked = options[i].isChecked(),
                     enabled = options[i].isEnabled(),
                 )
             }
         }
-
         for (i in options.indices) {
             val spec = options[i]
-            rows[i].row.setOnClickListener {
-                spec.onClick(dialog, ::sync)
-            }
+            rows[i].row.setOnClickListener { spec.onClick(dialog, ::sync) }
         }
-
         sync()
-        dialog.show()
         return dialog
     }
 
@@ -121,9 +110,8 @@ internal object IosOptionSheetDialog {
         val dp = activity.resources.displayMetrics.density
         return TextView(activity).apply {
             setText(titleRes)
-            textSize = 12f
-            typeface = IosScreenChrome.MEDIUM_TYPEFACE
-            setTextColor(activity.getColor(R.color.ios_text_secondary))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, SoftUi.SUB_SIZE)
+            setTextColor(SoftUi.TEXT_SECONDARY)
             setPadding((4 * dp).toInt(), 0, (4 * dp).toInt(), (6 * dp).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -142,13 +130,14 @@ internal object IosOptionSheetDialog {
         roleClassName: String,
     ): OptionViews {
         val dp = activity.resources.displayMetrics.density
-        val row = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            isClickable = true
-            isFocusable = true
-            minimumHeight = (48 * dp).toInt()
-            setPadding((14 * dp).toInt(), (12 * dp).toInt(), (14 * dp).toInt(), (12 * dp).toInt())
+        val mark = SoftUi.text(activity, "", SoftUi.BODY_SIZE + 2f, SoftUi.ACCENT).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            minWidth = (18 * dp).toInt()
+            gravity = android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
+        }
+        val row = Row(activity, activity.getString(titleRes), mark, false).apply {
+            if (subtitleRes != null) subtitle(activity.getString(subtitleRes))
+            SoftUi.markPressable(this)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -156,43 +145,8 @@ internal object IosOptionSheetDialog {
                 if (topGap) topMargin = (8 * dp).toInt()
             }
         }
-
-        val textColumn = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                1f,
-            ).apply { marginEnd = (10 * dp).toInt() }
-        }
-        val title = TextView(activity).apply {
-            setText(titleRes)
-            textSize = 15f
-        }
-        textColumn.addView(title)
-        if (subtitleRes != null) {
-            val subtitle = TextView(activity).apply {
-                setText(subtitleRes)
-                textSize = 12f
-                setTextColor(activity.getColor(R.color.ios_text_secondary))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { topMargin = (2 * dp).toInt() }
-            }
-            textColumn.addView(subtitle)
-        }
-        val check = TextView(activity).apply {
-            text = "✓"
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            textSize = 16f
-            typeface = IosScreenChrome.MEDIUM_TYPEFACE
-            setTextColor(activity.getColor(R.color.ios_accent))
-        }
-        row.addView(textColumn)
-        row.addView(check)
-
-        val option = OptionViews(row = row, title = title, check = check)
+        val title = row.findViewById<TextView>(SoftUi.ROW_TITLE_ID)
+        val option = OptionViews(row = row, title = title, mark = mark)
         ViewCompat.setAccessibilityDelegate(
             row,
             object : AccessibilityDelegateCompat() {
@@ -217,7 +171,6 @@ internal object IosOptionSheetDialog {
     }
 
     private fun applyOptionState(
-        activity: Activity,
         option: OptionViews,
         checked: Boolean,
         enabled: Boolean,
@@ -225,18 +178,8 @@ internal object IosOptionSheetDialog {
         option.checked = checked
         option.row.isSelected = checked
         option.row.isEnabled = enabled
-        option.row.alpha = if (enabled) 1f else 0.72f
-        option.row.setBackgroundResource(
-            if (checked) {
-                R.drawable.bg_ios_detail_surface_accent_ripple
-            } else {
-                R.drawable.bg_ios_detail_surface_ripple
-            },
-        )
-        option.title.typeface = if (checked) IosScreenChrome.MEDIUM_TYPEFACE else Typeface.DEFAULT
-        option.title.setTextColor(
-            activity.getColor(if (checked) R.color.ios_accent else R.color.ios_text_primary),
-        )
-        option.check.visibility = if (checked) View.VISIBLE else View.INVISIBLE
+        option.row.alpha = if (enabled) 1f else 0.5f
+        option.title.setTextColor(if (checked) SoftUi.ACCENT else SoftUi.TEXT_PRIMARY)
+        option.mark.text = if (checked) "✓" else ""
     }
 }

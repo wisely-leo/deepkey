@@ -1,7 +1,6 @@
 package com.copydeep.deepkey.ui.chrome
 
 import android.app.Activity
-import android.app.Dialog
 import com.copydeep.deepkey.R
 
 /**
@@ -13,15 +12,15 @@ internal object AppLanguageDialog {
     fun show(
         activity: Activity,
         onLanguageApplied: (() -> Unit)? = null,
-    ): Dialog {
+    ): SoftUiDialogs.Panel {
         val current = AppLanguageManager.getSelected(activity)
-        return IosOptionSheetDialog.show(
+        return SoftUiOptionSheet.show(
             activity = activity,
             titleRes = R.string.app_language_dialog_title,
             subtitleRes = R.string.app_language_dialog_subtitle,
-            mode = IosOptionSheetDialog.SelectionMode.SINGLE,
+            mode = SoftUiOptionSheet.SelectionMode.SINGLE,
             options = AppLanguage.entries.map { option ->
-                IosOptionSheetDialog.OptionSpec(
+                SoftUiOptionSheet.OptionSpec(
                     titleRes = option.titleRes,
                     isChecked = { option == current },
                     onClick = { dialog, _ ->

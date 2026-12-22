@@ -8,6 +8,7 @@
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -16,30 +17,31 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.DeepKey"
         tools:targetApi="33">
-
         <activity
             android:name=".SetupActivity"
-            android:exported="true">
+            android:exported="true"
+            android:theme="@style/Theme.DeepKey.SoftUi">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
         <activity
             android:name=".LicensesActivity"
             android:exported="false"
-            android:parentActivityName=".SetupActivity" />
-
+            android:parentActivityName=".SetupActivity"
+            android:theme="@style/Theme.DeepKey.SoftUi.Secondary" />
         <activity
             android:name=".KeyboardSettingsActivity"
             android:exported="false"
-            android:parentActivityName=".SetupActivity" />
+            android:parentActivityName=".SetupActivity"
+            android:theme="@style/Theme.DeepKey.SoftUi.Secondary" />
 
         <activity
             android:name=".PersonalDataActivity"
             android:exported="false"
-            android:parentActivityName=".SetupActivity" />
+            android:parentActivityName=".SetupActivity"
+            android:theme="@style/Theme.DeepKey.SoftUi.Secondary" />
 
         <service
             android:name=".ime.DeepKeyService"

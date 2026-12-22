@@ -1,7 +1,6 @@
 package com.copydeep.deepkey.ui.chrome
 
-import android.app.Activity
-import android.app.Dialog
+import android.view.View
 import androidx.annotation.StringRes
 import com.copydeep.deepkey.R
 import com.copydeep.deepkey.ime.KeyboardSettingsStore
@@ -10,6 +9,8 @@ import com.copydeep.deepkey.keyboard.style.QuickPasteStyle
 /**
  * Single-select sheet for how a fresh copy is offered. Both styles share the
  * same upstream freshness/paste logic; only the presentation differs.
+ *
+ * <p>DeepKey: 弹层改为 SoftUi 单选面板（软 UI 版本），业务逻辑不变。
  */
 internal object QuickPasteStyleDialog {
 
@@ -36,29 +37,28 @@ internal object QuickPasteStyleDialog {
     @StringRes
     fun titleResOf(style: QuickPasteStyle): Int = optionFor(style).titleRes
 
-    fun show(
-        activity: Activity,
+    /** SoftUi 单选面板；选中一项即保存并关闭。 */
+    fun showSoftUi(
+        anchor: View,
         onChanged: (() -> Unit)? = null,
-    ): Dialog {
-        val store = KeyboardSettingsStore(activity)
+    ) {
+        val context = anchor.context
+        val store = KeyboardSettingsStore(context)
         val current = store.load().quickPasteStyle
-        return IosOptionSheetDialog.show(
-            activity = activity,
-            titleRes = R.string.quick_paste_style_title,
-            subtitleRes = R.string.quick_paste_style_dialog_sub,
-            mode = IosOptionSheetDialog.SelectionMode.SINGLE,
+        SoftUiChoicePanel.show(
+            anchor = anchor,
+            title = context.getString(R.string.quick_paste_style_title),
+            subtitle = context.getString(R.string.quick_paste_style_dialog_sub),
             options = OPTIONS.map { option ->
-                IosOptionSheetDialog.OptionSpec(
-                    titleRes = option.titleRes,
-                    isChecked = { option.style == current },
-                    subtitleRes = option.subtitleRes,
-                    onClick = { dialog, sync ->
-                        store.saveQuickPasteStyle(option.style)
-                        sync()
-                        onChanged?.invoke()
-                        dialog.dismiss()
-                    },
+                SoftUiChoiceOption(
+                    title = context.getString(option.titleRes),
+                    subtitle = context.getString(option.subtitleRes),
+                    checked = option.style == current,
                 )
+            },
+            onPick = { index ->
+                store.saveQuickPasteStyle(OPTIONS[index].style)
+                onChanged?.invoke()
             },
         )
     }

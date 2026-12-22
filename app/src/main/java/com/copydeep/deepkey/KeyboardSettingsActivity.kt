@@ -1,10 +1,14 @@
 package com.copydeep.deepkey
 
-import android.graphics.Typeface
+import android.content.Context
+import android.os.Build
 import android.os.Bundle
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
-import android.widget.CheckBox
-import android.widget.SeekBar
+import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.AccessibilityDelegateCompat
@@ -21,54 +25,45 @@ import com.copydeep.deepkey.ui.chrome.IosScreenChrome
 import com.copydeep.deepkey.ui.chrome.KeyboardLayoutDialog
 import com.copydeep.deepkey.ui.chrome.QuickPasteStyleDialog
 import com.copydeep.deepkey.ui.chrome.TrackpadDragDialog
+import io.github.wiselyleo.softui.Card
+import io.github.wiselyleo.softui.Slider
+import io.github.wiselyleo.softui.SoftUi
 import kotlin.math.roundToInt
 
 /**
  * Secondary screen for keyboard settings (interaction toggles, portrait and
  * landscape bottom spacing, and key/candidate font sizes).
+ *
+ * <p>DeepKey: 本页 UI 已切换到 vendored SoftUi（仅 UI 层，不含 SoftUi 的 settings 业务层）。
+ * 数据读写仍然走 [KeyboardSettingsStore]，行为与旧版保持一致：
+ * 开关即时落盘；滑块松手才落盘；逐项重置 / 全部重置可用状态由
+ * [IosScreenChrome.hasCustomizedKeyboardSettings] 决定。
  */
 class KeyboardSettingsActivity : AppLocaleActivity() {
 
     private lateinit var settingsStore: KeyboardSettingsStore
-    private val settingsSyncs = mutableListOf<(KeyboardSettings) -> Unit>()
-    private lateinit var resetAllRow: View
     private var isButtonNavigation = false
+    private lateinit var page: View
+    private var resetAllRow: View? = null
+    private var backHandle: SoftUi.BackHandle? = null
+    private var leaving = false
+    private val settingsSyncs = mutableListOf<(KeyboardSettings) -> Unit>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_keyboard_settings)
-
-        IosScreenChrome.bindSubpageTopBar(this, R.string.keyboard_settings_title)
-        IosScreenChrome.applySubpageWindowInsets(
-            root = findViewById(R.id.subpage_root),
-            content = findViewById(R.id.settings_content),
-        )
-
         settingsStore = KeyboardSettingsStore(this)
         isButtonNavigation = KeyboardEnvironment.isButtonNavigation(this)
-        resetAllRow = findViewById(R.id.settings_reset_all_row)
 
-        bindInteractionToggles()
-        bindAllSettingsSliders()
-        resetAllRow.setOnClickListener {
-            val current = settingsStore.load()
-            if (!IosScreenChrome.hasCustomizedKeyboardSettings(this, current, isButtonNavigation)) {
-                return@setOnClickListener
-            }
-            showManagedDialog {
-                IosScreenChrome.showIosConfirmDialog(
-                    context = this,
-                    titleRes = R.string.settings_reset_all,
-                    messageRes = R.string.settings_reset_all_confirm,
-                    positiveRes = R.string.settings_reset_all_positive,
-                ) {
-                    settingsStore.resetKeyboardSettings()
-                    syncSettingsUi()
-                    Toast.makeText(this, R.string.settings_reset_all_done, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-        syncSettingsUi()
+        // SoftUi 是进程级静态 token：每次进入页面都要重新初始化（深浅色跟随系统）。
+        SoftUi.initTheme(this)
+        SoftUi.setDialogLabels(
+            getString(R.string.dialog_ok),
+            getString(R.string.data_dialog_cancel),
+            getString(R.string.data_dialog_close),
+        )
+        SoftUi.edgeToEdge(this)
+
+        buildPage(animateIn = savedInstanceState == null)
     }
 
     override fun onResume() {
@@ -78,219 +73,299 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         syncSettingsUi()
     }
 
-    private fun bindInteractionToggles() {
-        bindToggleRow(
-            rowId = R.id.setting_key_sound_row,
-            titleId = R.id.setting_key_sound_title,
-            checkId = R.id.setting_key_sound_check,
-            read = { it.keySoundEnabled },
-            save = { settingsStore.saveKeySoundEnabled(it) },
+    override fun onDestroy() {
+        backHandle?.unregister()
+        backHandle = null
+        super.onDestroy()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (SoftUi.dismissTopPanel()) return
+        goBack()
+    }
+
+    /** 顶栏返回按钮 / 系统返回（API &lt; 33 与未接管预测返回时）共用：向右滑出后关闭。 */
+    private fun goBack() {
+        if (leaving || isFinishing || isDestroyed) return
+        leaving = true
+        val width = page.width.takeIf { it > 0 }
+            ?: resources.displayMetrics.widthPixels
+        // 预测返回已经把页面滑出时，直接收尾，避免再播一次滑出动画。
+        if (page.translationX >= width - 1) {
+            finish()
+            return
+        }
+        SoftUi.slideOut(page) { finish() }
+    }
+
+    private fun buildPage(animateIn: Boolean) {
+        page = SoftUi.scrollingScreen(this, getString(R.string.keyboard_settings_title)) {
+            goBack()
+        }
+        val content = SoftUi.contentOf(page) ?: return
+
+        SoftUi.stack(
+            content,
+            SoftUi.card(
+                this,
+                softText(
+                    getString(R.string.keyboard_settings_intro),
+                    SoftUi.SUB_SIZE,
+                    SoftUi.TEXT_SECONDARY,
+                ),
+            ),
         )
-        bindToggleRow(
-            rowId = R.id.setting_haptic_feedback_row,
-            titleId = R.id.setting_haptic_feedback_title,
-            checkId = R.id.setting_haptic_feedback_check,
-            read = { it.hapticFeedbackEnabled },
-            save = { settingsStore.saveHapticFeedbackEnabled(it) },
+
+        // ---------- 键盘反馈 ----------
+        content.addView(SoftUi.group(this, getString(R.string.settings_section_feedback)))
+        SoftUi.stack(
+            content,
+            SoftUi.card(
+                this,
+                toggleRow(
+                    titleRes = R.string.setting_key_sound_title,
+                    subtitleRes = R.string.setting_key_sound_sub,
+                    rowId = R.id.setting_key_sound_row,
+                    read = { it.keySoundEnabled },
+                    save = { settingsStore.saveKeySoundEnabled(it) },
+                ),
+                toggleRow(
+                    titleRes = R.string.setting_haptic_feedback_title,
+                    subtitleRes = R.string.setting_haptic_feedback_sub,
+                    rowId = R.id.setting_haptic_feedback_row,
+                    read = { it.hapticFeedbackEnabled },
+                    save = { settingsStore.saveHapticFeedbackEnabled(it) },
+                ),
+            ),
         )
-        bindToggleRow(
-            rowId = R.id.setting_quick_paste_row,
-            titleId = R.id.setting_quick_paste_title,
-            checkId = R.id.setting_quick_paste_check,
+
+        // ---------- 功能 ----------
+        content.addView(SoftUi.group(this, getString(R.string.settings_section_features)))
+        val featureRows = mutableListOf<View>()
+        featureRows += toggleRow(
+            titleRes = R.string.setting_quick_paste_title,
+            subtitleRes = R.string.setting_quick_paste_sub,
+            rowId = View.NO_ID,
             read = { it.clipboardCapsuleEnabled },
             save = { settingsStore.saveClipboardCapsuleEnabled(it) },
         )
-        val quickPasteStyleRow = findViewById<View>(R.id.setting_quick_paste_style_row)
-        val quickPasteStyleValue = findViewById<TextView>(R.id.setting_quick_paste_style_value)
-        quickPasteStyleRow.setOnClickListener {
-            QuickPasteStyleDialog.show(this) {
-                val updated = settingsStore.load()
-                quickPasteStyleValue.setText(
-                    QuickPasteStyleDialog.titleResOf(updated.quickPasteStyle),
-                )
-                refreshResetAllState(updated)
-            }
-        }
-        settingsSyncs += { settings ->
-            quickPasteStyleValue.setText(
-                QuickPasteStyleDialog.titleResOf(settings.quickPasteStyle),
-            )
-        }
-        bindToggleRow(
+        featureRows += choiceRow(
+            titleRes = R.string.quick_paste_style_title,
+            subtitleRes = R.string.quick_paste_style_sub,
+            valueOf = { getString(QuickPasteStyleDialog.titleResOf(it.quickPasteStyle)) },
+            onClick = { anchor ->
+                QuickPasteStyleDialog.showSoftUi(anchor) { syncSettingsUi() }
+            },
+        )
+        featureRows += toggleRow(
+            titleRes = R.string.setting_fuzzy_pinyin_title,
+            subtitleRes = R.string.setting_fuzzy_pinyin_sub,
             rowId = R.id.setting_fuzzy_pinyin_row,
-            titleId = R.id.setting_fuzzy_pinyin_title,
-            checkId = R.id.setting_fuzzy_pinyin_check,
             read = { it.fuzzyPinyinEnabled },
             save = { settingsStore.saveFuzzyPinyinEnabled(it) },
         )
-        bindToggleRow(
+        featureRows += toggleRow(
+            titleRes = R.string.setting_pinyin_correction_title,
+            subtitleRes = R.string.setting_pinyin_correction_sub,
             rowId = R.id.setting_pinyin_correction_row,
-            titleId = R.id.setting_pinyin_correction_title,
-            checkId = R.id.setting_pinyin_correction_check,
             read = { it.pinyinCorrectionEnabled },
             save = { settingsStore.savePinyinCorrectionEnabled(it) },
         )
-        // Hides the blur card entirely on ROMs without the ColorOS private API.
-        if (!KeyboardBackdrop.isSupported()) {
-            findViewById<View>(R.id.settings_blur_section).visibility = View.GONE
-            findViewById<View>(R.id.settings_blur_card).visibility = View.GONE
-        } else {
-            bindToggleRow(
-                rowId = R.id.setting_coloros_blur_row,
-                titleId = R.id.setting_coloros_blur_title,
-                checkId = R.id.setting_coloros_blur_check,
-                read = { it.colorOSBlurEnabled },
-                save = { settingsStore.saveColorOSBlurEnabled(it) },
+        SoftUi.stack(content, SoftUi.card(this, *featureRows.toTypedArray()))
+
+        // ---------- 效果（仅 ColorOS 机型显示背景模糊） ----------
+        if (KeyboardBackdrop.isSupported()) {
+            content.addView(SoftUi.group(this, getString(R.string.settings_section_effects)))
+            SoftUi.stack(
+                content,
+                SoftUi.card(
+                    this,
+                    toggleRow(
+                        titleRes = R.string.blur_toggle_title,
+                        subtitleRes = R.string.blur_toggle_sub,
+                        rowId = View.NO_ID,
+                        read = { it.colorOSBlurEnabled },
+                        save = { settingsStore.saveColorOSBlurEnabled(it) },
+                    ),
+                ),
             )
         }
-        val trackpadDragRow = findViewById<View>(R.id.trackpad_drag_row)
-        val trackpadDragValue = findViewById<TextView>(R.id.trackpad_drag_value)
-        trackpadDragRow.setOnClickListener {
-            TrackpadDragDialog.show(this) {
-                val updated = settingsStore.load()
-                trackpadDragValue.setText(
-                    TrackpadDragDialog.titleResOf(updated.trackpadDragMode),
-                )
-                refreshResetAllState(updated)
-            }
+
+        // ---------- 空格拖动 ----------
+        content.addView(SoftUi.group(this, getString(R.string.settings_section_trackpad)))
+        SoftUi.stack(
+            content,
+            SoftUi.card(
+                this,
+                choiceRow(
+                    titleRes = R.string.trackpad_drag_title,
+                    subtitleRes = R.string.trackpad_drag_sub,
+                    valueOf = { getString(TrackpadDragDialog.titleResOf(it.trackpadDragMode)) },
+                    onClick = { anchor ->
+                        TrackpadDragDialog.showSoftUi(anchor) { syncSettingsUi() }
+                    },
+                ),
+            ),
+        )
+
+        // ---------- 布局 ----------
+        content.addView(SoftUi.group(this, getString(R.string.settings_section_layout)))
+        var layoutCard = SoftUi.card(
+            this,
+            choiceRow(
+                titleRes = R.string.keyboard_layout_title,
+                subtitleRes = R.string.keyboard_layout_sub,
+                valueOf = { getString(KeyboardLayoutDialog.titleResOf(it.keyboardLayoutMode)) },
+                onClick = { anchor ->
+                    KeyboardLayoutDialog.showSoftUi(anchor) { syncSettingsUi() }
+                },
+            ),
+        )
+        layoutCard = addSliderToCard(
+            layoutCard,
+            bottomSpacingSlider(
+                titleRes = R.string.bottom_spacing_title,
+                subtitleRes = R.string.bottom_spacing_sub,
+                seekbarId = R.id.bottom_spacing_seekbar,
+                resetId = R.id.bottom_spacing_reset,
+                maxProgress = KeyboardSettings.PORTRAIT_BOTTOM_PROGRESS_MAX,
+                autoDefaultPt = { PortraitStyle.autoBottomAreaPt(isButtonNavigation) },
+                readOverride = { it.portraitBottomAreaPt },
+                toProgress = KeyboardSettings::portraitBottomPtToProgress,
+                progressToPt = KeyboardSettings::portraitBottomProgressToPt,
+                savePt = { settingsStore.savePortraitBottomAreaPt(it) },
+                reset = { settingsStore.resetPortraitBottomAreaPt() },
+            ),
+        )
+        layoutCard = addSliderToCard(
+            layoutCard,
+            bottomSpacingSlider(
+                titleRes = R.string.landscape_bottom_spacing_title,
+                subtitleRes = R.string.landscape_bottom_spacing_sub,
+                seekbarId = R.id.landscape_bottom_spacing_seekbar,
+                resetId = R.id.landscape_bottom_spacing_reset,
+                maxProgress = KeyboardSettings.LANDSCAPE_BOTTOM_PROGRESS_MAX,
+                autoDefaultPt = { LandscapeStyle.autoBottomAreaPt() },
+                readOverride = { it.landscapeBottomAreaPt },
+                toProgress = KeyboardSettings::landscapeBottomPtToProgress,
+                progressToPt = KeyboardSettings::landscapeBottomProgressToPt,
+                savePt = { settingsStore.saveLandscapeBottomAreaPt(it) },
+                reset = { settingsStore.resetLandscapeBottomAreaPt() },
+            ),
+        )
+        SoftUi.stack(content, layoutCard)
+
+        // ---------- 字号 ----------
+        content.addView(SoftUi.group(this, getString(R.string.settings_section_typography)))
+        var typographyCard = SoftUi.card(
+            this,
+            fontScaleSlider(
+                titleRes = R.string.key_font_scale_title,
+                subtitleRes = null,
+                seekbarId = R.id.key_font_scale_seekbar,
+                resetId = R.id.key_font_scale_reset,
+                readOverride = { it.keyFontScale },
+                saveScale = { settingsStore.saveKeyFontScale(it) },
+                reset = { settingsStore.resetKeyFontScale() },
+            ),
+        )
+        typographyCard = addSliderToCard(
+            typographyCard,
+            fontScaleSlider(
+                titleRes = R.string.en_candidate_font_scale_title,
+                subtitleRes = null,
+                seekbarId = R.id.en_candidate_font_scale_seekbar,
+                resetId = R.id.en_candidate_font_scale_reset,
+                readOverride = { it.englishCandidateFontScale },
+                saveScale = { settingsStore.saveEnglishCandidateFontScale(it) },
+                reset = { settingsStore.resetEnglishCandidateFontScale() },
+            ),
+        )
+        typographyCard = addSliderToCard(
+            typographyCard,
+            fontScaleSlider(
+                titleRes = R.string.zh_candidate_font_scale_title,
+                subtitleRes = R.string.zh_candidate_font_scale_sub,
+                seekbarId = R.id.zh_candidate_font_scale_seekbar,
+                resetId = R.id.zh_candidate_font_scale_reset,
+                readOverride = { it.chineseCandidateFontScale },
+                saveScale = { settingsStore.saveChineseCandidateFontScale(it) },
+                reset = { settingsStore.resetChineseCandidateFontScale() },
+            ),
+        )
+        SoftUi.stack(content, typographyCard)
+
+        // ---------- 恢复默认设置 ----------
+        val resetAll = SoftUi.action(this, getString(R.string.settings_reset_all), null) {
+            confirmResetAll()
         }
-        settingsSyncs += { settings ->
-            trackpadDragValue.setText(TrackpadDragDialog.titleResOf(settings.trackpadDragMode))
-        }
-        val keyboardLayoutRow = findViewById<View>(R.id.keyboard_layout_row)
-        val keyboardLayoutValue = findViewById<TextView>(R.id.keyboard_layout_value)
-        keyboardLayoutRow.setOnClickListener {
-            KeyboardLayoutDialog.show(this) {
-                val updated = settingsStore.load()
-                keyboardLayoutValue.setText(
-                    KeyboardLayoutDialog.titleResOf(updated.keyboardLayoutMode),
-                )
-                refreshResetAllState(updated)
-            }
-        }
-        settingsSyncs += { settings ->
-            keyboardLayoutValue.setText(
-                KeyboardLayoutDialog.titleResOf(settings.keyboardLayoutMode),
+        resetAll.id = R.id.settings_reset_all_row
+        rowTitleView(resetAll)?.setTextColor(getColorStateList(R.color.text_ios_destructive))
+        resetAllRow = resetAll
+        SoftUi.stack(content, SoftUi.card(this, resetAll))
+
+        // 三键导航底部占位（SoftUi 页面壳只处理状态栏 / IME）。
+        val navHeight = SoftUi.navBarH(this)
+        if (navHeight > 0) {
+            content.addView(
+                View(this),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, navHeight),
             )
         }
+
+        setContentView(page)
+        backHandle = SoftUi.bindBack(page) { goBack() }
+        if (animateIn) SoftUi.slideIn(page)
+        syncSettingsUi()
     }
 
-    private fun bindToggleRow(
+    // ------------------------------------------------------------------
+    // 行构建
+    // ------------------------------------------------------------------
+
+    private fun toggleRow(
+        titleRes: Int,
+        subtitleRes: Int,
         rowId: Int,
-        titleId: Int,
-        checkId: Int,
         read: (KeyboardSettings) -> Boolean,
         save: (Boolean) -> Unit,
-    ) {
-        val row = findViewById<View>(rowId)
-        val title = findViewById<TextView>(titleId)
-        val check = findViewById<TextView>(checkId)
-        var isChecked = false
-
-        fun applyChecked(checked: Boolean) {
-            isChecked = checked
-            row.isSelected = checked
-            title.typeface = if (checked) IosScreenChrome.MEDIUM_TYPEFACE else Typeface.DEFAULT
-            title.setTextColor(getColor(if (checked) R.color.ios_accent else R.color.ios_text_primary))
-            check.visibility = if (checked) View.VISIBLE else View.INVISIBLE
-        }
-
-        ViewCompat.setAccessibilityDelegate(
-            row,
-            object : AccessibilityDelegateCompat() {
-                override fun onInitializeAccessibilityNodeInfo(
-                    host: View,
-                    info: AccessibilityNodeInfoCompat,
-                ) {
-                    super.onInitializeAccessibilityNodeInfo(host, info)
-                    info.className = CheckBox::class.java.name
-                    info.isCheckable = true
-                    info.setChecked(
-                        if (isChecked) {
-                            AccessibilityNodeInfoCompat.CHECKED_STATE_TRUE
-                        } else {
-                            AccessibilityNodeInfoCompat.CHECKED_STATE_FALSE
-                        },
-                    )
-                }
+    ): View {
+        val title = getString(titleRes)
+        val row = SoftUi.toggle(
+            this,
+            title,
+            read(settingsStore.load()),
+            { value ->
+                save(value)
+                refreshResetAllState(settingsStore.load())
             },
+            0f,
         )
-
-        val sync: (KeyboardSettings) -> Unit = { settings -> applyChecked(read(settings)) }
-        settingsSyncs += sync
-
-        row.setOnClickListener {
-            save(!read(settingsStore.load()))
-            val updated = settingsStore.load()
-            sync(updated)
-            refreshResetAllState(updated)
-        }
+        row.subtitle(getString(subtitleRes))
+        if (rowId != View.NO_ID) row.id = rowId
+        markSwitchRowA11y(row)
+        settingsSyncs += { settings -> SoftUi.setToggleChecked(row, read(settings), false) }
+        return row
     }
 
-    private fun bindAllSettingsSliders() {
-        bindBottomSpacingSlider(
-            titleRes = R.string.bottom_spacing_title,
-            valueId = R.id.bottom_spacing_value,
-            seekBarId = R.id.bottom_spacing_seekbar,
-            resetId = R.id.bottom_spacing_reset,
-            maxProgress = KeyboardSettings.PORTRAIT_BOTTOM_PROGRESS_MAX,
-            autoDefaultPt = { PortraitStyle.autoBottomAreaPt(isButtonNavigation) },
-            readOverride = { it.portraitBottomAreaPt },
-            toProgress = KeyboardSettings::portraitBottomPtToProgress,
-            progressToPt = KeyboardSettings::portraitBottomProgressToPt,
-            savePt = { settingsStore.savePortraitBottomAreaPt(it) },
-            reset = { settingsStore.resetPortraitBottomAreaPt() },
-        )
-
-        bindBottomSpacingSlider(
-            titleRes = R.string.landscape_bottom_spacing_title,
-            valueId = R.id.landscape_bottom_spacing_value,
-            seekBarId = R.id.landscape_bottom_spacing_seekbar,
-            resetId = R.id.landscape_bottom_spacing_reset,
-            maxProgress = KeyboardSettings.LANDSCAPE_BOTTOM_PROGRESS_MAX,
-            autoDefaultPt = { LandscapeStyle.autoBottomAreaPt() },
-            readOverride = { it.landscapeBottomAreaPt },
-            toProgress = KeyboardSettings::landscapeBottomPtToProgress,
-            progressToPt = KeyboardSettings::landscapeBottomProgressToPt,
-            savePt = { settingsStore.saveLandscapeBottomAreaPt(it) },
-            reset = { settingsStore.resetLandscapeBottomAreaPt() },
-        )
-
-        bindFontScaleSlider(
-            titleRes = R.string.key_font_scale_title,
-            valueId = R.id.key_font_scale_value,
-            seekBarId = R.id.key_font_scale_seekbar,
-            resetId = R.id.key_font_scale_reset,
-            readOverride = { it.keyFontScale },
-            saveScale = { settingsStore.saveKeyFontScale(it) },
-            reset = { settingsStore.resetKeyFontScale() },
-        )
-
-        bindFontScaleSlider(
-            titleRes = R.string.en_candidate_font_scale_title,
-            valueId = R.id.en_candidate_font_scale_value,
-            seekBarId = R.id.en_candidate_font_scale_seekbar,
-            resetId = R.id.en_candidate_font_scale_reset,
-            readOverride = { it.englishCandidateFontScale },
-            saveScale = { settingsStore.saveEnglishCandidateFontScale(it) },
-            reset = { settingsStore.resetEnglishCandidateFontScale() },
-        )
-
-        bindFontScaleSlider(
-            titleRes = R.string.zh_candidate_font_scale_title,
-            valueId = R.id.zh_candidate_font_scale_value,
-            seekBarId = R.id.zh_candidate_font_scale_seekbar,
-            resetId = R.id.zh_candidate_font_scale_reset,
-            readOverride = { it.chineseCandidateFontScale },
-            saveScale = { settingsStore.saveChineseCandidateFontScale(it) },
-            reset = { settingsStore.resetChineseCandidateFontScale() },
-        )
-    }
-
-    private fun bindBottomSpacingSlider(
+    private fun choiceRow(
         titleRes: Int,
-        valueId: Int,
-        seekBarId: Int,
+        subtitleRes: Int,
+        valueOf: (KeyboardSettings) -> String,
+        onClick: (View) -> Unit,
+    ): View {
+        val valueView = SoftUi.statusText(this, "")
+        val row = SoftUi.actionArrow(this, getString(titleRes), valueView) { onClick(page) }
+        row.subtitle(getString(subtitleRes))
+        settingsSyncs += { settings -> valueView.text = valueOf(settings) }
+        return row
+    }
+
+    private fun bottomSpacingSlider(
+        titleRes: Int,
+        subtitleRes: Int,
+        seekbarId: Int,
         resetId: Int,
         maxProgress: Int,
         autoDefaultPt: () -> Float,
@@ -299,84 +374,87 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         progressToPt: (Int) -> Int,
         savePt: (Float) -> Unit,
         reset: () -> Unit,
-    ) {
-        bindSlider(
-            titleRes = titleRes,
-            valueId = valueId,
-            seekBarId = seekBarId,
-            resetId = resetId,
-            maxProgress = maxProgress,
-            readOverride = readOverride,
-            isDefault = { it.roundToInt() == autoDefaultPt().roundToInt() },
-            toProgress = { override -> toProgress(override ?: autoDefaultPt()) },
-            formatLabel = { override ->
-                if (override == null) {
-                    getString(R.string.bottom_spacing_auto, autoDefaultPt().roundToInt())
-                } else {
-                    getString(R.string.bottom_spacing_custom, override.roundToInt())
-                }
-            },
-            progressToOverride = { progress ->
-                val pt = progressToPt(progress)
-                if (pt == autoDefaultPt().roundToInt()) null else pt.toFloat()
-            },
-            saveOverride = { override ->
-                if (override == null) reset() else savePt(override)
-            },
-            reset = reset,
-        )
-    }
+    ): View = sliderBlock(
+        titleRes = titleRes,
+        subtitleRes = subtitleRes,
+        maxProgress = maxProgress,
+        seekbarId = seekbarId,
+        resetId = resetId,
+        readOverride = readOverride,
+        isDefault = { it.roundToInt() == autoDefaultPt().roundToInt() },
+        toProgress = { override -> toProgress(override ?: autoDefaultPt()) },
+        formatLabel = { override ->
+            if (override == null) {
+                getString(R.string.bottom_spacing_auto, autoDefaultPt().roundToInt())
+            } else {
+                getString(R.string.bottom_spacing_custom, override.roundToInt())
+            }
+        },
+        progressToOverride = { progress ->
+            val pt = progressToPt(progress)
+            if (pt == autoDefaultPt().roundToInt()) null else pt.toFloat()
+        },
+        saveOverride = { override ->
+            if (override == null) reset() else savePt(override)
+        },
+        reset = reset,
+    )
 
-    private fun bindFontScaleSlider(
+    private fun fontScaleSlider(
         titleRes: Int,
-        valueId: Int,
-        seekBarId: Int,
+        subtitleRes: Int?,
+        seekbarId: Int,
         resetId: Int,
         readOverride: (KeyboardSettings) -> Float?,
         saveScale: (Float) -> Unit,
         reset: () -> Unit,
-    ) {
-        bindSlider(
-            titleRes = titleRes,
-            valueId = valueId,
-            seekBarId = seekBarId,
-            resetId = resetId,
-            maxProgress = KeyboardSettings.FONT_PROGRESS_MAX,
-            readOverride = readOverride,
-            isDefault = {
-                KeyboardSettings.fontScaleToPercent(it) == KeyboardSettings.DEFAULT_FONT_PERCENT
-            },
-            toProgress = { override ->
-                KeyboardSettings.fontScaleToProgress(override ?: KeyboardSettings.DEFAULT_FONT_SCALE)
-            },
-            formatLabel = { override ->
-                if (override == null) {
-                    getString(R.string.font_scale_default, KeyboardSettings.DEFAULT_FONT_PERCENT)
-                } else {
-                    getString(R.string.font_scale_custom, KeyboardSettings.fontScaleToPercent(override))
-                }
-            },
-            progressToOverride = { progress ->
-                val percent = KeyboardSettings.fontProgressToPercent(progress)
-                if (percent == KeyboardSettings.DEFAULT_FONT_PERCENT) {
-                    null
-                } else {
-                    KeyboardSettings.fontProgressToScale(progress)
-                }
-            },
-            saveOverride = { override ->
-                if (override == null) reset() else saveScale(override)
-            },
-            reset = reset,
-        )
-    }
+    ): View = sliderBlock(
+        titleRes = titleRes,
+        subtitleRes = subtitleRes,
+        maxProgress = KeyboardSettings.FONT_PROGRESS_MAX,
+        seekbarId = seekbarId,
+        resetId = resetId,
+        readOverride = readOverride,
+        isDefault = {
+            KeyboardSettings.fontScaleToPercent(it) == KeyboardSettings.DEFAULT_FONT_PERCENT
+        },
+        toProgress = { override ->
+            KeyboardSettings.fontScaleToProgress(override ?: KeyboardSettings.DEFAULT_FONT_SCALE)
+        },
+        formatLabel = { override ->
+            if (override == null) {
+                getString(R.string.font_scale_default, KeyboardSettings.DEFAULT_FONT_PERCENT)
+            } else {
+                getString(
+                    R.string.font_scale_custom,
+                    KeyboardSettings.fontScaleToPercent(override),
+                )
+            }
+        },
+        progressToOverride = { progress ->
+            val percent = KeyboardSettings.fontProgressToPercent(progress)
+            if (percent == KeyboardSettings.DEFAULT_FONT_PERCENT) {
+                null
+            } else {
+                KeyboardSettings.fontProgressToScale(progress)
+            }
+        },
+        saveOverride = { override ->
+            if (override == null) reset() else saveScale(override)
+        },
+        reset = reset,
+    )
 
-    private fun bindSlider(
+    /**
+     * 滑块块（SoftUi 风格）：标题 +（可选）副标题 + 当前值文案 + 逐项重置按钮，下面是整宽滑块。
+     * 拖动过程中只刷新文案，松手（ACTION_UP / ACTION_CANCEL）才落盘。
+     */
+    private fun sliderBlock(
         titleRes: Int,
-        valueId: Int,
-        seekBarId: Int,
-        resetId: Int,
+        subtitleRes: Int?,
         maxProgress: Int,
+        seekbarId: Int,
+        resetId: Int,
         readOverride: (KeyboardSettings) -> Float?,
         isDefault: (Float) -> Boolean,
         toProgress: (Float?) -> Int,
@@ -384,65 +462,119 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         progressToOverride: (Int) -> Float?,
         saveOverride: (Float?) -> Unit,
         reset: () -> Unit,
-    ) {
-        val valueView = findViewById<TextView>(valueId)
-        val seekBar = findViewById<SeekBar>(seekBarId)
-        val resetAction = findViewById<View>(resetId)
+    ): View {
         val titleText = getString(titleRes)
-        seekBar.max = maxProgress
-        seekBar.contentDescription = titleText
-        resetAction.contentDescription = getString(R.string.settings_reset_item_a11y, titleText)
+        val column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        val vPad = SoftUi.dp(this, 8f)
+        column.setPadding(0, vPad, 0, vPad)
+
+        val header = LinearLayout(this)
+        header.orientation = LinearLayout.HORIZONTAL
+        header.gravity = Gravity.CENTER_VERTICAL
+
+        val titleCol = LinearLayout(this)
+        titleCol.orientation = LinearLayout.VERTICAL
+        titleCol.addView(
+            softText(titleText, SoftUi.BODY_SIZE, SoftUi.TEXT_PRIMARY),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        if (subtitleRes != null) {
+            val sub = softText(getString(subtitleRes), SoftUi.SUB_SIZE, SoftUi.TEXT_SECONDARY)
+            val subLp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            subLp.topMargin = SoftUi.dp(this, 2f)
+            titleCol.addView(sub, subLp)
+        }
+        header.addView(
+            titleCol,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+
+        val valueView = softText("", SoftUi.SUB_SIZE, SoftUi.TEXT_SECONDARY)
+        val valueLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
+        valueLp.leftMargin = SoftUi.dp(this, 8f)
+        header.addView(valueView, valueLp)
+
+        val resetView = softText(getString(R.string.settings_reset), SoftUi.SUB_SIZE, SoftUi.ACCENT)
+        resetView.setTextColor(getColorStateList(R.color.text_ios_reset))
+        resetView.id = resetId
+        resetView.gravity = Gravity.CENTER
+        resetView.setPadding(
+            SoftUi.dp(this, 8f),
+            SoftUi.dp(this, 4f),
+            SoftUi.dp(this, 8f),
+            SoftUi.dp(this, 4f),
+        )
+        resetView.isClickable = true
+        resetView.isFocusable = true
+        resetView.contentDescription = getString(R.string.settings_reset_item_a11y, titleText)
+        header.addView(
+            resetView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        column.addView(
+            header,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
+        val slider = CommitSlider(this, 0f, 0f, maxProgress.toFloat())
+        slider.setStep(1f)
+        slider.id = seekbarId
+        slider.contentDescription = titleText
+        val sliderLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
+        sliderLp.topMargin = SoftUi.dp(this, 2f)
+        column.addView(slider, sliderLp)
 
         fun updateLabel(override: Float?) {
             val effective = override?.takeUnless(isDefault)
-            resetAction.isEnabled = effective != null
+            resetView.isEnabled = effective != null
             valueView.text = formatLabel(effective)
         }
 
         val sync: (KeyboardSettings) -> Unit = { settings ->
             val override = readOverride(settings)?.takeUnless(isDefault)
-            seekBar.progress = toProgress(override)
+            slider.syncValue(toProgress(override).toFloat())
             updateLabel(override)
         }
         settingsSyncs += sync
 
-        var tracking = false
-        seekBar.setOnSeekBarChangeListener(
-            object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(
-                    seekBar: SeekBar,
-                    progress: Int,
-                    fromUser: Boolean,
-                ) {
-                    if (!fromUser) return
-                    val override = progressToOverride(progress)
-                    updateLabel(override)
-                    if (!tracking) {
-                        saveOverride(override)
-                        refreshResetAllState(settingsStore.load())
-                    }
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar) {
-                    tracking = true
-                }
-
-                override fun onStopTrackingTouch(seekBar: SeekBar) {
-                    tracking = false
-                    val override = progressToOverride(seekBar.progress)
-                    updateLabel(override)
-                    saveOverride(override)
-                    refreshResetAllState(settingsStore.load())
-                }
-            },
-        )
-        resetAction.setOnClickListener {
-            reset()
-            val updated = settingsStore.load()
-            sync(updated)
-            refreshResetAllState(updated)
+        slider.setOnChange { value ->
+            updateLabel(progressToOverride(value.roundToInt()))
         }
+        slider.onCommit = { value ->
+            val override = progressToOverride(value.roundToInt())
+            updateLabel(override)
+            saveOverride(override)
+            refreshResetAllState(settingsStore.load())
+        }
+        resetView.setOnClickListener {
+            reset()
+            syncSettingsUi()
+        }
+        return column
     }
+
+    // ------------------------------------------------------------------
+    // 状态同步
+    // ------------------------------------------------------------------
 
     private fun syncSettingsUi() {
         val settings = settingsStore.load()
@@ -453,10 +585,123 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
     }
 
     private fun refreshResetAllState(settings: KeyboardSettings) {
-        resetAllRow.isEnabled = IosScreenChrome.hasCustomizedKeyboardSettings(
-            context = this,
-            settings = settings,
-            isButtonNavigation = isButtonNavigation,
+        val row = resetAllRow ?: return
+        SoftUi.setRowEnabled(
+            row,
+            IosScreenChrome.hasCustomizedKeyboardSettings(
+                context = this,
+                settings = settings,
+                isButtonNavigation = isButtonNavigation,
+            ),
         )
+    }
+
+    private fun confirmResetAll() {
+        val current = settingsStore.load()
+        if (!IosScreenChrome.hasCustomizedKeyboardSettings(this, current, isButtonNavigation)) {
+            return
+        }
+        val anchor = resetAllRow ?: page
+        SoftUi.confirm(
+            anchor,
+            getString(R.string.settings_reset_all),
+            getString(R.string.settings_reset_all_confirm),
+            getString(R.string.settings_reset_all_positive),
+            getString(R.string.data_dialog_cancel),
+        ) {
+            settingsStore.resetKeyboardSettings()
+            syncSettingsUi()
+            Toast.makeText(this, R.string.settings_reset_all_done, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 小工具
+    // ------------------------------------------------------------------
+
+    private fun softText(text: CharSequence, sizeSp: Float, color: Int): TextView =
+        TextView(this).apply {
+            this.text = text
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+            setTextColor(color)
+        }
+
+    /** SoftUi.Row 的标题 TextView（ROW_TITLE_ID 由 Row 构造时打上）。 */
+    private fun rowTitleView(row: View): TextView? =
+        row.findViewById<TextView?>(SoftUi.ROW_TITLE_ID)
+
+    /** 无障碍语义：整行按可勾选开关朗读（G8）。 */
+    private fun markSwitchRowA11y(row: View) {
+        ViewCompat.setAccessibilityDelegate(
+            row,
+            object : AccessibilityDelegateCompat() {
+                override fun onInitializeAccessibilityNodeInfo(
+                    host: View,
+                    info: AccessibilityNodeInfoCompat,
+                ) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = "android.widget.Switch"
+                    info.isCheckable = true
+                    info.setChecked(
+                        if (SoftUi.findSwitchView(row)?.isChecked == true) {
+                            AccessibilityNodeInfoCompat.CHECKED_STATE_TRUE
+                        } else {
+                            AccessibilityNodeInfoCompat.CHECKED_STATE_FALSE
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    private fun addSliderToCard(card: Card, block: View): Card {
+        card.addView(
+            block,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        return card
+    }
+
+    /**
+     * 只在松手（ACTION_UP / ACTION_CANCEL）并且值有变化时回调 [onCommit]；
+     * 拖动过程中的值变化只走 [Slider.setOnChange]（用于刷新文案，不落盘）。
+     */
+    private class CommitSlider(
+        context: Context,
+        value: Float,
+        min: Float,
+        max: Float,
+    ) : Slider(context, value, min, max) {
+
+        var onCommit: ((Float) -> Unit)? = null
+        private var committed: Float = value
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val width = MeasureSpec.getSize(widthMeasureSpec)
+            setMeasuredDimension(width, SoftUi.dp(context, SoftUi.SWITCH_H))
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            val handled = super.onTouchEvent(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val current = value
+                    if (current != committed) {
+                        committed = current
+                        onCommit?.invoke(current)
+                    }
+                }
+            }
+            return handled
+        }
+
+        /** 由设置同步写回时使用：不触发 commit。 */
+        fun syncValue(v: Float) {
+            setValue(v)
+            committed = value
+        }
     }
 }

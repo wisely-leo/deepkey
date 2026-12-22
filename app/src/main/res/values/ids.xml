@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DeepKey: SoftUi 版键盘设置页在代码里给关键控件打上的 id。
+  原先这些 id 来自 activity_keyboard_settings.xml（已随 SoftUi 改版删除），
+  保留在 ids.xml 里以便 instrumentation 测试与自动化定位。
+-->
+<resources>
+    <item name="setting_key_sound_row" type="id" />
+    <item name="setting_haptic_feedback_row" type="id" />
+    <item name="setting_fuzzy_pinyin_row" type="id" />
+    <item name="setting_pinyin_correction_row" type="id" />
+    <item name="settings_reset_all_row" type="id" />
+    <item name="bottom_spacing_seekbar" type="id" />
+    <item name="bottom_spacing_reset" type="id" />
+    <item name="landscape_bottom_spacing_seekbar" type="id" />
+    <item name="landscape_bottom_spacing_reset" type="id" />
+    <item name="key_font_scale_seekbar" type="id" />
+    <item name="key_font_scale_reset" type="id" />
+    <item name="en_candidate_font_scale_seekbar" type="id" />
+    <item name="en_candidate_font_scale_reset" type="id" />
+    <item name="zh_candidate_font_scale_seekbar" type="id" />
+    <item name="zh_candidate_font_scale_reset" type="id" />
+
+    <!-- 主页（SetupActivity）：原先来自 activity_setup.xml，改 SoftUi 后在代码里打 id。 -->
+    <item name="brand_wordmark" type="id" />
+    <item name="brand_d_mark" type="id" />
+    <item name="brand_wordmark_tail" type="id" />
+    <item name="about_version_value" type="id" />
+    <item name="enable_keyboard" type="id" />
+    <item name="open_app_language" type="id" />
+    <item name="app_language_value" type="id" />
+    <item name="open_keyboards" type="id" />
+    <item name="keyboards_summary" type="id" />
+    <item name="open_keyboard_settings" type="id" />
+    <item name="keyboard_settings_summary" type="id" />
+    <item name="open_personal_data" type="id" />
+    <item name="personal_data_summary" type="id" />
+    <item name="open_wallpaper" type="id" />
+    <item name="wallpaper_summary" type="id" />
+    <item name="author_info" type="id" />
+    <item name="check_update_row" type="id" />
+    <item name="update_check_value" type="id" />
+    <item name="open_source_credits" type="id" />
+
+    <!-- 二级页（LicensesActivity / PersonalDataActivity）与旧弹层：原先来自 activity_ios_subpage.xml、
+         activity_personal_data.xml、dialog_*.xml、item_license_row.xml、view_ios_*.xml
+         （已随 SoftUi 改版删除），保留在 ids.xml 里以便 instrumentation 测试与自动化定位。 -->
+    <item name="subpage_root" type="id" />
+    <item name="subpage_back" type="id" />
+    <item name="subpage_title" type="id" />
+    <item name="subpage_sections" type="id" />
+    <item name="personal_data_content" type="id" />
+    <item name="data_english_row" type="id" />
+    <item name="data_english_value" type="id" />
+    <item name="data_chinese_row" type="id" />
+    <item name="data_chinese_value" type="id" />
+    <item name="data_emoji_row" type="id" />
+    <item name="data_emoji_value" type="id" />
+    <item name="data_kaomoji_row" type="id" />
+    <item name="data_kaomoji_value" type="id" />
+    <item name="data_clipboard_row" type="id" />
+    <item name="data_clipboard_value" type="id" />
+    <item name="data_clear_all_row" type="id" />
+    <item name="license_item_title" type="id" />
+    <item name="license_item_badge" type="id" />
+    <item name="license_item_desc" type="id" />
+    <item name="sheet_dialog_title" type="id" />
+    <item name="sheet_dialog_subtitle" type="id" />
+    <item name="sheet_dialog_close" type="id" />
+    <item name="author_info_card" type="id" />
+    <item name="author_row_name" type="id" />
+    <item name="author_row_email" type="id" />
+    <item name="author_row_github" type="id" />
+    <item name="author_row_fork_name" type="id" />
+    <item name="author_row_fork_repo" type="id" />
+    <item name="author_row_bilibili" type="id" />
+    <item name="author_row_note" type="id" />
+    <item name="author_value_name" type="id" />
+    <item name="author_value_email" type="id" />
+    <item name="author_value_github" type="id" />
+    <item name="author_value_fork_name" type="id" />
+    <item name="author_value_fork_repo" type="id" />
+    <item name="author_value_bilibili" type="id" />
+    <item name="author_value_note" type="id" />
+    <item name="option_sheet_options_container" type="id" />
+    <item name="detail_body" type="id" />
+    <item name="detail_footer" type="id" />
+    <item name="detail_clear_button" type="id" />
+    <item name="confirm_title" type="id" />
+    <item name="confirm_message" type="id" />
+    <item name="confirm_cancel" type="id" />
+    <item name="confirm_positive" type="id" />
+    <item name="viewer_body" type="id" />
+    <item name="viewer_action" type="id" />
+</resources>

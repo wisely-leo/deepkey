@@ -4,12 +4,11 @@ import android.app.LocaleManager
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.LocaleList
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.SeekBar
 import android.widget.TextView
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -24,14 +23,21 @@ import com.copydeep.deepkey.ui.chrome.AppLanguageDialog
 import com.copydeep.deepkey.ui.chrome.AppLanguageManager
 import com.copydeep.deepkey.ui.chrome.AuthorInfoDialog
 import com.copydeep.deepkey.ui.chrome.IosScreenChrome
+import com.copydeep.deepkey.ui.chrome.SoftUiDialogs
 import com.copydeep.deepkey.ui.chrome.KeyboardLanguagesDialog
+import com.copydeep.deepkey.ui.chrome.Wallpapers
 import com.copydeep.deepkey.ui.data.PersonalDataDetailDialog
 import com.copydeep.deepkey.ui.data.PersonalDataFormatter
+import io.github.wiselyleo.softui.Card
+import io.github.wiselyleo.softui.Slider
+import io.github.wiselyleo.softui.StaticGlass
 import java.util.Locale
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,6 +75,15 @@ class SetupUiScreensTest {
                     assertNotNull(activity.findViewById<View>(R.id.author_info))
                     assertNotNull(activity.findViewById<View>(R.id.open_source_credits))
                     assertNotNull(activity.findViewById<View>(R.id.enable_keyboard))
+                    assertNotNull(activity.findViewById<View>(R.id.open_wallpaper))
+                    val wallpaperSummary = activity.findViewById<TextView>(R.id.wallpaper_summary)
+                    assertNotNull(wallpaperSummary)
+                    assertTrue(
+                        wallpaperSummary.text.toString() in setOf(
+                            activity.getString(R.string.wallpaper_badge_default),
+                            activity.getString(R.string.wallpaper_badge_custom),
+                        ),
+                    )
                     val keyboardsRow = activity.findViewById<View>(R.id.open_keyboards)
                     val keyboardRow = activity.findViewById<View>(R.id.open_keyboard_settings)
                     val languageRow = activity.findViewById<View>(R.id.open_app_language)
@@ -204,6 +219,7 @@ class SetupUiScreensTest {
             "opencc-Apache-2.0.txt",
             "rime-ice-GPL-3.0.txt",
             "rime-predict-zh-GPL-3.0.txt",
+            "softui-GPL-3.0.txt",
             "tatoeba-CC-BY-2.0.txt",
             "unicode-data-license.txt",
             "wmkeyboard-MIT.txt",
@@ -225,7 +241,7 @@ class SetupUiScreensTest {
                     assertTrue("empty license asset $fileName", content.trim().length > 50)
                 }
 
-                val dialog = IosScreenChrome.showIosTextViewerDialog(
+                val dialog = SoftUiDialogs.textViewer(
                     context = activity,
                     title = activity.getString(R.string.license_item_librime_title),
                     subtitle = "BSD-3-Clause · assets/licenses/librime-BSD-3-Clause.txt",
@@ -249,28 +265,25 @@ class SetupUiScreensTest {
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
         val store = KeyboardSettingsStore(appContext)
         val snapshot = store.load()
-
         try {
+            store.resetKeyboardSettings()
             ActivityScenario.launch(KeyboardSettingsActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
+                    val title = activity.window.decorView.findViewWithTag<TextView>("softui:title")
+                    assertNotNull(title)
                     assertEquals(
                         activity.getString(R.string.keyboard_settings_title),
-                        activity.findViewById<TextView>(R.id.subpage_title).text.toString(),
+                        title.text.toString(),
                     )
-                    assertNotNull(activity.findViewById<SeekBar>(R.id.bottom_spacing_seekbar))
-                    assertNotNull(activity.findViewById<SeekBar>(R.id.landscape_bottom_spacing_seekbar))
-
+                    assertNotNull(activity.findViewById<Slider>(R.id.bottom_spacing_seekbar))
+                    assertNotNull(activity.findViewById<Slider>(R.id.landscape_bottom_spacing_seekbar))
                     val keyScaleReset = activity.findViewById<View>(R.id.key_font_scale_reset)
-                    store.resetKeyboardSettings()
-                    keyScaleReset.performClick()
                     assertFalse(keyScaleReset.isEnabled)
-
                     val soundRow = activity.findViewById<View>(R.id.setting_key_sound_row)
                     val hapticRow = activity.findViewById<View>(R.id.setting_haptic_feedback_row)
                     val fuzzyPinyinRow = activity.findViewById<View>(R.id.setting_fuzzy_pinyin_row)
                     val pinyinCorrectionRow = activity.findViewById<View>(R.id.setting_pinyin_correction_row)
                     val resetAllRow = activity.findViewById<View>(R.id.settings_reset_all_row)
-
                     soundRow.performClick()
                     assertTrue(store.load().keySoundEnabled)
                     assertTrue(resetAllRow.isEnabled)
@@ -280,26 +293,23 @@ class SetupUiScreensTest {
                     assertFalse(store.load().fuzzyPinyinEnabled)
                     pinyinCorrectionRow.performClick()
                     assertFalse(store.load().pinyinCorrectionEnabled)
-
                     // Restore feedback/feature toggles back to default before verifying slider reset clears resetAllRow.
                     soundRow.performClick()
                     hapticRow.performClick()
                     fuzzyPinyinRow.performClick()
                     pinyinCorrectionRow.performClick()
                     assertFalse(resetAllRow.isEnabled)
-
                     store.saveKeyFontScale(1.15f)
                 }
-                scenario.moveToState(Lifecycle.State.STARTED)
-                scenario.moveToState(Lifecycle.State.RESUMED)
+                scenario.recreate()
                 scenario.onActivity { activity ->
-                    val keyScaleBar = activity.findViewById<SeekBar>(R.id.key_font_scale_seekbar)
+                    val keyScaleBar = activity.findViewById<Slider>(R.id.key_font_scale_seekbar)
                     val keyScaleReset = activity.findViewById<View>(R.id.key_font_scale_reset)
                     val resetAllRow = activity.findViewById<View>(R.id.settings_reset_all_row)
 
                     assertTrue(keyScaleReset.isEnabled)
                     assertTrue(resetAllRow.isEnabled)
-                    assertEquals(7, keyScaleBar.progress)
+                    assertEquals(7, keyScaleBar.value.roundToInt())
 
                     keyScaleReset.performClick()
                     assertFalse(keyScaleReset.isEnabled)
@@ -365,12 +375,12 @@ class SetupUiScreensTest {
                 try {
                     val populatedDialogs = dialogs.drop(5)
                     for ((index, dialog) in populatedDialogs.withIndex()) {
-                        val footer = dialog.findViewById<View>(R.id.detail_footer)
+                        val clearButton = dialog.findViewById<View>(R.id.detail_clear_button)
                         val body = dialog.findViewById<ViewGroup>(R.id.detail_body)
-                        assertEquals("footer visible for populated card #$index", View.VISIBLE, footer.visibility)
+                        assertNotNull("clear action present for card #$index", clearButton)
                         assertTrue("body children present for card #$index", body.childCount > 0)
 
-                        val root = dialog.window?.decorView
+                        val root = dialog.overlayView
                         assertNotNull(root)
                         root!!.measure(
                             View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.AT_MOST),
@@ -380,11 +390,14 @@ class SetupUiScreensTest {
                         assertTrue("measured height > 0 for card #$index", root.measuredHeight > 0)
                     }
                     for (emptyDialog in dialogs.take(5)) {
-                        assertEquals(View.GONE, emptyDialog.findViewById<View>(R.id.detail_footer).visibility)
+                        assertNull(
+                            "no clear action for empty card",
+                            emptyDialog.findViewById<View>(R.id.detail_clear_button),
+                        )
                     }
 
                     var confirmed = false
-                    val confirmDialog = IosScreenChrome.showIosConfirmDialog(
+                    val confirmDialog = SoftUiDialogs.confirm(
                         context = activity,
                         titleRes = R.string.data_clear_all_title,
                         messageRes = R.string.data_clear_all_confirm,
@@ -431,6 +444,8 @@ class SetupUiScreensTest {
             R.string.app_language_title,
             R.string.license_item_deepkey_desc,
             R.string.data_chinese_safe_note,
+            R.string.wallpaper_title,
+            R.string.wallpaper_dialog_subtitle,
         )
         for (resId in translatedIds) {
             val enText = enContext.getString(resId)
@@ -479,7 +494,7 @@ class SetupUiScreensTest {
                 scenario.onActivity { activity ->
                     assertEquals(
                         "Enable Keyboard",
-                        activity.findViewById<Button>(R.id.enable_keyboard).text.toString(),
+                        activity.findViewById<TextView>(R.id.enable_keyboard).text.toString(),
                     )
                     assertEquals(
                         "English",
@@ -494,7 +509,7 @@ class SetupUiScreensTest {
                 scenario.onActivity { activity ->
                     assertEquals(
                         "启用键盘",
-                        activity.findViewById<Button>(R.id.enable_keyboard).text.toString(),
+                        activity.findViewById<TextView>(R.id.enable_keyboard).text.toString(),
                     )
                     assertEquals(
                         "简体中文",
@@ -506,6 +521,74 @@ class SetupUiScreensTest {
             applyAppLanguageForTest(appContext, original)
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         }
+    }
+
+    /**
+     * 首页卡片样式：未设置壁纸时保持不透明的圆角底色；设置壁纸后所有 Card
+     * 换成 SoftUi 毛玻璃（去掉底色，底层插入 StaticGlass）。
+     */
+    @Test
+    fun homeCardsSwitchToSoftUiGlassWhenWallpaperIsSet() {
+        val appContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val previous = Wallpapers.current(appContext)?.copy(Bitmap.Config.ARGB_8888, false)
+        try {
+            Wallpapers.clear(appContext)
+            ActivityScenario.launch(SetupActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val cards = collectCards(activity.window.decorView)
+                    assertTrue("expected home cards to exist", cards.size >= 4)
+                    for (card in cards) {
+                        assertNotNull("plain card keeps its solid fill", card.background)
+                        assertNull("plain card has no glass layer", card.glassLayer())
+                    }
+                }
+            }
+
+            Wallpapers.set(
+                appContext,
+                Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888),
+            )
+            ActivityScenario.launch(SetupActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val cards = collectCards(activity.window.decorView)
+                    assertTrue("expected home cards to exist", cards.size >= 4)
+                    for (card in cards) {
+                        assertNull("glass card drops its solid fill", card.background)
+                        assertNotNull("glass card has a StaticGlass layer", card.glassLayer())
+                    }
+                }
+            }
+        } finally {
+            if (previous != null) {
+                Wallpapers.set(appContext, previous)
+            } else {
+                Wallpapers.clear(appContext)
+            }
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    private fun collectCards(root: View): List<Card> {
+        val out = ArrayList<Card>()
+        fun walk(v: View) {
+            if (v is Card) {
+                out.add(v)
+                return
+            }
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+        }
+        walk(root)
+        return out
+    }
+
+    private fun Card.glassLayer(): StaticGlass? {
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child is StaticGlass) return child
+        }
+        return null
     }
 
     private fun applyAppLanguageForTest(context: android.content.Context, language: AppLanguage) {

@@ -1,7 +1,6 @@
 package com.copydeep.deepkey.ui.chrome
 
-import android.app.Activity
-import android.app.Dialog
+import android.view.View
 import androidx.annotation.StringRes
 import com.copydeep.deepkey.R
 import com.copydeep.deepkey.ime.KeyboardSettingsStore
@@ -12,6 +11,8 @@ import com.copydeep.deepkey.keyboard.style.KeyboardLayoutMode
  * the existing keys; [FULLSCREEN] mirrors the iOS fullscreen layout (emoji
  * key plus bare globe / dismiss icons in the bottom accessory strip) and is
  * ignored by the T9 pack.
+ *
+ * <p>DeepKey: 弹层改为 SoftUi 单选面板（软 UI 版本），业务逻辑不变。
  */
 internal object KeyboardLayoutDialog {
     private class Option(
@@ -36,29 +37,28 @@ internal object KeyboardLayoutDialog {
     @StringRes
     fun titleResOf(mode: KeyboardLayoutMode): Int = optionFor(mode).titleRes
 
-    fun show(
-        activity: Activity,
+    /** SoftUi 单选面板；选中一项即保存并关闭。 */
+    fun showSoftUi(
+        anchor: View,
         onChanged: (() -> Unit)? = null,
-    ): Dialog {
-        val store = KeyboardSettingsStore(activity)
+    ) {
+        val context = anchor.context
+        val store = KeyboardSettingsStore(context)
         val current = store.load().keyboardLayoutMode
-        return IosOptionSheetDialog.show(
-            activity = activity,
-            titleRes = R.string.keyboard_layout_title,
-            subtitleRes = R.string.keyboard_layout_dialog_sub,
-            mode = IosOptionSheetDialog.SelectionMode.SINGLE,
+        SoftUiChoicePanel.show(
+            anchor = anchor,
+            title = context.getString(R.string.keyboard_layout_title),
+            subtitle = context.getString(R.string.keyboard_layout_dialog_sub),
             options = OPTIONS.map { option ->
-                IosOptionSheetDialog.OptionSpec(
-                    titleRes = option.titleRes,
-                    isChecked = { option.mode == current },
-                    subtitleRes = option.subtitleRes,
-                    onClick = { dialog, sync ->
-                        store.saveKeyboardLayoutMode(option.mode)
-                        sync()
-                        onChanged?.invoke()
-                        dialog.dismiss()
-                    },
+                SoftUiChoiceOption(
+                    title = context.getString(option.titleRes),
+                    subtitle = context.getString(option.subtitleRes),
+                    checked = option.mode == current,
                 )
+            },
+            onPick = { index ->
+                store.saveKeyboardLayoutMode(OPTIONS[index].mode)
+                onChanged?.invoke()
             },
         )
     }
