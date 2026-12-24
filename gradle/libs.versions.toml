@@ -1,8 +1,8 @@
 [versions]
 # Single source of truth for app identity, Android SDK, and JVM targets.
 # Referenced by app/build.gradle.kts, tools/build_apk.py, and tools/rime/build_android.py.
-appVersionCode = "16"
-appVersionName = "1.4.0.4"
+appVersionCode = "17"
+appVersionName = "1.4.0.5"
 compileSdk = "37"
 targetSdk = "36"
 minSdk = "28"
