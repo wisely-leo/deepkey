@@ -17,7 +17,13 @@ import java.util.WeakHashMap;
 final class GlassSync {
     static final int[] LOC1 = new int[2], LOC2 = new int[2];
     private static final ArrayList<WeakReference<GlassView>> VIEWS = new ArrayList<>();
+    /** 注册去重（O(1)）：原来每次注册都线性扫一遍 VIEWS，开启「全部控件毛玻璃」时是 O(N²)。 */
+    private static final WeakHashMap<GlassView, Boolean> REGISTERED = new WeakHashMap<>();
+    /** 毛玻璃文字（FxText）：滚动 / 刷新时同样要实时重采样背后的模糊背景。 */
+    private static final ArrayList<WeakReference<FxText>> TEXTS = new ArrayList<>();
+    private static final WeakHashMap<FxText, Boolean> TEXT_REGISTERED = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> WATCHED = new WeakHashMap<>();
+    private static final android.graphics.Rect TMP_RECT = new android.graphics.Rect();
     /**
      * 每个滚动容器（ScrollView）各自挂一份滚动监听。
      * 旧实现是全局只挂一个（hooked / hookedTvo）：系统深浅色切换时多个 Activity 同时
@@ -42,11 +48,16 @@ final class GlassSync {
 
     private GlassSync() {}
     static void register(GlassView v) {
+        if (v == null) return;
+        if (REGISTERED.put(v, Boolean.TRUE) != null) return;
         prune();
-        for (WeakReference<GlassView> r : VIEWS) {
-            if (r.get() == v) return;
-        }
         VIEWS.add(new WeakReference<>(v));
+    }
+    static void registerText(FxText t) {
+        if (t == null) return;
+        if (TEXT_REGISTERED.put(t, Boolean.TRUE) != null) return;
+        prune();
+        TEXTS.add(new WeakReference<>(t));
     }
     static void attach(final View sc) {
         if (sc == null) return;
@@ -78,9 +89,11 @@ final class GlassSync {
         };
         tvo.addOnScrollChangedListener(l);
         HOOKS.put(sc, new Hook(tvo, l));
-        SoftUi.diag("滚动监听挂载: sv@" + Integer.toHexString(System.identityHashCode(sc))
-                + " tvo@" + Integer.toHexString(System.identityHashCode(tvo))
-                + " 监听数=" + HOOKS.size());
+        if (SoftUi.diagEnabled()) {
+            SoftUi.diag("滚动监听挂载: sv@" + Integer.toHexString(System.identityHashCode(sc))
+                    + " tvo@" + Integer.toHexString(System.identityHashCode(tvo))
+                    + " 监听数=" + HOOKS.size());
+        }
     }
     static void unhook(final View sc) {
         if (sc == null) return;
@@ -112,10 +125,19 @@ final class GlassSync {
             GlassView v = VIEWS.get(i).get();
             if (v == null || !v.isAttachedToWindow()) continue;
             if (!v.isShown()) continue;
+            // 滚动出可视区的玻璃层不需要跟着滚动刷新（滚回来时下一帧滚动回调会补上）
+            if (!v.getGlobalVisibleRect(TMP_RECT)) continue;
             v.onTick();
             alive++;
         }
-        if (ticks <= 3 || ticks % 120 == 0) {
+        for (int i = 0; i < TEXTS.size(); i++) {
+            FxText t = TEXTS.get(i).get();
+            if (t == null || !t.isAttachedToWindow()) continue;
+            if (!t.isShown()) continue;
+            if (!t.getGlobalVisibleRect(TMP_RECT)) continue;
+            t.onGlassTick(false);
+        }
+        if (SoftUi.diagEnabled() && (ticks <= 3 || ticks % 120 == 0)) {
             SoftUi.diag("tick#" + ticks + " 层数=" + alive + " 监听数=" + HOOKS.size());
         }
     }
@@ -124,12 +146,20 @@ final class GlassSync {
         for (int i = 0; i < VIEWS.size(); i++) {
             GlassView v = VIEWS.get(i).get();
             if (v == null || !v.isAttachedToWindow()) continue;
-            v.doTick();
+            v.doTick(true);
+        }
+        for (int i = 0; i < TEXTS.size(); i++) {
+            FxText t = TEXTS.get(i).get();
+            if (t == null || !t.isAttachedToWindow()) continue;
+            t.onGlassTick(true);
         }
     }
     private static void prune() {
         for (int i = VIEWS.size() - 1; i >= 0; i--) {
             if (VIEWS.get(i).get() == null) VIEWS.remove(i);
+        }
+        for (int i = TEXTS.size() - 1; i >= 0; i--) {
+            if (TEXTS.get(i).get() == null) TEXTS.remove(i);
         }
     }
 }

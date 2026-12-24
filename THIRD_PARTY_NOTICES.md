@@ -12,6 +12,13 @@ DeepKey strips duplicate `META-INF/AL2.0` files during APK packaging and bundles
 | [AndroidX Core KTX](https://developer.android.com/jetpack/androidx/releases/core) (`androidx.core:core-ktx`) | 1.19.1 | Apache-2.0 | `app/src/main/assets/licenses/apache-2.0.txt` |
 | [Kotlin Standard Library](https://github.com/JetBrains/kotlin) (`kotlin-stdlib`) | Managed by AGP / Kotlin | Apache-2.0 | `app/src/main/assets/licenses/apache-2.0.txt` |
 
+## Vendored UI Component Library
+DeepKey embeds the UI layer of [SoftUi](https://github.com/wisely-leo/SoftUi) as source under `app/src/main/java/io/github/wiselyleo/softui/` (the library's `settings/` business layer is excluded so only UI components ship):
+
+| Component | Version / Pin | License | License File |
+|---|---|---|---|
+| [SoftUi](https://github.com/wisely-leo/SoftUi) | v1.3.26 (vendored source, UI layer only) | GPL-3.0-or-later | `app/src/main/assets/licenses/softui-GPL-3.0.txt` |
+
 ## Native Chinese Input Engine
 
 The JNI bridge under `native/rime/` is adapted from [wasi-master/wmkeyboard](https://github.com/wasi-master/wmkeyboard) (`native/librime-jni`, MIT License; see `native/rime/NOTICE.md`, `native/rime/LICENSE-wmkeyboard-MIT.txt`, and `app/src/main/assets/licenses/wmkeyboard-MIT.txt`).

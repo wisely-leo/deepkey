@@ -41,6 +41,8 @@ public class Card extends android.widget.FrameLayout {
     }
 
     public void refreshPressGroup() {
+        // 已经同步刷新过：取消排队中的那次重复刷新（卡片构建时 addView 会 post，card() 之后又会同步刷新一次）
+        pressGroupScheduled = false;
         java.util.List<View> rows = new java.util.ArrayList<>();
         collectRows(inner, rows);
         final int m = rows.size();
@@ -117,6 +119,7 @@ public class Card extends android.widget.FrameLayout {
         pressGroupScheduled = true;
         post(new Runnable() {
             @Override public void run() {
+                if (!pressGroupScheduled) return; // 期间已经同步刷新过
                 pressGroupScheduled = false;
                 refreshPressGroup();
             }

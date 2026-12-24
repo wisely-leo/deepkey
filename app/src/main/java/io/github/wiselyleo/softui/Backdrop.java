@@ -39,7 +39,7 @@ final class Backdrop {
     static int screenW, screenH;
     private Backdrop() {}
     static void setSource(android.graphics.Bitmap b, View anchorView) {
-        if (src != b) {
+        if (src != b && SoftUi.diagEnabled()) {
             SoftUi.diag("壁纸登记: " + (b == null ? "null"
                     : b.getWidth() + "x" + b.getHeight()
                       + " id=" + Integer.toHexString(System.identityHashCode(b))));

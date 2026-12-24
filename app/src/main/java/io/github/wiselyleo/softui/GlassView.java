@@ -61,7 +61,7 @@ public abstract class GlassView extends android.widget.FrameLayout {
     }
     private void applyNativeBlur() {
         if (android.os.Build.VERSION.SDK_INT < 31) {
-            SoftUi.diag("API<31：系统无 RenderEffect，玻璃层降级为不模糊");
+            if (diagEnabled()) SoftUi.diag("API<31：系统无 RenderEffect，玻璃层降级为不模糊");
             return;
         }
         float px = Math.max(0.1f, dp(getContext(), radiusDp));
@@ -69,15 +69,17 @@ public abstract class GlassView extends android.widget.FrameLayout {
             painter.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
                     px, px, android.graphics.Shader.TileMode.CLAMP));
         } catch (Throwable t) {
-            SoftUi.diag("setRenderEffect 失败: " + t);
+            if (diagEnabled()) SoftUi.diag("setRenderEffect 失败: " + t);
         }
     }
     public void start() {
         if (started) return;
         started = true;
-        SoftUi.diag("玻璃层启动: " + getClass().getSimpleName()
-                + " r=" + radiusDp + "dp corner=" + cornerDp
-                + " 原生模糊=" + (android.os.Build.VERSION.SDK_INT >= 31));
+        if (diagEnabled()) {
+            SoftUi.diag("玻璃层启动: " + getClass().getSimpleName()
+                    + " r=" + radiusDp + "dp corner=" + cornerDp
+                    + " 原生模糊=" + (android.os.Build.VERSION.SDK_INT >= 31));
+        }
         final Runnable bind = () -> {
             View sc = scrollSource();
             GlassSync.register(this);
@@ -124,8 +126,58 @@ public abstract class GlassView extends android.widget.FrameLayout {
             }
         } catch (Throwable ignored) {}
     }
-    final void doTick() {
+    private long lastTickSig = Long.MIN_VALUE;
+    /** 重绘判据：默认只由壁纸采样偏移与自身尺寸决定；LiveGlass 额外把内容滚动/位置算进去。 */
+    long tickSignature() {
+        long fp = 1125899906842597L;
+        fp = fp * 31 + System.identityHashCode(Backdrop.src);
+        fp = fp * 31 + relX;
+        fp = fp * 31 + relY;
+        fp = fp * 31 + getWidth();
+        fp = fp * 31 + getHeight();
+        return fp;
+    }
+    final void doTick() { doTick(false); }
+    /** 上一次真正重绘的时间（uptimeMillis），用于按模糊半径限制采样帧率。 */
+    private long lastTickUptime = -1L;
+    private boolean trailingTickPending;
+    private final Runnable trailingTick = new Runnable() {
+        @Override public void run() {
+            trailingTickPending = false;
+            doTick(false);
+        }
+    };
+    /**
+     * 位置/内容没变时不 invalidate：滚动回调、全局 refresh、布局变化都会打到每一层玻璃，
+     * 无条件重绘会让首帧（以及开启「全部控件毛玻璃」后的首次 refresh）把所有玻璃层再画一遍。
+     * force=true 用于主题/壁纸等外部状态变化需要强制重绘的场景。
+     *
+     * <p>模糊半径 >50dp 后按 {@link GlassRate} 逐步降低采样帧率（最低 30fps），
+     * 被降帧挡下的重绘会合并成一次延迟 tick，保证最终状态仍会画出来；
+     * 预测返回跟手动画期间不限帧（例外）。</p>
+     */
+    final void doTick(boolean force) {
         cacheLocation();
+        long sig = tickSignature();
+        if (!force && sig == lastTickSig) return;
+        final long now = android.os.SystemClock.uptimeMillis();
+        final long interval = force ? 0L : GlassRate.sampleIntervalMs(radiusDp);
+        if (!force && !GlassRate.predictiveBackActive()
+                && interval > 0L && lastTickUptime >= 0L
+                && now - lastTickUptime < interval) {
+            // 降帧：合并到下一个采样时机再画
+            if (!trailingTickPending) {
+                trailingTickPending = true;
+                postDelayed(trailingTick, interval - (now - lastTickUptime));
+            }
+            return;
+        }
+        if (trailingTickPending) {
+            trailingTickPending = false;
+            removeCallbacks(trailingTick);
+        }
+        lastTickUptime = now;
+        lastTickSig = sig;
         painter.invalidate();
     }
     void onTick() { doTick(); }
