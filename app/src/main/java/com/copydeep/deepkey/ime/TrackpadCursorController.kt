@@ -37,6 +37,8 @@ internal class TrackpadCursorController(
         val trackpadCursorEnabled: Boolean
         /** Editor caret offset, or -1 when unknown. */
         val cursorIndex: Int
+        /** True while the editor reports a non-collapsed selection. */
+        val hasSelection: Boolean
         /** View that hosts the preview overlay, or null before the keyboard exists. */
         val overlayHost: View?
         /** Accent colour for the preview cursor. */
@@ -85,6 +87,12 @@ internal class TrackpadCursorController(
         var referenceX = 0f
         var referenceY = 0f
         var moved = false
+        /**
+         * True while a selection the editor held when the gesture started has
+         * not been collapsed yet. Any movement of the preview cursor ends the
+         * selection immediately.
+         */
+        var selectionPending = false
         /** Last offset the direct (non-overlay) drag already applied. */
         var lastAppliedOffset = -1
         /** Pending API34 answer timeout for this drag. */
@@ -144,6 +152,7 @@ internal class TrackpadCursorController(
         val density = host.overlayHost?.resources?.displayMetrics?.density ?: 1f
         val current = Session(mode, density)
         session = current
+        current.selectionPending = host.hasSelection
         lastAnchor?.let { attachAnchor(current, PreviewCursorAnchor(it)) }
         if (!requestTextBounds(current)) {
             fallbackToNative(current)
@@ -212,6 +221,7 @@ internal class TrackpadCursorController(
             current.trendX = 0
         }
         if (dx != 0f || dy != 0f) current.moved = true
+        if (current.moved) dropSelectionOnMove(current)
         if (current.mode == TrackpadDragMode.PREVIEW) {
             updatePreviewPosition(current)
         } else {
@@ -219,6 +229,24 @@ internal class TrackpadCursorController(
         }
         updateEdgeScroll(current)
         return true
+    }
+
+    /**
+     * Moving the preview cursor ends a selection the editor held when the
+     * gesture started: the selection collapses into a caret at the offset the
+     * cursor currently points at, so the editor stops selecting as soon as the
+     * cursor moves instead of keeping the selection until release.
+     *
+     * Only the overlay mode needs this extra write: [TrackpadDragMode.DIRECT]
+     * already feeds every sample through [Host.applyOffset], whose drop
+     * collapses the selection on the way to the new caret.
+     */
+    private fun dropSelectionOnMove(current: Session) {
+        if (!current.selectionPending || current.mode != TrackpadDragMode.PREVIEW) return
+        val offset = current.locateAtDrag() ?: return
+        val anchor = current.anchor ?: return
+        current.selectionPending = false
+        host.applyOffset(anchor, offset, refresh = false)
     }
 
     fun onStopped() {
@@ -230,18 +258,27 @@ internal class TrackpadCursorController(
         current.scrollDirection = null
         session = null
         cancelFallback(current)
-        current.popup?.hide()
-        current.popup = null
-        val offset = if (useActualCaret) {
-            host.cursorIndex.takeIf { it >= 0 } ?: current.locateAtDrag()
-        } else if (current.moved) {
-            current.locateAtDrag()
-        } else {
-            null
+        val insertion = if (useActualCaret) null else current.locateInsertion()
+        val offset = when {
+            useActualCaret -> host.cursorIndex.takeIf { it >= 0 } ?: current.locateAtDrag()
+            current.moved -> insertion?.offset
+            else -> null
         }
-        val anchor = current.anchor ?: return
-        if (offset == null) return
+        val popup = current.popup
+        current.popup = null
+        val anchor = current.anchor
+        if (offset == null || anchor == null) {
+            popup?.hide()
+            return
+        }
         host.applyOffset(anchor, offset, refresh = true)
+        // The overlay cursor glides onto the caret slot it lands on, so the
+        // hand-off to the editor's own caret reads as one continuous move.
+        if (insertion != null && insertion.offset == offset) {
+            popup?.settleTo(insertion.x, insertion.top, insertion.bottom)
+        } else {
+            popup?.hide()
+        }
     }
 
     /** Drops the gesture without landing it (input view or session change). */
@@ -272,6 +309,15 @@ internal class TrackpadCursorController(
         current.startCenterY = (marker.top + marker.bottom) / 2f
         current.markerTop = marker.top
         current.markerBottom = marker.bottom
+        // Editors put the insertion marker at `selectionStart`, so a live
+        // selection (select-all especially) can report it far outside the
+        // visible text box. Starting the drag from inside the box keeps the
+        // cursor movable instead of pinned to the clamped box edge until the
+        // finger has travelled the whole off-screen gap.
+        anchor.editorBox?.takeIf { it.isValid }?.let { box ->
+            current.startX = box.clampX(current.startX)
+            current.startCenterY = box.clampY(current.startCenterY)
+        }
         current.dragX = current.startX
         current.dragCenterY = current.startCenterY
         current.hasGeometry = true
@@ -281,7 +327,12 @@ internal class TrackpadCursorController(
     private fun showOverlay(current: Session) {
         val view = host.overlayHost ?: return
         val popup = PreviewCursorPopup(view)
-        popup.show(current.startX, current.markerTop, current.markerBottom, host.accentColor)
+        val height = (current.markerBottom - current.markerTop).coerceAtLeast(1f)
+        val box = current.textBox()
+        val x = box?.clampX(current.dragX) ?: current.dragX
+        val top = box?.clampBarTop(current.dragCenterY, height)
+            ?: (current.dragCenterY - height / 2f)
+        popup.show(x, top, top + height, host.accentColor)
         current.popup = popup
     }
 

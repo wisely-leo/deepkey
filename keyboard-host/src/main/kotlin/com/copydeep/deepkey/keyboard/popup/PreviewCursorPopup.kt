@@ -6,7 +6,11 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.view.View
+import android.view.animation.PathInterpolator
+import com.copydeep.deepkey.keyboard.core.FloatValueAnimator
+import com.copydeep.deepkey.keyboard.core.PreviewCursorSettle
 import kotlin.math.floor
+import kotlin.math.hypot
 
 /**
  * Draws the input method's own preview cursor in a full-screen, non-touchable
@@ -25,8 +29,14 @@ class PreviewCursorPopup(private val host: View) {
     private var showing = false
     private var color = 0
     private val cursorWidth = CURSOR_WIDTH_DP * host.resources.displayMetrics.density
+    /** M3 emphasized decelerate: fast lift-off, long soft landing, no overshoot. */
+    private val settleAnimator = FloatValueAnimator(
+        interpolator = PathInterpolator(0.05f, 0.7f, 0.1f, 1f),
+        snapEpsilon = FloatValueAnimator.NORMALIZED_EPSILON,
+    )
 
     fun show(x: Float, top: Float, bottom: Float, color: Int) {
+        settleAnimator.cancel()
         this.color = color
         contentView.updateCursor(x, top, bottom, cursorWidth, color)
         if (overlay.isShowing) return
@@ -37,14 +47,52 @@ class PreviewCursorPopup(private val host: View) {
     }
 
     fun move(x: Float, top: Float, bottom: Float) {
+        settleAnimator.cancel()
         contentView.updateCursor(x, top, bottom, cursorWidth, color)
     }
 
     fun hide() {
+        settleAnimator.cancel()
         if (!showing && !overlay.isShowing) return
         contentView.clearCursor()
         overlay.dismiss()
         showing = false
+    }
+
+    /**
+     * Hands the cursor back to the editor when the finger lifts: glides from
+     * wherever the drag left the bar onto the caret slot the drop lands on,
+     * easing out over a distance-aware duration and fading out while it docks,
+     * then hides the overlay. [targetX] is the slot's centre, [targetTop] and
+     * [targetBottom] are the target line's top and bottom in screen pixels.
+     */
+    fun settleTo(targetX: Float, targetTop: Float, targetBottom: Float) {
+        val from = contentView.cursorSlot()
+        if (from == null) {
+            hide()
+            return
+        }
+        val density = host.resources.displayMetrics.density
+        val distance = hypot(
+            targetX - from.x,
+            (targetTop + targetBottom) / 2f - (from.top + from.bottom) / 2f,
+        )
+        settleAnimator.animate(
+            from = 0f,
+            to = 1f,
+            durationMs = PreviewCursorSettle.durationMs(distance, density),
+            onUpdate = { progress ->
+                contentView.updateCursor(
+                    x = PreviewCursorSettle.mix(from.x, targetX, progress),
+                    top = PreviewCursorSettle.mix(from.top, targetTop, progress),
+                    bottom = PreviewCursorSettle.mix(from.bottom, targetBottom, progress),
+                    widthPx = cursorWidth,
+                    color = color,
+                    alpha = PreviewCursorSettle.alpha(progress),
+                )
+            },
+            onEnd = { hide() },
+        )
     }
 
     /**
@@ -71,6 +119,13 @@ class PreviewCursorPopup(private val host: View) {
     }
 }
 
+/** Screen-space position and height of the bar, read once when a settle starts. */
+private class CursorSlot(
+    val x: Float,
+    val top: Float,
+    val bottom: Float,
+)
+
 private class PreviewCursorView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val previousRect = RectF()
@@ -82,6 +137,8 @@ private class PreviewCursorView(context: Context) : View(context) {
     private var top = 0f
     private var bottom = 0f
     private var halfWidth = 0f
+    private var color = 0
+    private var alpha = PreviewCursorSettle.FULL_ALPHA
     private var visible = false
 
     fun setFrame(frame: OverlayWindowFrame) {
@@ -89,15 +146,27 @@ private class PreviewCursorView(context: Context) : View(context) {
         requestLayout()
     }
 
+    /** Snapshot of the bar so a settle animation can start from where it sits. */
+    fun cursorSlot(): CursorSlot? =
+        if (visible && bottom > top) CursorSlot(cursorX, top, bottom) else null
+
     /** Updates the cursor with no per-frame allocation: drag samples arrive every frame. */
-    fun updateCursor(x: Float, top: Float, bottom: Float, widthPx: Float, color: Int) {
+    fun updateCursor(
+        x: Float,
+        top: Float,
+        bottom: Float,
+        widthPx: Float,
+        color: Int,
+        alpha: Int = PreviewCursorSettle.FULL_ALPHA,
+    ) {
         val nextHalf = widthPx / 2f
         if (visible &&
             x == cursorX &&
             top == this.top &&
             bottom == this.bottom &&
             nextHalf == halfWidth &&
-            color == paint.color
+            color == this.color &&
+            alpha == this.alpha
         ) {
             return
         }
@@ -106,7 +175,10 @@ private class PreviewCursorView(context: Context) : View(context) {
         this.top = top
         this.bottom = bottom
         halfWidth = nextHalf
+        this.color = color
+        this.alpha = alpha
         paint.color = color
+        paint.alpha = alpha
         visible = bottom > top
         invalidateAround(previous)
     }

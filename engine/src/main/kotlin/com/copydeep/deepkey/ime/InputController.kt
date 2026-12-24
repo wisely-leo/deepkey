@@ -67,6 +67,16 @@ class InputController(
         get() = trackedSelectionStart
 
     /**
+     * True when the editor last reported a selection that is not collapsed,
+     * in either direction (select-all included). Read from the same
+     * `onUpdateSelection` report as [cursorIndex], so it costs no IPC.
+     */
+    val hasSelection: Boolean
+        get() = trackedSelectionStart >= 0 &&
+            trackedSelectionEnd >= 0 &&
+            trackedSelectionStart != trackedSelectionEnd
+
+    /**
      * Puts the editor caret [offset] characters into the marked text. Standard
      * editors keep the composing span when only the selection moves, which lets
      * the user edit the pinyin with the real caret instead of a drawn marker.
@@ -89,11 +99,21 @@ class InputController(
     /**
      * Moves the editor caret to an absolute text offset and remembers it.
      * Used by the spacebar trackpad's preview cursor drop.
+     *
+     * Any live selection is collapsed through the drop: editors in Android's
+     * selection mode (`META_SELECTING`) answer a collapsed `setSelection` with
+     * `Selection.extendSelection`, which only moves the selection edge instead
+     * of replacing the selection with a caret. Clearing the meta state first
+     * makes the same call collapse the selection, so a drop always lands as a
+     * caret even when text was selected (select-all included).
      */
     fun setCursorAt(index: Int): Boolean {
         flushDeletion()
         if (index < 0) return false
         val connection = ic ?: return false
+        if (hasSelection) {
+            runCatching { connection.clearMetaKeyStates(META_SELECTING) }
+        }
         val accepted = runCatching { connection.setSelection(index, index) }.getOrDefault(false)
         if (!accepted) return false
         trackedSelectionStart = index
@@ -794,6 +814,14 @@ class InputController(
 
         /** Surrounding text window inspected on each cursor trackpad step. */
         const val CURSOR_CONTEXT = 64
+
+        /**
+         * `MetaKeyKeyListener.META_SELECTING` is @hide; the value is kept here
+         * because `InputConnection.clearMetaKeyStates` takes the plain bit
+         * mask. While the bit is set, `BaseInputConnection.setSelection(i, i)`
+         * extends the existing selection instead of collapsing it.
+         */
+        const val META_SELECTING = 0x800
 
         /** Safe per-IPC chunk size for large clipboard pastes (~8 KB UTF-16). */
         const val COMMIT_CHUNK_SIZE = 4096

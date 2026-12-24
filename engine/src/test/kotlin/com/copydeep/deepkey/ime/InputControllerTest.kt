@@ -918,6 +918,68 @@ class InputControllerTest {
         assertFalse(controller.undoDelete())
     }
 
+    @Test
+    fun setCursorAtCollapsesSelectAllByClearingSelectingMetaStateFirst() {
+        // Editor in Android's selection mode plus a select-all range: without
+        // clearing META_SELECTING a collapsed setSelection only extends the
+        // selection, so the preview cursor could never move the caret.
+        val editor = FakeInputEditor("hello world", selectingMode = true)
+        editor.setSelection(0, editor.buffer.length)
+        val controller = InputController(connectionProvider = { editor.connection })
+        controller.onSelectionChanged(0, editor.buffer.length)
+        assertTrue(controller.hasSelection)
+
+        assertTrue(controller.setCursorAt(3))
+
+        assertEquals(listOf(InputController.META_SELECTING), editor.clearedMetaStates)
+        assertEquals(3, editor.selectionStart)
+        assertEquals(3, editor.selectionEnd)
+        assertFalse(controller.hasSelection)
+    }
+
+    @Test
+    fun setCursorAtSkipsMetaStateClearWhenSelectionIsAlreadyCollapsed() {
+        val editor = FakeInputEditor("hello")
+        editor.setSelection(2, 2)
+        val controller = InputController(connectionProvider = { editor.connection })
+        controller.onSelectionChanged(2, 2)
+        assertFalse(controller.hasSelection)
+
+        assertTrue(controller.setCursorAt(4))
+
+        assertTrue(editor.clearedMetaStates.isEmpty())
+        assertEquals(4, editor.selectionStart)
+        assertEquals(4, editor.selectionEnd)
+    }
+
+    @Test
+    fun hasSelectionCoversReversedRangesAndCursorDropCollapsesThem() {
+        val editor = FakeInputEditor("hello")
+        editor.selectionStart = 4
+        editor.selectionEnd = 1
+        val controller = InputController(connectionProvider = { editor.connection })
+        controller.onSelectionChanged(4, 1)
+        assertTrue(controller.hasSelection)
+
+        assertTrue(controller.setCursorAt(0))
+
+        assertEquals(listOf(InputController.META_SELECTING), editor.clearedMetaStates)
+        assertEquals(0, editor.selectionStart)
+        assertEquals(0, editor.selectionEnd)
+        assertFalse(controller.hasSelection)
+    }
+
+    @Test
+    fun hasSelectionStaysFalseBeforeTheEditorReportsOne() {
+        val editor = FakeInputEditor("hello")
+        val controller = InputController(connectionProvider = { editor.connection })
+        assertFalse(controller.hasSelection)
+        controller.onSelectionChanged(3, 3)
+        assertFalse(controller.hasSelection)
+        controller.resetSelection()
+        assertFalse(controller.hasSelection)
+    }
+
     /**
      * Minimal stand-in for BaseInputConnection: keeps a text buffer, selection
      * and composing span, and can be told to ignore or silently drop specific
@@ -926,6 +988,7 @@ class InputControllerTest {
     private class FakeInputEditor(
         initial: String,
         private val ignoreSetSelection: Boolean = false,
+        private val selectingMode: Boolean = false,
         private val commitDoesNothing: Boolean = false,
         private val commitTextReturns: Boolean = true,
         private val ignoreContextMenu: Boolean = false,
@@ -936,6 +999,9 @@ class InputControllerTest {
         val buffer = StringBuilder(initial)
         var selectionStart = buffer.length
         var selectionEnd = buffer.length
+        /** Mirrors META_SELECTING: a collapsed setSelection only extends the selection. */
+        var selectingMeta = selectingMode
+        val clearedMetaStates = mutableListOf<Int>()
         private var composingStart = -1
         private var composingEnd = -1
         var finishComposingCalls = 0
@@ -950,6 +1016,12 @@ class InputControllerTest {
 
         fun setSelection(start: Int, end: Int): Boolean {
             if (start < 0 || end < start || end > buffer.length) return false
+            if (selectingMeta && start == end) {
+                // BaseInputConnection.setSelection while META_SELECTING is set:
+                // Selection.extendSelection keeps the live selection instead
+                // of replacing it with a caret.
+                return true
+            }
             selectionStart = start
             selectionEnd = end
             return true
@@ -1000,6 +1072,12 @@ class InputControllerTest {
                     } else {
                         buffer.substring(selectionStart, selectionEnd)
                     }
+                }
+                "clearMetaKeyStates" -> {
+                    val states = args[0] as Int
+                    clearedMetaStates += states
+                    if (states and InputController.META_SELECTING != 0) selectingMeta = false
+                    true
                 }
                 "performContextMenuAction" -> {
                     if (args[0] != android.R.id.selectAll || ignoreContextMenu) {

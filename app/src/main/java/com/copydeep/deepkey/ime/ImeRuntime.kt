@@ -210,6 +210,7 @@ internal class ImeRuntime(
             override val trackpadCursorEnabled: Boolean
                 get() = currentView?.trackpadCursorEnabled ?: true
             override val cursorIndex: Int get() = inputController.cursorIndex
+            override val hasSelection: Boolean get() = inputController.hasSelection
             override val overlayHost: View? get() = currentView
             override val accentColor: Int get() = currentView?.theme?.accentSelected ?: DEFAULT_ACCENT
             override fun post(runnable: Runnable) {
