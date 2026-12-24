@@ -50,6 +50,7 @@ import com.copydeep.deepkey.keyboard.core.TrackpadFadeAnimator
 import com.copydeep.deepkey.keyboard.emoji.EmojiFullPage
 import com.copydeep.deepkey.keyboard.emoji.EmojiPageController
 import com.copydeep.deepkey.keyboard.emoji.EmojiPageLayout
+import com.copydeep.deepkey.keyboard.fullpage.FullPageGlobePolicy
 import com.copydeep.deepkey.keyboard.fullpage.FullPageHost
 import com.copydeep.deepkey.keyboard.gesture.DeleteHoldController
 import com.copydeep.deepkey.keyboard.gesture.DeleteRepeatController
@@ -170,7 +171,7 @@ class KeyboardView @JvmOverloads constructor(
         onEmojiSelected = { emoji -> listener?.onGlobalEvent(GlobalImeEvent.EmojiSelected(emoji)) },
         onCloseRequested = { closeEmojiPage() },
         fullscreenStripProvider = { geometry.showsFullscreen26BottomStrip() },
-        onSwitchKeyboard = { listener?.onGlobalEvent(GlobalImeEvent.SwitchNextKeyboard) },
+        onSwitchKeyboard = { onFullPageGlobe(FullPageId.EMOJI) },
         onHideKeyboard = { listener?.onGlobalEvent(GlobalImeEvent.HideKeyboard) },
     )
     internal val clipboardFullPage = ClipboardFullPage(
@@ -192,7 +193,7 @@ class KeyboardView @JvmOverloads constructor(
         onMoveFavoriteItem = { text, delta -> listener?.onGlobalEvent(GlobalImeEvent.ClipboardMoveFavorite(text, delta)) },
         onCloseRequested = { closeClipboardPage() },
         fullscreenStripProvider = { geometry.showsFullscreen26BottomStrip() },
-        onSwitchKeyboard = { listener?.onGlobalEvent(GlobalImeEvent.SwitchNextKeyboard) },
+        onSwitchKeyboard = { onFullPageGlobe(FullPageId.CLIPBOARD) },
         onHideKeyboard = { listener?.onGlobalEvent(GlobalImeEvent.HideKeyboard) },
     )
     internal val fullPageHost = FullPageHost(listOf(emojiFullPage, clipboardFullPage))
@@ -462,6 +463,21 @@ class KeyboardView @JvmOverloads constructor(
         invalidate()
         if (notify) {
             listener?.onGlobalEvent(GlobalImeEvent.CloseFullPage(closed))
+        }
+    }
+
+    /**
+     * Globe tap in the fullscreen26-key bottom strip while a full page (Emoji /
+     * Clipboard) covers the keyboard. The page is not a language keyboard, so
+     * the globe returns to the language keyboard that was in use instead of
+     * cycling to the next pack; other layouts keep cycling the packs.
+     */
+    private fun onFullPageGlobe(pageId: FullPageId) {
+        when (FullPageGlobePolicy.action(geometry.showsFullscreen26BottomStrip())) {
+            FullPageGlobePolicy.Action.RETURN_TO_LANGUAGE_KEYBOARD ->
+                closeFullPage(pageId, notify = true)
+            FullPageGlobePolicy.Action.SWITCH_NEXT_PACK ->
+                listener?.onGlobalEvent(GlobalImeEvent.SwitchNextKeyboard)
         }
     }
 
