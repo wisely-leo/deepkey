@@ -66,13 +66,13 @@ class EmojiPageController(private val host: Host) {
     private val tapFeedback = DelayedTapFeedback(
         handler = host.handler,
         delayMs = host.tuning.gestures.fullPagePressFeedbackDelayMs,
-        onTrigger = { host.feedback(FeedbackEvent.HAPTIC_TAP) },
+        onTrigger = { host.feedback(FeedbackEvent.KEY_STANDARD) },
     )
     private var enteredWhileEmpty = false
     private var pendingRestore: EmojiPageSnapshot? = null
 
     private val deleteRepeat = DeleteRepeatController(
-        host.createDeleteRepeatHost(FeedbackEvent.HAPTIC_TAP),
+        host.createDeleteRepeatHost(FeedbackEvent.KEY_STANDARD),
         host.tuning.deleteRepeat,
     )
 
@@ -233,7 +233,7 @@ class EmojiPageController(private val host: Host) {
         val control = controlAt(x, y)
         if (control != null) {
             controlPress.start(control)
-            host.feedback(FeedbackEvent.HAPTIC_TAP)
+            host.feedback(FeedbackEvent.KEY_STANDARD)
             if (control == Control.DELETE) deleteRepeat.start(id)
             fling.recycleTracker()
             host.invalidate()

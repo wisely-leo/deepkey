@@ -98,8 +98,8 @@ class SynthKeySoundPlayer(
         const val MAX_STREAMS = 4
         const val LOAD_PRIORITY = 1
         const val PLAY_PRIORITY = 1
-        // 30% gain: leaves the synthesised clicks quieter than the system FX
-        const val VOLUME = 0.3f
+        // 25% gain: leaves the synthesised clicks quieter than the system FX
+        const val VOLUME = 0.25f
         const val NO_LOOP = 0
         const val NORMAL_RATE = 1.0f
         const val WAV_HEADER_BYTES = 44
