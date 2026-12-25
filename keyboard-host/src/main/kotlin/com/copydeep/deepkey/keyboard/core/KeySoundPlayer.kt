@@ -40,5 +40,5 @@ typealias KeySoundPlayerFactory = (context: Context, audioManager: AudioManager?
 object KeySoundPlayers {
 
     fun createDefault(context: Context, audioManager: AudioManager?): KeySoundPlayer =
-        SystemKeySoundPlayer(audioManager)
+        SynthKeySoundPlayer(context, SystemKeySoundPlayer(audioManager))
 }
