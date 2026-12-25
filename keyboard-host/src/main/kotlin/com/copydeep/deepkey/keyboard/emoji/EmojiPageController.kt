@@ -72,7 +72,7 @@ class EmojiPageController(private val host: Host) {
     private var pendingRestore: EmojiPageSnapshot? = null
 
     private val deleteRepeat = DeleteRepeatController(
-        host.createDeleteRepeatHost(FeedbackEvent.KEY_STANDARD),
+        host.createDeleteRepeatHost(FeedbackEvent.KEY_DELETE),
         host.tuning.deleteRepeat,
     )
 
@@ -233,7 +233,9 @@ class EmojiPageController(private val host: Host) {
         val control = controlAt(x, y)
         if (control != null) {
             controlPress.start(control)
-            host.feedback(FeedbackEvent.KEY_STANDARD)
+            host.feedback(
+                if (control == Control.DELETE) FeedbackEvent.KEY_DELETE else FeedbackEvent.KEY_STANDARD,
+            )
             if (control == Control.DELETE) deleteRepeat.start(id)
             fling.recycleTracker()
             host.invalidate()
@@ -424,7 +426,7 @@ class EmojiPageController(private val host: Host) {
         pressedHit = null
         applyCategoryScroll(currentLayout, target, category)
         host.onActiveCategoryUpdated(category)
-        if (vibrate) host.feedback(FeedbackEvent.SELECTION_TICK)
+        if (vibrate) host.feedback(FeedbackEvent.KEY_STANDARD)
     }
 
     private fun applyCategoryScroll(
