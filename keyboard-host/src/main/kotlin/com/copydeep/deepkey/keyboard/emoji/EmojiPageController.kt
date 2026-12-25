@@ -248,7 +248,7 @@ class EmojiPageController(private val host: Host) {
         if (categoryIndex >= 0) {
             isCategoryDragging = true
             scrubCategoryIndex = categoryIndex
-            jumpToCategoryIndex(categoryIndex, vibrate = true)
+            jumpToCategoryIndex(categoryIndex, FeedbackEvent.KEY_STANDARD)
             fling.recycleTracker()
             host.invalidate()
             return
@@ -277,7 +277,7 @@ class EmojiPageController(private val host: Host) {
             val catIndex = host.metrics.fullPage.categoryIndexForX(x, count)
             if (catIndex >= 0 && catIndex != scrubCategoryIndex) {
                 scrubCategoryIndex = catIndex
-                jumpToCategoryIndex(catIndex, vibrate = true)
+                jumpToCategoryIndex(catIndex, FeedbackEvent.SELECTION_TICK)
                 host.invalidate()
             }
             return
@@ -416,7 +416,7 @@ class EmojiPageController(private val host: Host) {
         }
     }
 
-    private fun jumpToCategoryIndex(index: Int, vibrate: Boolean) {
+    private fun jumpToCategoryIndex(index: Int, feedback: FeedbackEvent?) {
         val currentLayout = layout ?: return
         val category = currentLayout.categories.getOrNull(index) ?: return
         val target = currentLayout.scrollForCategory(category)
@@ -426,7 +426,7 @@ class EmojiPageController(private val host: Host) {
         pressedHit = null
         applyCategoryScroll(currentLayout, target, category)
         host.onActiveCategoryUpdated(category)
-        if (vibrate) host.feedback(FeedbackEvent.KEY_STANDARD)
+        feedback?.let(host::feedback)
     }
 
     private fun applyCategoryScroll(
