@@ -1,6 +1,7 @@
 package com.copydeep.deepkey.keyboard.core
 
 import com.copydeep.deepkey.core.model.KeyFeedbackRole
+import com.copydeep.deepkey.core.model.KeySpec
 import com.copydeep.deepkey.core.model.KeyType
 import com.copydeep.deepkey.keyboard.style.FeedbackSettings
 
@@ -82,6 +83,13 @@ object FeedbackPolicy {
         KeyFeedbackRole.MODIFIER -> FeedbackEvent.KEY_MODIFIER
         KeyFeedbackRole.DELETE -> FeedbackEvent.KEY_DELETE
     }
+
+    /**
+     * Concrete-key variant: bare icon keys (the fullscreen layout's bottom
+     * globe / dismiss icons) keep their tap haptic but never play a key sound.
+     */
+    fun eventForKey(key: KeySpec): FeedbackEvent =
+        if (key.bareIcon) FeedbackEvent.HAPTIC_TAP else eventForKey(key.type)
 
     fun shouldVibrate(settings: FeedbackSettings): Boolean =
         settings.hapticFeedbackEnabled

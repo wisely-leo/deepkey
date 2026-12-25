@@ -51,7 +51,7 @@ internal class KeyGestureCoordinator<P : Any>(
                 except = ModalGesture.PLANE_SWITCH,
                 keepPointerId = pointerId,
             )
-            host.feedback(FeedbackPolicy.eventForKey(key.key.type))
+            host.feedback(FeedbackPolicy.eventForKey(key.key))
             host.planeSwitch.begin(pointerId, switchTarget, x, y)
             return
         }
@@ -80,7 +80,7 @@ internal class KeyGestureCoordinator<P : Any>(
             slideCapablePointers.delete(pointerId)
         }
         cancelLingeringPress(key.key.id)
-        host.feedback(FeedbackPolicy.eventForKey(key.key.type))
+        host.feedback(FeedbackPolicy.eventForKey(key.key))
         if (key.key.type == KeyType.LANGUAGE) {
             host.startLanguageMenu(pointerId, key, x, y)
         }

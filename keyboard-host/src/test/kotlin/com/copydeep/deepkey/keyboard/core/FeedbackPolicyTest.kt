@@ -1,5 +1,6 @@
 package com.copydeep.deepkey.keyboard.core
 
+import com.copydeep.deepkey.core.model.KeySpec
 import com.copydeep.deepkey.core.model.KeyType
 import com.copydeep.deepkey.keyboard.style.FeedbackSettings
 import org.junit.Assert.assertEquals
@@ -241,5 +242,23 @@ class FeedbackPolicyTest {
         dispatcher.updateSettings(FeedbackSettings(keySoundEnabled = false, hapticFeedbackEnabled = true))
         dispatcher.attach(ringerAllowsSound = true)
         assertEquals(1, player.prepareCount)
+    }
+    @Test
+    fun fullscreenBareIconKeysStayHapticOnly() {
+        val globe = KeySpec(
+            id = "fullscreen:language",
+            type = KeyType.LANGUAGE,
+            xRef = 0f,
+            widthRef = 0f,
+            row = 4,
+            bareIcon = true,
+        )
+        val dismiss = globe.copy(id = "fullscreen:hide_keyboard", type = KeyType.HIDE_KEYBOARD)
+        for (key in listOf(globe, dismiss)) {
+            val event = FeedbackPolicy.eventForKey(key)
+            assertEquals(FeedbackEvent.HAPTIC_TAP, event)
+            assertNull(event.sound)
+        }
+        assertEquals(FeedbackEvent.KEY_MODIFIER, FeedbackPolicy.eventForKey(globe.copy(bareIcon = false)))
     }
 }
