@@ -136,7 +136,10 @@ public class BackActivity extends android.app.Activity {
         }
         super.onBackPressed();
     }
+    // API 33+ 的返回由 OnBackInvokedDispatcher（见 ensureDispatcher）接管；
+    // 此重写仅在 API < 33 的旧设备上被系统调用，作为低版本兜底。
     @Override @SuppressWarnings("deprecation")
+    @SuppressLint("GestureBackNavigation")
     public void onBackPressed() {
         if (SoftUi.dismissTopPanel()) return;
         BackEntry en = topEntry();

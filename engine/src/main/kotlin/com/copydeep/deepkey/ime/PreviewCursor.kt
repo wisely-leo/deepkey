@@ -1,5 +1,5 @@
 package com.copydeep.deepkey.ime
-
+import android.annotation.SuppressLint
 import android.graphics.Matrix
 import android.graphics.RectF
 import android.os.Build
@@ -364,6 +364,7 @@ class PreviewCursorAnchor(private val info: CursorAnchorInfo) {
  * screen pixels, the same contract [PreviewCursorAnchor] relies on. The whole
  * range is parsed once per request so drag samples reuse the built index.
  */
+@SuppressLint("NewApi") // TextBoundsInfo 为 API 34+；唯一构造点由 TrackpadCursorController 的 SDK_INT 守卫覆盖
 class TextBoundsAnchor(private val info: TextBoundsInfo) {
     private val matrix = Matrix().also { info.getMatrix(it) }
 

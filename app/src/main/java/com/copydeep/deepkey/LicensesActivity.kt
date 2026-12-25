@@ -1,5 +1,6 @@
 package com.copydeep.deepkey
 
+import android.annotation.SuppressLint
 import android.content.res.AssetManager
 import android.os.Bundle
 import android.os.Handler
@@ -65,7 +66,10 @@ class LicensesActivity : AppLocaleActivity() {
         super.onDestroy()
     }
 
+    // API 33+ 的返回由 SoftUi.bindBack 注册的 OnBackInvokedDispatcher 接管；
+    // 此重写仅在 API < 33 上作为系统返回兜底。
     @Deprecated("Deprecated in Java")
+    @SuppressLint("GestureBackNavigation")
     override fun onBackPressed() {
         if (SoftUi.dismissTopPanel()) return
         goBack()

@@ -1,5 +1,5 @@
 package com.copydeep.deepkey.ime
-
+import android.annotation.SuppressLint
 import android.graphics.RectF
 import android.os.Build
 import android.view.View
@@ -509,6 +509,9 @@ internal class TrackpadCursorController(
         }.isSuccess
     }
 
+    // TextBoundsInfoResult 为 API 34+ 类型：只有 requestTextBounds() 的 SDK_INT 守卫
+    // 通过后注册的回调才会调用本方法。
+    @SuppressLint("NewApi")
     private fun onTextBoundsResult(
         current: Session,
         request: Int,
