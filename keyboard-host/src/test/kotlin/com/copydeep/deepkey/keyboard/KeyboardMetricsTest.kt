@@ -266,4 +266,88 @@ class KeyboardMetricsTest {
             ),
         )
     }
+
+    @Test
+    fun portraitKeyHeightScaleAdjustsOnlyKeyAreaWithoutDistortingChromeTypographyOrLandscape() {
+        val mi15Env = KeyboardEnvironment.synthetic(
+            windowWidthPx = 1200,
+            density = 3.0f,
+            displayWidthPx = 1200,
+            displayHeightPx = 2670,
+            landscape = false,
+        )
+        for (barVisible in listOf(true, false)) {
+            val base = KeyboardMetrics.compute(mi15Env, suggestionBarVisible = barVisible)
+            for (scale in listOf(0.90f, 1.10f, 1.15f)) {
+                val scaled = KeyboardMetrics.compute(
+                    mi15Env.copy(
+                        settings = com.copydeep.deepkey.keyboard.style.KeyboardSettings(
+                            portraitKeyHeightScale = scale,
+                        ),
+                    ),
+                    suggestionBarVisible = barVisible,
+                )
+                assertEquals(base.keyHeightPx * scale, scaled.keyHeightPx, 0.01f)
+                assertEquals(base.rowPitchPx * scale, scaled.rowPitchPx, 0.01f)
+                assertEquals(base.keyAreaHeightPx * scale, scaled.keyAreaHeightPx, 0.01f)
+                assertEquals(base.scaleY * scale, scaled.scaleY, 0.0001f)
+                assertEquals(
+                    (base.keyAreaTopPx + base.keyAreaHeightPx * scale + base.bottomAreaHeightPx).toInt(),
+                    scaled.totalHeightPx,
+                )
+
+                // Chrome, spacing, visual appearance, strip/panel, and typography stay anchored to visualPtPx.
+                assertEquals(base.appearance.visualPtPx, scaled.appearance.visualPtPx, 0.0001f)
+                assertEquals(base.topPaddingPx, scaled.topPaddingPx, 0.01f)
+                assertEquals(base.suggestionBarHeightPx, scaled.suggestionBarHeightPx, 0.01f)
+                assertEquals(base.keyAreaTopPx, scaled.keyAreaTopPx, 0.01f)
+                assertEquals(base.bottomAreaHeightPx, scaled.bottomAreaHeightPx, 0.01f)
+                assertEquals(base.fontSizePx, scaled.fontSizePx, 0.01f)
+                assertEquals(base.specialFontSizePx, scaled.specialFontSizePx, 0.01f)
+                assertEquals(base.suggestionFontSizePx, scaled.suggestionFontSizePx, 0.01f)
+                assertEquals(base.chineseCandidateFontSizePx, scaled.chineseCandidateFontSizePx, 0.01f)
+                assertEquals(base.appearance, scaled.appearance)
+                assertEquals(base.strip, scaled.strip)
+                assertEquals(base.panel, scaled.panel)
+                assertEquals(base.heightCapFactor, scaled.heightCapFactor, 0.0001f)
+            }
+        }
+
+        // Landscape completely ignores portraitKeyHeightScale.
+        val landscapeEnv = KeyboardEnvironment.synthetic(
+            windowWidthPx = 2800,
+            density = 3.5f,
+            displayWidthPx = 2800,
+            displayHeightPx = 1272,
+            landscape = true,
+        )
+        val landscapeBase = KeyboardMetrics.compute(landscapeEnv, suggestionBarVisible = true)
+        val landscapeWithPortraitScale = KeyboardMetrics.compute(
+            landscapeEnv.copy(
+                settings = com.copydeep.deepkey.keyboard.style.KeyboardSettings(
+                    portraitKeyHeightScale = 1.15f,
+                ),
+            ),
+            suggestionBarVisible = true,
+        )
+        assertEquals(landscapeBase.totalHeightPx, landscapeWithPortraitScale.totalHeightPx)
+        assertEquals(landscapeBase.keyHeightPx, landscapeWithPortraitScale.keyHeightPx, 0.001f)
+        assertEquals(landscapeBase.rowPitchPx, landscapeWithPortraitScale.rowPitchPx, 0.001f)
+
+        // Compact 16:9 screen stays well below half display height even at max 115%.
+        val compact16x9 = KeyboardMetrics.compute(
+            KeyboardEnvironment.synthetic(
+                windowWidthPx = 1080,
+                density = 3.0f,
+                displayWidthPx = 1080,
+                displayHeightPx = 1920,
+                landscape = false,
+                settings = com.copydeep.deepkey.keyboard.style.KeyboardSettings(
+                    portraitKeyHeightScale = 1.15f,
+                ),
+            ),
+            suggestionBarVisible = true,
+        )
+        assertTrue(compact16x9.totalHeightPx < 1920 * 0.43f)
+    }
 }

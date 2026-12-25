@@ -245,4 +245,76 @@ class T9MetricsTest {
         assertEquals(t9At30.keyHeightPx, t9At40.keyHeightPx, 0.01f)
         assertEquals(t9At30.totalHeightPx, t9At40.totalHeightPx)
     }
+
+    @Test
+    fun portraitKeyHeightScaleAdjustsOnlyT9GridAndPreservesSymbolBlockContainment() {
+        val baseEnv = KeyboardEnvironment.synthetic(
+            windowWidthPx = 1200,
+            density = 3.0f,
+            displayWidthPx = 1200,
+            displayHeightPx = 2670,
+            landscape = false,
+        )
+        val base = T9Metrics.computePortrait(baseEnv, suggestionBarVisible = true)
+        for (scale in listOf(0.90f, 1.10f, 1.15f)) {
+            val env = baseEnv.copy(settings = KeyboardSettings(portraitKeyHeightScale = scale))
+            val t9 = T9Metrics.computePortrait(env, suggestionBarVisible = true)
+            val qwerty = KeyboardMetrics.compute(env, suggestionBarVisible = true)
+
+            assertEquals(base.keyHeightPx * scale, t9.keyHeightPx, 0.01f)
+            assertEquals(base.rowPitchPx * scale, t9.rowPitchPx, 0.01f)
+            assertEquals(base.keyAreaHeightPx * scale, t9.keyAreaHeightPx, 0.01f)
+            assertEquals(base.expandedPanelRowHeightPx * scale, t9.expandedPanelRowHeightPx, 0.01f)
+            assertEquals(base.scaleY * scale, t9.scaleY, 0.0001f)
+
+            // Pinyin bar, candidate bar, bottom area, visualPtPx, and all T9 fonts remain fixed.
+            assertEquals(base.visualPtPx, t9.visualPtPx, 0.0001f)
+            assertEquals(base.pinyinBarHeightPx, t9.pinyinBarHeightPx, 0.01f)
+            assertEquals(base.candidateBarHeightPx, t9.candidateBarHeightPx, 0.01f)
+            assertEquals(base.keyAreaTopPx, t9.keyAreaTopPx, 0.01f)
+            assertEquals(base.bottomAreaHeightPx, t9.bottomAreaHeightPx, 0.01f)
+            assertEquals(base.pinyinBarFontSizePx, t9.pinyinBarFontSizePx, 0.01f)
+            assertEquals(base.letterFontSizePx, t9.letterFontSizePx, 0.01f)
+            assertEquals(base.digitFontSizePx, t9.digitFontSizePx, 0.01f)
+            assertEquals(base.functionFontSizePx, t9.functionFontSizePx, 0.01f)
+
+            // QWERTY symbol block embedded inside T9 symbol pages always fits within T9 key area.
+            assertTrue(qwerty.keyAreaHeightPx <= t9.keyAreaHeightPx)
+        }
+
+        // Narrow split-screen and compact 16:9 keep containment and safe height.
+        val narrow16x9 = KeyboardEnvironment.synthetic(
+            windowWidthPx = 600,
+            density = 3.0f,
+            displayWidthPx = 1080,
+            displayHeightPx = 1920,
+            landscape = false,
+            settings = KeyboardSettings(portraitKeyHeightScale = 1.15f),
+        )
+        assertTrue(
+            KeyboardMetrics.compute(narrow16x9, suggestionBarVisible = true).keyAreaHeightPx <=
+                T9Metrics.computePortrait(narrow16x9, suggestionBarVisible = true).keyAreaHeightPx,
+        )
+
+        // Landscape T9 ignores portraitKeyHeightScale.
+        val landscapeEnv = KeyboardEnvironment.synthetic(
+            windowWidthPx = 2800,
+            density = 3.5f,
+            displayWidthPx = 2800,
+            displayHeightPx = 1272,
+            landscape = true,
+        )
+        val landscapeBase = T9Metrics.computeLandscape(
+            landscapeEnv,
+            KeyboardMetrics.compute(landscapeEnv, suggestionBarVisible = false),
+        )
+        val landscapeScaledEnv = landscapeEnv.copy(
+            settings = KeyboardSettings(portraitKeyHeightScale = 1.15f),
+        )
+        val landscapeScaled = T9Metrics.computeLandscape(
+            landscapeScaledEnv,
+            KeyboardMetrics.compute(landscapeScaledEnv, suggestionBarVisible = false),
+        )
+        assertEquals(landscapeBase, landscapeScaled)
+    }
 }

@@ -424,6 +424,17 @@ class KeyboardEnvironmentTest {
         assertEquals(0, KeyboardSettings.fontScaleToProgress(0.50f))
         assertEquals(4, KeyboardSettings.fontScaleToProgress(1.00f))
         assertEquals(8, KeyboardSettings.fontScaleToProgress(1.50f))
+
+        val heightSpec = KeyboardSettings.PORTRAIT_KEY_HEIGHT_SCALE_SPEC
+        assertEquals(5, heightSpec.progressMax)
+        assertEquals(90, heightSpec.progressToPercent(0))
+        assertEquals(100, heightSpec.progressToPercent(2))
+        assertEquals(115, heightSpec.progressToPercent(5))
+        assertEquals(115, heightSpec.progressToPercent(99))
+        assertEquals(0, heightSpec.scaleToProgress(0.50f))
+        assertEquals(2, heightSpec.scaleToProgress(1.00f))
+        assertEquals(4, heightSpec.scaleToProgress(1.10f))
+        assertEquals(5, heightSpec.scaleToProgress(1.50f))
     }
 
     @Test
@@ -447,6 +458,7 @@ class KeyboardEnvironmentTest {
     @Test
     fun keyboardSettingsSanitizesNonFiniteFloatsWithoutCrashing() {
         val corrupted = KeyboardSettings(
+            portraitKeyHeightScale = Float.NaN,
             portraitBottomAreaPt = Float.NaN,
             landscapeBottomAreaPt = Float.POSITIVE_INFINITY,
             keyFontScale = Float.POSITIVE_INFINITY,
@@ -454,12 +466,14 @@ class KeyboardEnvironmentTest {
             chineseCandidateFontScale = Float.NaN,
         ).sanitized()
 
+        assertEquals(null, corrupted.portraitKeyHeightScale)
         assertEquals(null, corrupted.portraitBottomAreaPt)
         assertEquals(null, corrupted.landscapeBottomAreaPt)
         assertEquals(null, corrupted.keyFontScale)
         assertEquals(null, corrupted.englishCandidateFontScale)
         assertEquals(null, corrupted.chineseCandidateFontScale)
 
+        assertEquals(1.0f, KeyboardSettings.clampPortraitKeyHeightScale(Float.NaN), 0.0001f)
         assertEquals(0f, KeyboardSettings.clampPortraitBottomPt(Float.NaN), 0.0001f)
         assertEquals(0f, KeyboardSettings.clampLandscapeBottomPt(Float.NaN), 0.0001f)
         assertEquals(1.0f, KeyboardSettings.clampFontScale(Float.NaN), 0.0001f)
@@ -473,6 +487,7 @@ class KeyboardEnvironmentTest {
 
         // Explicitly storing default values still counts as default.
         val explicitDefaultsGesture = KeyboardSettings(
+            portraitKeyHeightScale = 1.0f,
             portraitBottomAreaPt = 80f,
             landscapeBottomAreaPt = 14f,
             keyFontScale = 1.0f,
@@ -483,6 +498,7 @@ class KeyboardEnvironmentTest {
         assertEquals(true, explicitDefaultsGesture.hasCustomizedAppearance(isButtonNavigation = true))
 
         val explicitDefaultsButton = KeyboardSettings(
+            portraitKeyHeightScale = 1.0f,
             portraitBottomAreaPt = 12f,
             landscapeBottomAreaPt = 14f,
             keyFontScale = 1.0f,
@@ -490,6 +506,10 @@ class KeyboardEnvironmentTest {
         assertEquals(false, explicitDefaultsButton.hasCustomizedAppearance(isButtonNavigation = true))
         assertEquals(true, explicitDefaultsButton.hasCustomizedAppearance(isButtonNavigation = false))
 
+        assertEquals(
+            true,
+            KeyboardSettings(portraitKeyHeightScale = 1.10f).hasCustomizedAppearance(isButtonNavigation = false),
+        )
         assertEquals(
             true,
             KeyboardSettings(landscapeBottomAreaPt = 20f).hasCustomizedAppearance(isButtonNavigation = false),
@@ -520,5 +540,8 @@ class KeyboardEnvironmentTest {
 
         val fontChanged = defaults.copy(keyFontScale = 1.10f)
         assertEquals(false, defaults.hasSameAppearance(fontChanged))
+
+        val keyHeightChanged = defaults.copy(portraitKeyHeightScale = 1.10f)
+        assertEquals(false, defaults.hasSameAppearance(keyHeightChanged))
     }
 }

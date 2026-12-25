@@ -250,7 +250,7 @@ object LandscapeStyle : KeyboardStyle {
     override fun typography(
         environment: KeyboardEnvironment,
         scaleX: Float,
-        scaleY: Float,
+        vertical: VerticalMetrics,
         contentWidthPx: Float,
     ): TypographyMetrics {
         // Match the reference pixel size: 715 pt @3x spans the content block.
@@ -260,7 +260,7 @@ object LandscapeStyle : KeyboardStyle {
         // it stays proportional to the candidate bar across every DPI. Key
         // labels shrink by the same height-cap ratio when the 50% height cap
         // engages on compact/short screens.
-        val pxPerRefDp = verticalPxPerRefDp(scaleY)
+        val pxPerRefDp = verticalPxPerRefDp(vertical.scaleY)
         val capFactor = heightCapFactor(pxPerRefDp, contentWidthPx)
         return TypographyMetrics(
             fontSizePx = referenceScale * KeyboardReference.LANDSCAPE_FONT_SIZE_PT * 3f *

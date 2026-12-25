@@ -12,6 +12,7 @@ import com.copydeep.deepkey.core.model.ComposingState
 import com.copydeep.deepkey.ime.chinese.RimeAssets
 import com.copydeep.deepkey.ime.chinese.RimeChineseEngine
 import com.copydeep.deepkey.ime.chinese.RimeNative
+import com.copydeep.deepkey.ime.prediction.AssetLexicon
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -465,7 +466,7 @@ class PrebuiltEngineTest {
     }
 
     @Test
-    fun exactSchemasDisableFuzzyPinyinWhileKeepingExactAndTransposition() {
+    fun exactAndFuzzySchemasStayCleanWithoutUpstreamTranspositionOrShorthandLeaks() {
         val manifest = RimeAssets.loadManifest(context)
         val shared = RimeAssets.installTo(context, root, manifest)
         val user = File(root, "user").apply { mkdirs() }
@@ -474,33 +475,25 @@ class PrebuiltEngineTest {
         session = RimeNative.nativeCreateSession()
         assertTrue(session != 0L)
 
-        // 1. QWERTY exact + correction (`rime_ice_exact`):
-        //    fuzzy pinyin (including upstream `([tl])eng->en` leak) is OFF, while
-        //    transposition correction (`zih` -> 知) stays ON.
-        assertTrue(RimeNative.nativeSelectSchema(session, ChineseSchema.QWERTY.exactSchemaId))
+        // 1. QWERTY fuzzy (`rime_ice`): fuzzy pinyin (`zongguo`, `len`) is ON,
+        //    while pruned upstream transposition/shorthand rules (`zih`, `wusogn`, `png`->平) are OFF.
+        assertTrue(RimeNative.nativeSelectSchema(session, ChineseSchema.QWERTY.schemaId))
         assertCandidates("nihao", "你好")
-        assertCandidates("zhongguo", "中国")
-        assertCandidates("zih", "知")
-        assertCandidatesAbsent("zongguo", "中国", limit = 20)
-        assertCandidatesAbsent("penyou", "朋友", limit = 20)
-        assertCandidatesAbsent("mintian", "明天", limit = 20)
-        assertCandidatesAbsent("len", "冷", limit = 20)
-
-        // 2. QWERTY fuzzy + no correction (`rime_ice_no_corr`):
-        //    fuzzy pinyin (`zongguo` -> 中国, `len` -> 冷) stays ON, while
-        //    transposition correction (`zih` -> 知, `wusogn` -> 雾凇) is OFF.
-        assertTrue(RimeNative.nativeSelectSchema(session, ChineseSchema.QWERTY.noCorrectionSchemaId))
         assertCandidates("zongguo", "中国")
         assertCandidates("len", "冷", limit = 20)
         assertCandidatesAbsent("zih", "知", limit = 20)
         assertCandidatesAbsent("wusogn", "雾凇", limit = 20)
+        assertCandidatesAbsent("png", "平", limit = 20)
 
-        // 3. QWERTY exact + no correction (`rime_ice_exact_no_corr`):
-        //    both fuzzy pinyin and transposition correction are OFF; canonical pinyin + u<->v stay ON.
-        assertTrue(RimeNative.nativeSelectSchema(session, ChineseSchema.QWERTY.exactNoCorrectionSchemaId))
+        // 2. QWERTY exact (`rime_ice_exact`): canonical pinyin + u<->v stay ON,
+        //    while fuzzy pinyin (`zongguo`, `penyou`, `mintian`, `len`) and upstream rules are OFF.
+        assertTrue(RimeNative.nativeSelectSchema(session, ChineseSchema.QWERTY.exactSchemaId))
         assertCandidates("nihao", "你好")
+        assertCandidates("zhongguo", "中国")
         assertCandidates("qvzi", "曲子", limit = 20)
         assertCandidatesAbsent("zongguo", "中国", limit = 20)
+        assertCandidatesAbsent("penyou", "朋友", limit = 20)
+        assertCandidatesAbsent("mintian", "明天", limit = 20)
         assertCandidatesAbsent("len", "冷", limit = 20)
         assertCandidatesAbsent("zih", "知", limit = 20)
 
@@ -510,7 +503,7 @@ class PrebuiltEngineTest {
         assertCandidates("94664486", "中国")
         assertCandidatesAbsent("9664486", "中国", limit = 20) // zongguo on T9
 
-        // Switching across the 2x2 QWERTY matrix via RimeChineseEngine keeps toggles orthogonal.
+        // Switching fuzzy & correction toggles via RimeChineseEngine keeps them fully orthogonal.
         val engine = RimeChineseEngine(
             session = session,
             initialSchema = ChineseSchema.QWERTY,
@@ -541,12 +534,11 @@ class PrebuiltEngineTest {
         )
         assertTrue("msde must not promote 妈的 to Slot 0", msdeTop != "妈的")
 
-        // 3. Disabling Pinyin Correction turns off BOTH Rime transposition (`zih`) and Kotlin fallback (`nihso`),
-        //    while preserving fuzzy pinyin (`zongguo`).
+        // 3. Disabling Pinyin Correction turns off Kotlin fallback (`nihso`),
+        //    while preserving fuzzy pinyin (`zongguo`) without switching native schema.
         engine.reset()
         assertTrue(engine.setPinyinCorrectionEnabled(false))
         assertCandidates("zongguo", "中国")
-        assertCandidatesAbsent("zih", "知", limit = 20)
         val nihsoNoCorr = typeAll(engine, "nihso")
         assertNotNull(nihsoNoCorr)
         assertFalse(
@@ -558,8 +550,241 @@ class PrebuiltEngineTest {
         assertTrue(engine.setPinyinCorrectionEnabled(true))
         assertTrue(engine.setFuzzyPinyinEnabled(false))
         assertCandidatesAbsent("zongguo", "中国", limit = 20)
-        assertCandidates("zih", "知")
+        assertEquals("你好", typeAll(engine, "nihso")?.candidates?.firstOrNull())
         // Engine shares our test session; clear session ref after tearDown destroys it.
         engine.markClosedLocally()
+    }
+
+    @Test
+    fun mixedEnglishTieredCandidatesAndToggleWorkWithRealRime() {
+        val manifest = RimeAssets.loadManifest(context)
+        val shared = RimeAssets.installTo(context, root, manifest)
+        val user = File(root, "user").apply { mkdirs() }
+
+        assertTrue(RimeNative.nativeStart(shared.path, user.path, "test"))
+        session = RimeNative.nativeCreateSession()
+        assertTrue(session != 0L)
+        assertTrue(RimeNative.nativeSelectSchema(session, ChineseSchema.QWERTY.schemaId))
+        RimeNative.nativeSetOption(session, "ascii_mode", false)
+
+        val fallbackLexicon = AssetLexicon.load(context)
+        val engine = RimeChineseEngine(
+            session = session,
+            initialSchema = ChineseSchema.QWERTY,
+            initialFuzzyPinyin = true,
+            initialPinyinCorrection = true,
+            initialMixedEnglish = true,
+            initialFallbackEnglishLexicon = fallbackLexicon,
+        )
+        try {
+            // 1. TOP tier (Layer 1 curated dead strings, 3+ syllable words, Layer 2 high-freq
+            //    English words, and apostrophe-stripped contractions): Slot 0.
+            for ((input, expected) in listOf(
+                "the" to "the",
+                "in" to "in",
+                "is" to "is",
+                "wifi" to "WiFi",
+                "ios" to "iOS",
+                "apple" to "Apple",
+                "github" to "GitHub",
+                "python" to "Python",
+                "json" to "JSON",
+                "typec" to "Type-C",
+                "antigravity" to "Antigravity",
+                "facebook" to "Facebook",
+                "youtube" to "YouTube",
+                "openai" to "OpenAI",
+                "email" to "email",
+                "linux" to "Linux",
+                "nintendo" to "Nintendo",
+                "done" to "done",
+                "quit" to "quit",
+                "power" to "power",
+                "shell" to "shell",
+                "have" to "have",
+                "could" to "could",
+                "children" to "children",
+                "family" to "family",
+                "because" to "because",
+                "hiding" to "hiding",
+                "english" to "English",
+                "camera" to "camera",
+                "money" to "money",
+                "water" to "water",
+                "london" to "London",
+                "continue" to "continue",
+                "gravity" to "gravity",
+                "weather" to "weather",
+                "monday" to "Monday",
+                "friday" to "Friday",
+                "dont" to "don't",
+                "didnt" to "didn't",
+                "im" to "I'm",
+            )) {
+                engine.reset()
+                val st = typeAll(engine, input)
+                assertNotNull("null composing for $input", st)
+                assertEquals(
+                    "expected $expected at Slot 0 for '$input', got ${st!!.candidates.take(5)}",
+                    expected,
+                    st.candidates.firstOrNull(),
+                )
+                assertEquals(input, engine.literalText())
+            }
+
+            // 1b. Layer 2 yields Slot 0 to ultra-high-frequency Chinese 1-edit typos ("wide" -> "我的").
+            engine.reset()
+            val wideState = typeAll(engine, "wide")
+            assertNotNull(wideState)
+            assertEquals("我的", wideState!!.candidates.firstOrNull())
+            assertEquals("wide", wideState.candidates.getOrNull(1))
+
+            // 1c. Strict non-pinyin dead-string prefix completions (`iph`, `gith`, `wech`, `deepse`, `weathe`)
+            //     take Slot 0, while real 1-edit Chinese typo `disn` keeps Chinese correction ahead of `Disney`.
+            for ((prefix, expected) in listOf(
+                "iph" to "iPhone",
+                "gith" to "GitHub",
+                "wech" to "WeChat",
+                "deepse" to "DeepSeek",
+                "weathe" to "weather",
+            )) {
+                engine.reset()
+                val st = typeAll(engine, prefix)
+                assertNotNull("null composing for prefix '$prefix'", st)
+                assertEquals(
+                    "expected prefix completion '$expected' at Slot 0 for '$prefix', got ${st!!.candidates.take(5)}",
+                    expected,
+                    st.candidates.firstOrNull(),
+                )
+            }
+            engine.reset()
+            val disnState = typeAll(engine, "disn")
+            assertNotNull(disnState)
+            assertFalse(
+                "disn must stay Chinese typo correction (dian), not Disney: ${disnState!!.candidates.take(5)}",
+                "Disney" in disnState.candidates.take(3),
+            )
+
+            // 2. SECOND tier (1-2 syllable canonical pinyin/prefixes & short <= 3 char abbrevs):
+            //    Chinese stays at Slot 0, English sits cleanly at Slot 1.
+            for ((input, expected) in listOf(
+                "ok" to "OK",
+                "bug" to "bug",
+                "app" to "App",
+                "pdf" to "PDF",
+                "ai" to "AI",
+                "demo" to "demo",
+                "go" to "go",
+                "make" to "make",
+                "women" to "women",
+            )) {
+                engine.reset()
+                val st = typeAll(engine, input)
+                assertNotNull("null composing for $input", st)
+                assertTrue(
+                    "expected >= 2 candidates for '$input', got ${st!!.candidates}",
+                    st.candidates.size >= 2,
+                )
+                assertFalse(
+                    "Slot 0 for '$input' must stay Chinese (not English), got ${st.candidates.take(5)}",
+                    st.candidates[0].equals(input, ignoreCase = true) || st.candidates[0] == expected,
+                )
+                assertEquals(
+                    "expected $expected at Slot 1 for '$input', got ${st.candidates.take(5)}",
+                    expected,
+                    st.candidates[1],
+                )
+            }
+
+            // 3. Mixed Chinese+English phrase protection & confirmed prefix reuse:
+            //    type "lianjiewifi" -> clean Chinese prefix "连接" promoted to Slot 0,
+            //    picking it leaves "wifi" -> Slot 0 "WiFi".
+            engine.reset()
+            val mixedPhrase = typeAll(engine, "lianjiewifi")
+            assertNotNull(mixedPhrase)
+            assertEquals(
+                "expected clean Chinese prefix '连接' promoted to Slot 0: ${mixedPhrase!!.candidates.take(5)}",
+                "连接",
+                mixedPhrase.candidates.firstOrNull(),
+            )
+            val afterPrefix = engine.select(0)
+            assertNotNull(afterPrefix)
+            assertEquals("连接", afterPrefix!!.committed)
+            assertEquals("wifi", afterPrefix.state!!.text)
+            assertEquals("WiFi", afterPrefix.state!!.candidates.firstOrNull())
+            assertEquals("WiFi", engine.commit())
+            assertNull(engine.composing)
+
+            engine.reset()
+            val wodeIphone = typeAll(engine, "wodeiphone")
+            assertNotNull(wodeIphone)
+            assertEquals("我的", wodeIphone!!.candidates.firstOrNull())
+            assertEquals("我的iPhone", engine.commit())
+            assertNull(engine.composing)
+
+            // 3b. Real Chinese words whose tail overlaps Layer 1 acronyms (`henda`, `geini`, `huide`,
+            //     `haimei`, `shangpu`, `woaini`) and strong 1-edit typos (`shidau`, `xiandau`, `muwin`, `fuwin`)
+            //     stay protected from MixedPhraseSplit.
+            for ((input, expected) in listOf(
+                "henda" to "很大",
+                "geini" to "给你",
+                "huide" to "会的",
+                "haimei" to "还没",
+                "shangpu" to "商铺",
+                "woaini" to "我爱你",
+                "shidau" to "时代",
+                "xiandau" to "现代",
+                "muwin" to "母亲",
+                "fuwin" to "父亲",
+            )) {
+                engine.reset()
+                val st = typeAll(engine, input)
+                assertNotNull("null composing for '$input'", st)
+                assertEquals(
+                    "expected '$expected' at Slot 0 for '$input', got ${st!!.candidates.take(5)}",
+                    expected,
+                    st.candidates.firstOrNull(),
+                )
+            }
+
+            // 3c. Confirmed-prefix reuse followed by boundary-swallowing mixed phrase (`jintianwodeiphone`).
+            engine.reset()
+            val longMixed = typeAll(engine, "jintianwodeiphone")
+            assertNotNull(longMixed)
+            val jintianIdx = longMixed!!.candidates.indexOf("今天")
+            assertTrue("expected '今天' in candidates for jintianwodeiphone: ${longMixed.candidates.take(10)}", jintianIdx >= 0)
+            val afterJintian = engine.select(jintianIdx)
+            assertNotNull(afterJintian)
+            assertEquals("今天", afterJintian!!.committed)
+            assertEquals("wodeiphone", afterJintian.state!!.text)
+            assertEquals("我的", afterJintian.state!!.candidates.firstOrNull())
+            assertEquals("我的iPhone", engine.commit())
+            assertNull(engine.composing)
+
+            // 4. Disabling mixed English hides English candidates immediately (including custom_phrase "go").
+            assertTrue(engine.setMixedEnglishEnabled(false))
+            val wifiOff = typeAll(engine, "wifi")
+            assertNotNull(wifiOff)
+            assertFalse("WiFi must be absent when disabled: ${wifiOff!!.candidates}", "WiFi" in wifiOff.candidates)
+            engine.reset()
+            val okOff = typeAll(engine, "ok")
+            assertNotNull(okOff)
+            assertFalse("OK must be absent when disabled: ${okOff!!.candidates}", "OK" in okOff.candidates)
+            engine.reset()
+            val goOff = typeAll(engine, "go")
+            assertNotNull(goOff)
+            assertFalse("go must not leak from custom_phrase when disabled: ${goOff!!.candidates}", "go" in goOff.candidates)
+
+            // 5. Re-enabling mixed English restores behavior, while T9 remains unaffected.
+            assertTrue(engine.setMixedEnglishEnabled(true))
+            engine.reset()
+            assertEquals("WiFi", typeAll(engine, "wifi")!!.candidates.firstOrNull())
+            assertTrue(engine.setSchema(ChineseSchema.T9))
+            val t9Ok = typeAll(engine, "65")
+            assertNotNull(t9Ok)
+            assertFalse("T9 must never inject OK", "OK" in t9Ok!!.candidates)
+        } finally {
+            engine.markClosedLocally()
+        }
     }
 }

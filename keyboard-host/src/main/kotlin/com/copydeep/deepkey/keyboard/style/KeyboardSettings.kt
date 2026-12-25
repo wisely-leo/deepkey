@@ -55,6 +55,44 @@ enum class ChineseLayout {
 }
 
 /**
+ * Specification for a percentage-based relative scale slider (e.g. font size
+ * `80%..120%` or portrait key height `90%..115%`, step `5%`, default `100%`).
+ */
+data class PercentScaleSpec(
+    val minPercent: Int,
+    val maxPercent: Int,
+    val stepPercent: Int = 5,
+    val defaultPercent: Int = 100,
+) {
+    val minScale: Float get() = minPercent / 100f
+    val maxScale: Float get() = maxPercent / 100f
+    val defaultScale: Float get() = defaultPercent / 100f
+    val progressMax: Int get() = (maxPercent - minPercent) / stepPercent
+
+    fun clamp(scale: Float): Float {
+        if (!scale.isFinite()) return defaultScale
+        return scale.coerceIn(minScale, maxScale)
+    }
+
+    fun progressToPercent(progress: Int): Int =
+        (minPercent + progress * stepPercent).coerceIn(minPercent, maxPercent)
+
+    fun progressToScale(progress: Int): Float = progressToPercent(progress) / 100f
+
+    fun scaleToPercent(scale: Float): Int =
+        (clamp(scale) * 100f).roundToInt().coerceIn(minPercent, maxPercent)
+
+    fun scaleToProgress(scale: Float): Int {
+        val percent = scaleToPercent(scale)
+        return ((percent - minPercent + stepPercent / 2) / stepPercent)
+            .coerceIn(0, progressMax)
+    }
+
+    fun isCustomized(scale: Float?): Boolean =
+        scale?.let { scaleToPercent(it) != defaultPercent } == true
+}
+
+/**
  * User-adjustable keyboard preferences. Null appearance fields use the built-in
  * default (or automatic policy for bottom blank areas) so "reset to default"
  * and future default tuning stay exact.
@@ -70,6 +108,8 @@ data class KeyboardSettings(
     val chineseLayout: ChineseLayout? = ChineseLayout.QWERTY,
     /** 26-key key layout style (standard vs iOS fullscreen); ignored by T9. */
     val keyboardLayoutMode: KeyboardLayoutMode = DEFAULT_KEYBOARD_LAYOUT_MODE,
+    /** Portrait key height scale (0.90..1.15); null = 1.0 (applies to portrait QWERTY & T9). */
+    val portraitKeyHeightScale: Float? = null,
     /** Portrait bottom blank area in reference pt (0..96); null = automatic. */
     val portraitBottomAreaPt: Float? = null,
     /** Landscape bottom blank area in reference pt (0..44); null = automatic. */
@@ -96,19 +136,26 @@ data class KeyboardSettings(
     val trackpadDragMode: TrackpadDragMode = DEFAULT_TRACKPAD_DRAG_MODE,
     /** Whether the ColorOS-style glass blur sits behind the keyboard (default on). */
     val colorOSBlurEnabled: Boolean = DEFAULT_COLOROS_BLUR_ENABLED,
+    /** Whether 26-key Chinese mixed short-English word candidates are enabled (default on). */
+    val mixedEnglishEnabled: Boolean = DEFAULT_MIXED_ENGLISH_ENABLED,
 ) {
     /** True when either Chinese QWERTY or Chinese T9 is enabled. */
     val chineseEnabled: Boolean
         get() = chineseLayout != null
 
+    val effectivePortraitKeyHeightScale: Float
+        get() = PORTRAIT_KEY_HEIGHT_SCALE_SPEC.clamp(
+            portraitKeyHeightScale ?: PORTRAIT_KEY_HEIGHT_SCALE_SPEC.defaultScale,
+        )
+
     val effectiveKeyFontScale: Float
-        get() = clampFontScale(keyFontScale ?: DEFAULT_FONT_SCALE)
+        get() = FONT_SCALE_SPEC.clamp(keyFontScale ?: FONT_SCALE_SPEC.defaultScale)
 
     val effectiveEnglishCandidateFontScale: Float
-        get() = clampFontScale(englishCandidateFontScale ?: DEFAULT_FONT_SCALE)
+        get() = FONT_SCALE_SPEC.clamp(englishCandidateFontScale ?: FONT_SCALE_SPEC.defaultScale)
 
     val effectiveChineseCandidateFontScale: Float
-        get() = clampFontScale(chineseCandidateFontScale ?: DEFAULT_FONT_SCALE)
+        get() = FONT_SCALE_SPEC.clamp(chineseCandidateFontScale ?: FONT_SCALE_SPEC.defaultScale)
 
     val feedbackSettings: FeedbackSettings
         get() = FeedbackSettings(
@@ -123,6 +170,7 @@ data class KeyboardSettings(
      */
     fun hasSameAppearance(other: KeyboardSettings): Boolean =
         keyboardLayoutMode == other.keyboardLayoutMode &&
+            portraitKeyHeightScale == other.portraitKeyHeightScale &&
             portraitBottomAreaPt == other.portraitBottomAreaPt &&
             landscapeBottomAreaPt == other.landscapeBottomAreaPt &&
             keyFontScale == other.keyFontScale &&
@@ -134,12 +182,13 @@ data class KeyboardSettings(
         keySoundEnabled != FeedbackSettings.DEFAULT_KEY_SOUND_ENABLED ||
             hapticFeedbackEnabled != FeedbackSettings.DEFAULT_HAPTIC_FEEDBACK_ENABLED
 
-    /** True when any feature toggle (quick paste, fuzzy pinyin, pinyin correction) differs from its default. */
+    /** True when any feature toggle (quick paste, fuzzy pinyin, pinyin correction, mixed English, trackpad, blur) differs from its default. */
     fun hasCustomizedFeatures(): Boolean =
         clipboardCapsuleEnabled != DEFAULT_CLIPBOARD_CAPSULE_ENABLED ||
             quickPasteStyle != DEFAULT_QUICK_PASTE_STYLE ||
             fuzzyPinyinEnabled != DEFAULT_FUZZY_PINYIN_ENABLED ||
             pinyinCorrectionEnabled != DEFAULT_PINYIN_CORRECTION_ENABLED ||
+            mixedEnglishEnabled != DEFAULT_MIXED_ENGLISH_ENABLED ||
             trackpadDragMode != DEFAULT_TRACKPAD_DRAG_MODE ||
             colorOSBlurEnabled != DEFAULT_COLOROS_BLUR_ENABLED
 
@@ -159,23 +208,20 @@ data class KeyboardSettings(
         val clean = sanitized()
         val portraitDefaultPt = PortraitStyle.autoBottomAreaPt(isButtonNavigation).roundToInt()
         val landscapeDefaultPt = LandscapeStyle.autoBottomAreaPt().roundToInt()
+        val portraitKeyHeightCustom =
+            PORTRAIT_KEY_HEIGHT_SCALE_SPEC.isCustomized(clean.portraitKeyHeightScale)
         val portraitCustom = clean.portraitBottomAreaPt?.roundToInt()?.let { it != portraitDefaultPt } == true
         val landscapeCustom = clean.landscapeBottomAreaPt?.roundToInt()?.let { it != landscapeDefaultPt } == true
-        val keyFontCustom = clean.keyFontScale?.let {
-            fontScaleToPercent(it) != DEFAULT_FONT_PERCENT
-        } == true
-        val enFontCustom = clean.englishCandidateFontScale?.let {
-            fontScaleToPercent(it) != DEFAULT_FONT_PERCENT
-        } == true
-        val zhFontCustom = clean.chineseCandidateFontScale?.let {
-            fontScaleToPercent(it) != DEFAULT_FONT_PERCENT
-        } == true
+        val keyFontCustom = FONT_SCALE_SPEC.isCustomized(clean.keyFontScale)
+        val enFontCustom = FONT_SCALE_SPEC.isCustomized(clean.englishCandidateFontScale)
+        val zhFontCustom = FONT_SCALE_SPEC.isCustomized(clean.chineseCandidateFontScale)
         val layoutCustom = clean.keyboardLayoutMode != DEFAULT_KEYBOARD_LAYOUT_MODE
-        return portraitCustom || landscapeCustom || keyFontCustom || enFontCustom || zhFontCustom ||
-            layoutCustom
+        return portraitKeyHeightCustom || portraitCustom || landscapeCustom ||
+            keyFontCustom || enFontCustom || zhFontCustom || layoutCustom
     }
 
     fun sanitized(): KeyboardSettings = copy(
+        portraitKeyHeightScale = portraitKeyHeightScale?.takeIf { it.isFinite() }?.let(::clampPortraitKeyHeightScale),
         portraitBottomAreaPt = portraitBottomAreaPt?.takeIf { it.isFinite() }?.let(::clampPortraitBottomPt),
         landscapeBottomAreaPt = landscapeBottomAreaPt?.takeIf { it.isFinite() }?.let(::clampLandscapeBottomPt),
         keyFontScale = keyFontScale?.takeIf { it.isFinite() }?.let(::clampFontScale),
@@ -188,9 +234,11 @@ data class KeyboardSettings(
         val DEFAULT_QUICK_PASTE_STYLE = QuickPasteStyle.CANDIDATE_STRIP
         const val DEFAULT_FUZZY_PINYIN_ENABLED = true
         const val DEFAULT_PINYIN_CORRECTION_ENABLED = true
+        const val DEFAULT_MIXED_ENGLISH_ENABLED = true
         const val DEFAULT_COLOROS_BLUR_ENABLED = true
         val DEFAULT_TRACKPAD_DRAG_MODE = TrackpadDragMode.NONE
         val DEFAULT_KEYBOARD_LAYOUT_MODE = KeyboardLayoutMode.STANDARD
+
         val Default = KeyboardSettings()
 
         // Unified bottom blank area in reference pt (step 2 pt).
@@ -203,7 +251,21 @@ data class KeyboardSettings(
         const val LANDSCAPE_BOTTOM_PROGRESS_MAX =
             (MAX_LANDSCAPE_BOTTOM_PT - MIN_BOTTOM_PT) / STEP_BOTTOM_PT
 
-        // Relative typography scale (80%..120%, 5% step).
+        // Portrait key height scale (90%..115%, 5% step, default 100%).
+        val PORTRAIT_KEY_HEIGHT_SCALE_SPEC = PercentScaleSpec(
+            minPercent = (AdaptivePolicy.MIN_PORTRAIT_KEY_HEIGHT_SCALE * 100f).roundToInt(),
+            maxPercent = (AdaptivePolicy.MAX_PORTRAIT_KEY_HEIGHT_SCALE * 100f).roundToInt(),
+            stepPercent = 5,
+            defaultPercent = (AdaptivePolicy.DEFAULT_PORTRAIT_KEY_HEIGHT_SCALE * 100f).roundToInt(),
+        )
+
+        // Relative typography scale (80%..120%, 5% step, default 100%).
+        val FONT_SCALE_SPEC = PercentScaleSpec(
+            minPercent = 80,
+            maxPercent = 120,
+            stepPercent = 5,
+            defaultPercent = 100,
+        )
         const val MIN_FONT_PERCENT = 80
         const val MAX_FONT_PERCENT = 120
         const val STEP_FONT_PERCENT = 5
@@ -212,6 +274,9 @@ data class KeyboardSettings(
         const val MAX_FONT_SCALE = MAX_FONT_PERCENT / 100f
         const val DEFAULT_FONT_SCALE = DEFAULT_FONT_PERCENT / 100f
         const val FONT_PROGRESS_MAX = (MAX_FONT_PERCENT - MIN_FONT_PERCENT) / STEP_FONT_PERCENT
+
+        fun clampPortraitKeyHeightScale(scale: Float): Float =
+            PORTRAIT_KEY_HEIGHT_SCALE_SPEC.clamp(scale)
 
         fun clampBottomPt(pt: Float, maxPt: Int): Float {
             if (!pt.isFinite()) return MIN_BOTTOM_PT.toFloat()
@@ -222,10 +287,7 @@ data class KeyboardSettings(
 
         fun clampLandscapeBottomPt(pt: Float): Float = clampBottomPt(pt, MAX_LANDSCAPE_BOTTOM_PT)
 
-        fun clampFontScale(scale: Float): Float {
-            if (!scale.isFinite()) return DEFAULT_FONT_SCALE
-            return scale.coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE)
-        }
+        fun clampFontScale(scale: Float): Float = FONT_SCALE_SPEC.clamp(scale)
 
         /** Converts a bottom-spacing SeekBar progress to reference pt within `[0, maxPt]`. */
         fun bottomProgressToPt(progress: Int, maxPt: Int): Int =
@@ -252,24 +314,15 @@ data class KeyboardSettings(
             bottomPtToProgress(pt, MAX_LANDSCAPE_BOTTOM_PT)
 
         /** Converts a font-scale SeekBar progress (0..8) to a scale factor (0.80..1.20). */
-        fun fontProgressToScale(progress: Int): Float =
-            fontProgressToPercent(progress) / 100f
+        fun fontProgressToScale(progress: Int): Float = FONT_SCALE_SPEC.progressToScale(progress)
 
         /** Converts a font-scale SeekBar progress (0..8) to a percentage (80..120). */
-        fun fontProgressToPercent(progress: Int): Int =
-            (MIN_FONT_PERCENT + progress * STEP_FONT_PERCENT)
-                .coerceIn(MIN_FONT_PERCENT, MAX_FONT_PERCENT)
+        fun fontProgressToPercent(progress: Int): Int = FONT_SCALE_SPEC.progressToPercent(progress)
 
         /** Converts a font scale factor to the nearest SeekBar progress. */
-        fun fontScaleToProgress(scale: Float): Int {
-            val percent = fontScaleToPercent(scale)
-            return ((percent - MIN_FONT_PERCENT + STEP_FONT_PERCENT / 2) / STEP_FONT_PERCENT)
-                .coerceIn(0, FONT_PROGRESS_MAX)
-        }
+        fun fontScaleToProgress(scale: Float): Int = FONT_SCALE_SPEC.scaleToProgress(scale)
 
         /** Converts a font scale factor to a rounded percentage (80..120). */
-        fun fontScaleToPercent(scale: Float): Int =
-            (clampFontScale(scale) * 100f).roundToInt()
-                .coerceIn(MIN_FONT_PERCENT, MAX_FONT_PERCENT)
+        fun fontScaleToPercent(scale: Float): Int = FONT_SCALE_SPEC.scaleToPercent(scale)
     }
 }

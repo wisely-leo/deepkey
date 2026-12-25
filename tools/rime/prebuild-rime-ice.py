@@ -56,21 +56,19 @@ REQUIRED_BUILD_FILES = (
     "build/rime_ice.reverse.bin",
     "build/rime_ice_exact.schema.yaml",
     "build/rime_ice_exact.prism.bin",
-    "build/rime_ice_no_corr.schema.yaml",
-    "build/rime_ice_no_corr.prism.bin",
-    "build/rime_ice_exact_no_corr.schema.yaml",
-    "build/rime_ice_exact_no_corr.prism.bin",
     "build/t9.schema.yaml",
     "build/t9.prism.bin",
     "build/t9_exact.schema.yaml",
     "build/t9_exact.prism.bin",
 )
 LEAKED_FUZZY_DERIVE_RULE = "derive/([tl])eng$/$1en/"
-CORRECTION_ALGEBRA_MARKERS = (
+FORBIDDEN_UPSTREAM_ALGEBRA_MARKERS = (
     "derive/([zcs])h([aeiu])$/$1$2h/",
     "derive/([rtypsdghklzcbnm])ao$/$1oa/",
     "derive/([rtysdghklzcn])ong$/$1ogn/",
     "derive/(.+)ong$/$1on/",
+    "derive/([rtsdghkzc])o(u|ng)$/$1o/",
+    "derive/([qwrtypsdfghjklzxcbnm])([aeio])ng$/$1ng/",
 )
 REQUIRED_RUNTIME_FILES = (
     "opencc/emoji.json",
@@ -327,39 +325,17 @@ def main() -> int:
             raise SystemExit(
                 f"build/rime_ice_exact.schema.yaml is missing patched rules: {missing_exact_rules}",
             )
-        compiled_no_corr = (staging / "build" / "rime_ice_no_corr.schema.yaml").read_text(encoding="utf-8")
-        missing_no_corr_rules = [rule for rule in patch_rules if rule not in compiled_no_corr]
-        if missing_no_corr_rules:
-            raise SystemExit(
-                f"build/rime_ice_no_corr.schema.yaml is missing patched rules: {missing_no_corr_rules}",
-            )
-        compiled_exact_no_corr = (staging / "build" / "rime_ice_exact_no_corr.schema.yaml").read_text(encoding="utf-8")
-        missing_exact_no_corr_rules = [
-            rule for rule in patch_rules if not rule.startswith("fuzz/") and rule not in compiled_exact_no_corr
-        ]
-        if missing_exact_no_corr_rules:
-            raise SystemExit(
-                f"build/rime_ice_exact_no_corr.schema.yaml is missing patched rules: {missing_exact_no_corr_rules}",
-            )
         for name, text in (
             ("build/rime_ice.schema.yaml", compiled_schema),
             ("build/rime_ice_exact.schema.yaml", compiled_exact),
-            ("build/rime_ice_no_corr.schema.yaml", compiled_no_corr),
-            ("build/rime_ice_exact_no_corr.schema.yaml", compiled_exact_no_corr),
         ):
             if LEAKED_FUZZY_DERIVE_RULE in text:
                 raise SystemExit(f"{name} must not contain leaked fuzzy rule {LEAKED_FUZZY_DERIVE_RULE!r}")
-        for name, text in (
-            ("build/rime_ice_exact.schema.yaml", compiled_exact),
-            ("build/rime_ice_exact_no_corr.schema.yaml", compiled_exact_no_corr),
-        ):
-            if "fuzz/" in text:
-                raise SystemExit(f"{name} must not contain fuzz/ rules")
-        for marker in CORRECTION_ALGEBRA_MARKERS:
-            if marker not in compiled_schema or marker not in compiled_exact:
-                raise SystemExit(f"correction-enabled schema is missing {marker!r}")
-            if marker in compiled_no_corr or marker in compiled_exact_no_corr:
-                raise SystemExit(f"no_corr schema must not contain {marker!r}")
+            for marker in FORBIDDEN_UPSTREAM_ALGEBRA_MARKERS:
+                if marker in text:
+                    raise SystemExit(f"{name} must not contain pruned upstream rule {marker!r}")
+        if "fuzz/" in compiled_exact:
+            raise SystemExit("build/rime_ice_exact.schema.yaml must not contain fuzz/ rules")
 
         compiled_t9 = (staging / "build" / "t9.schema.yaml").read_text(encoding="utf-8")
         missing_t9_rules = [rule for rule in t9_patch_rules if rule not in compiled_t9]
@@ -389,8 +365,6 @@ def main() -> int:
         for name, text in (
             ("build/rime_ice.schema.yaml", compiled_schema),
             ("build/rime_ice_exact.schema.yaml", compiled_exact),
-            ("build/rime_ice_no_corr.schema.yaml", compiled_no_corr),
-            ("build/rime_ice_exact_no_corr.schema.yaml", compiled_exact_no_corr),
             ("build/t9.schema.yaml", compiled_t9),
             ("build/t9_exact.schema.yaml", compiled_t9_exact),
         ):

@@ -275,6 +275,7 @@ class SetupUiScreensTest {
                         activity.getString(R.string.keyboard_settings_title),
                         title.text.toString(),
                     )
+                    assertNotNull(activity.findViewById<Slider>(R.id.portrait_key_height_seekbar))
                     assertNotNull(activity.findViewById<Slider>(R.id.bottom_spacing_seekbar))
                     assertNotNull(activity.findViewById<Slider>(R.id.landscape_bottom_spacing_seekbar))
                     val keyScaleReset = activity.findViewById<View>(R.id.key_font_scale_reset)
@@ -283,6 +284,7 @@ class SetupUiScreensTest {
                     val hapticRow = activity.findViewById<View>(R.id.setting_haptic_feedback_row)
                     val fuzzyPinyinRow = activity.findViewById<View>(R.id.setting_fuzzy_pinyin_row)
                     val pinyinCorrectionRow = activity.findViewById<View>(R.id.setting_pinyin_correction_row)
+                    val mixedEnglishRow = activity.findViewById<View>(R.id.setting_mixed_english_row)
                     val resetAllRow = activity.findViewById<View>(R.id.settings_reset_all_row)
                     soundRow.performClick()
                     assertTrue(store.load().keySoundEnabled)
@@ -293,24 +295,33 @@ class SetupUiScreensTest {
                     assertFalse(store.load().fuzzyPinyinEnabled)
                     pinyinCorrectionRow.performClick()
                     assertFalse(store.load().pinyinCorrectionEnabled)
+                    mixedEnglishRow.performClick()
+                    assertFalse(store.load().mixedEnglishEnabled)
                     // Restore feedback/feature toggles back to default before verifying slider reset clears resetAllRow.
                     soundRow.performClick()
                     hapticRow.performClick()
                     fuzzyPinyinRow.performClick()
                     pinyinCorrectionRow.performClick()
+                    mixedEnglishRow.performClick()
                     assertFalse(resetAllRow.isEnabled)
+                    store.savePortraitKeyHeightScale(1.10f)
                     store.saveKeyFontScale(1.15f)
                 }
                 scenario.recreate()
                 scenario.onActivity { activity ->
+                    val keyHeightBar = activity.findViewById<Slider>(R.id.portrait_key_height_seekbar)
+                    val keyHeightReset = activity.findViewById<View>(R.id.portrait_key_height_reset)
                     val keyScaleBar = activity.findViewById<Slider>(R.id.key_font_scale_seekbar)
                     val keyScaleReset = activity.findViewById<View>(R.id.key_font_scale_reset)
                     val resetAllRow = activity.findViewById<View>(R.id.settings_reset_all_row)
-
+                    assertTrue(keyHeightReset.isEnabled)
+                    assertEquals(4, keyHeightBar.value.roundToInt())
                     assertTrue(keyScaleReset.isEnabled)
                     assertTrue(resetAllRow.isEnabled)
                     assertEquals(7, keyScaleBar.value.roundToInt())
-
+                    keyHeightReset.performClick()
+                    assertFalse(keyHeightReset.isEnabled)
+                    assertTrue(resetAllRow.isEnabled)
                     keyScaleReset.performClick()
                     assertFalse(keyScaleReset.isEnabled)
                     assertFalse(resetAllRow.isEnabled)
@@ -321,7 +332,6 @@ class SetupUiScreensTest {
         }
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }
-
     @Test
     fun personalDataActivityAndDetailCardsRenderEmptyAndPopulatedStates() {
         val emptySummary = UserDataSummary(

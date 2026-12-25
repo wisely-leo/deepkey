@@ -39,6 +39,7 @@ class RimeController internal constructor(
         initialSchema: ChineseSchema,
         initialFuzzyPinyin: Boolean,
         initialPinyinCorrection: Boolean,
+        initialMixedEnglish: Boolean,
         shouldContinue: () -> Boolean,
         onNativeStarted: () -> Unit,
         onNativeStopped: () -> Unit,
@@ -82,6 +83,7 @@ class RimeController internal constructor(
                     initialSchema,
                     initialFuzzyPinyin,
                     initialPinyinCorrection,
+                    initialMixedEnglish,
                     shouldContinue,
                     onNativeStarted,
                     onNativeStopped,
@@ -97,6 +99,7 @@ class RimeController internal constructor(
                     initialSchema = initialSchema,
                     initialFuzzyPinyin = initialFuzzyPinyin,
                     initialPinyinCorrection = initialPinyinCorrection,
+                    initialMixedEnglish = initialMixedEnglish,
                     shouldContinue = shouldContinue,
                     onNativeStarted = onNativeStarted,
                     onNativeStopped = onNativeStopped,
@@ -127,6 +130,7 @@ class RimeController internal constructor(
         initialSchema: ChineseSchema = ChineseSchema.QWERTY,
         initialFuzzyPinyin: Boolean = true,
         initialPinyinCorrection: Boolean = true,
+        initialMixedEnglish: Boolean = true,
     ) {
         if (!isActive() || engine != null || preparing) return
         preparing = true
@@ -139,6 +143,7 @@ class RimeController internal constructor(
             initialSchema,
             initialFuzzyPinyin,
             initialPinyinCorrection,
+            initialMixedEnglish,
             { token == generation.get() && isActive() },
             { runtime.markStartedOnWorker(epoch) },
             { runtime.markStoppedOnWorker() },
@@ -210,6 +215,7 @@ class RimeController internal constructor(
         restartSchema: ChineseSchema = ChineseSchema.QWERTY,
         restartFuzzyPinyin: Boolean = true,
         restartPinyinCorrection: Boolean = true,
+        restartMixedEnglish: Boolean = true,
         onComplete: (Boolean) -> Unit,
     ) {
         val token = generation.incrementAndGet()
@@ -227,7 +233,7 @@ class RimeController internal constructor(
             postUiMain {
                 onComplete(deleted)
                 if (token == generation.get() && restartAfter && isActive()) {
-                    prepare(restartSchema, restartFuzzyPinyin, restartPinyinCorrection)
+                    prepare(restartSchema, restartFuzzyPinyin, restartPinyinCorrection, restartMixedEnglish)
                 }
             }
         }

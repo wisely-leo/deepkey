@@ -47,6 +47,9 @@ data class KeyboardEnvironment(
     val isLandscape: Boolean
         get() = orientation == KeyboardOrientation.LANDSCAPE
 
+    val portraitKeyHeightScale: Float?
+        get() = settings.portraitKeyHeightScale
+
     val portraitBottomAreaPt: Float?
         get() = settings.portraitBottomAreaPt
 

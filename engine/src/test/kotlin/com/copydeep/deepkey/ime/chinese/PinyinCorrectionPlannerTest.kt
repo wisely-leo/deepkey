@@ -32,23 +32,36 @@ class PinyinCorrectionPlannerTest {
     }
 
     @Test
-    fun upstreamRimeIceTranspositionAlgebraNeverTriggersCorrection() {
-        val algebraValid = listOf(
-            "zih",
-            "hzi",
-            "wusogn",
-            "zhognguo",
-            "wiamian",
-            "shuo",
-            "hsou",
-            "nihau",
-            "zhonwen",
-            "donfang",
-            "chonqing",
-        )
-        for (input in algebraValid) {
-            assertNull("expected no correction for rime-ice algebra input: $input", PinyinCorrectionPlanner.plan(input))
-        }
+    fun analyzePartitionsValidChineseInputsFromNonPinyinBuffersCleanly() {
+        val valid = PinyinSyllableAnalyzer.analyze("henda", fuzzyPinyin = true)
+        assertEquals(true, valid.isValidChineseInput)
+        assertEquals(2, valid.canonicalSyllableCount)
+        assertEquals(false, MixedEnglishCatalog.isPrefixEligible("henda".length, valid))
+
+        val fuzzyOnly = PinyinSyllableAnalyzer.analyze("dinzhe", fuzzyPinyin = true)
+        assertEquals(true, fuzzyOnly.isValidChineseInput)
+        assertEquals(Int.MAX_VALUE, fuzzyOnly.canonicalSyllableCount)
+        val fuzzyOff = PinyinSyllableAnalyzer.analyze("dinzhe", fuzzyPinyin = false)
+        assertEquals(false, fuzzyOff.isValidChineseInput)
+
+        val fuzzyPhrase = PinyinSyllableAnalyzer.analyze("lenfeng", fuzzyPinyin = true)
+        assertEquals(true, fuzzyPhrase.isValidPinyin)
+        assertEquals(Int.MAX_VALUE, fuzzyPhrase.canonicalSyllableCount)
+        assertEquals(false, PinyinSyllableAnalyzer.analyze("lenfeng", fuzzyPinyin = false).isValidPinyin)
+
+        val abbrev = PinyinSyllableAnalyzer.analyze("wsmn", fuzzyPinyin = true)
+        assertEquals(true, abbrev.isValidChineseInput)
+        assertEquals(true, abbrev.isPureConsonantAbbrev)
+        assertEquals(false, MixedEnglishCatalog.isPrefixEligible("wsmn".length, abbrev))
+
+        val wech = PinyinSyllableAnalyzer.analyze("wech", fuzzyPinyin = true)
+        assertEquals(false, wech.isValidPinyin)
+        assertEquals(true, wech.hasVowel)
+        assertEquals(true, MixedEnglishCatalog.isPrefixEligible("wech".length, wech))
+
+        val dead = PinyinSyllableAnalyzer.analyze("gith", fuzzyPinyin = true)
+        assertEquals(false, dead.isValidChineseInput)
+        assertEquals(true, MixedEnglishCatalog.isPrefixEligible("gith".length, dead))
     }
 
     @Test

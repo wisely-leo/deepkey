@@ -47,9 +47,7 @@ object RimeAssets {
         val schemaIds = LinkedHashSet<String>()
         for (schema in ChineseSchema.entries) {
             for (fuzzy in listOf(true, false)) {
-                for (correction in listOf(true, false)) {
-                    schemaIds += schema.resolveSchemaId(fuzzy, correction)
-                }
+                schemaIds += schema.resolveSchemaId(fuzzy)
             }
         }
         for (id in schemaIds) {

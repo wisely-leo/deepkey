@@ -30,6 +30,7 @@ internal class UserDataServiceBridge internal constructor(
         restartSchema: ChineseSchema,
         restartFuzzyPinyin: Boolean,
         restartPinyinCorrection: Boolean,
+        restartMixedEnglish: Boolean,
         onComplete: (Boolean) -> Unit,
     ) -> Unit,
     private val host: Host,
@@ -52,13 +53,14 @@ internal class UserDataServiceBridge internal constructor(
         clipboardSnapshotProvider = clipboard::entriesSnapshot,
         clearClipboardSync = clipboard::clearAllSync,
         onClipboardClearedMain = clipboard::onClearedAllOnMain,
-        resetRimeUserDb = { dir, restart, schema, fuzzy, pinyinCorrection, onComplete ->
+        resetRimeUserDb = { dir, restart, schema, fuzzy, pinyinCorrection, mixedEnglish, onComplete ->
             rime.resetUserDb(
                 userDbDir = dir,
                 restartAfter = restart,
                 restartSchema = schema,
                 restartFuzzyPinyin = fuzzy,
                 restartPinyinCorrection = pinyinCorrection,
+                restartMixedEnglish = mixedEnglish,
                 onComplete = onComplete,
             )
         },
@@ -71,6 +73,7 @@ internal class UserDataServiceBridge internal constructor(
         val activeCapabilities: KeyboardCapabilities
         val fuzzyPinyinEnabled: Boolean
         val pinyinCorrectionEnabled: Boolean get() = true
+        val mixedEnglishEnabled: Boolean get() = true
         fun prepareChineseEngineReset()
         fun refreshSuggestions()
         fun clearEmojiHistoryInView()
@@ -192,6 +195,7 @@ internal class UserDataServiceBridge internal constructor(
             capabilities.chineseSchema,
             host.fuzzyPinyinEnabled,
             host.pinyinCorrectionEnabled,
+            host.mixedEnglishEnabled,
         ) { rimeOk -> onComplete(localOk && rimeOk) }
     }
 }

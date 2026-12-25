@@ -175,7 +175,10 @@ data class FullPageMetrics(
                     // Portrait: anchor the bottom accessory area and control
                     // row to the regular keyboard's bottom row so they line up
                     // directly, and let the grid absorb the remaining height.
-                    val verticalScale = targetVertical.scaleY
+                    // Keep chrome margins and glyph/icon sizing pinned to the
+                    // base visual scale so key-height adjustments do not bloat
+                    // emoji glyphs or control icons.
+                    val visualScale = targetVertical.visualPtPx
                     bottomAreaTop = min(
                         totalHeightPx.toFloat(),
                         targetVertical.keyAreaTopPx + targetVertical.keyAreaHeightPx,
@@ -183,11 +186,11 @@ data class FullPageMetrics(
                     bottomAreaHeight = max(0f, totalHeightPx - bottomAreaTop)
                     controlBarHeight = targetVertical.keyHeightPx
                     controlBarTop = max(0f, bottomAreaTop - controlBarHeight)
-                    gridTop = spec.topPaddingPt * verticalScale
+                    gridTop = spec.topPaddingPt * visualScale
                     gridHeight = max(0f, controlBarTop - gridTop)
                     cellHeight = gridHeight / safeRows
                     controlCenterY = controlBarTop + controlBarHeight / 2f
-                    contentScale = min(scale, verticalScale)
+                    contentScale = min(scale, visualScale)
                 } else {
                     // Landscape: anchor grid and control scaling to the default
                     // bar-visible height so user bottom-spacing overrides lift

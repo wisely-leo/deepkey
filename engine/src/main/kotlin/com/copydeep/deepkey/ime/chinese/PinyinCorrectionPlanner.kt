@@ -6,11 +6,10 @@ import com.copydeep.deepkey.core.input.QwertyNeighbors
 /**
  * Pure-Kotlin fallback typo planner for Chinese 26-key (QWERTY) full pinyin.
  *
- * Normal full-pinyin input, upstream `rime-ice` transposition algebra (e.g.
- * `zih`, `wusogn`, `nihau`), in-progress trailing syllable prefixes (e.g.
- * `zhon`, `wuson`, `nihaom`), and pure initial abbreviations (e.g. `wsm`,
- * `bzd`, `shj`, `zhr`) short-circuit to `null` so normal candidate ranking is
- * never disturbed.
+ * Delegates syllable tables and structural input classification to
+ * [PinyinSyllableAnalyzer] so normal full/fuzzy pinyin, in-progress trailing
+ * prefixes (`zhon`, `wuson`, `nihaom`), and pure initial abbreviations (`wsm`,
+ * `bzd`, `shj`, `zhr`) short-circuit cleanly to `null`.
  *
  * When a buffer cannot segment as full pinyin:
  * - **1-edit strong dead strings** (stranded `i`/`u`/`v`, >= 2 bare initial
@@ -21,11 +20,11 @@ import com.copydeep.deepkey.core.input.QwertyNeighbors
  *   clear spatial [PinyinTapHint] leaning toward that exact neighbor
  *   (`edgeBias >= 0.50f`), and are placed at Slot 1 ([Placement.SECOND]) so
  *   Space never hijacks intentional mixed abbreviations.
- * - **Trailing in-progress prefix steadiness (B)**: strong corrections may keep
+ * - **Trailing in-progress prefix steadiness**: strong corrections may keep
  *   one unedited valid trailing syllable prefix (e.g. `nihsom -> nihaom`,
  *   `wusonhzhon -> wusongzhon`) so candidates do not flicker off while typing a
  *   long phrase continuously.
- * - **Long-sentence localized 2-edit recovery (A)**: for strong dead strings of
+ * - **Long-sentence localized 2-edit recovery**: for strong dead strings of
  *   length >= 7 where no 1-edit recovers the buffer, a bounded syllable Viterbi
  *   DP allows up to 2 single-syllable edits separated by at least 3 raw
  *   characters (`editPos2 - editPos1 >= 3`, never two edits in the same
@@ -54,6 +53,11 @@ object PinyinCorrectionPlanner {
         val fullPrefixLength: Int = correctedQuery.length,
         /** Total edits applied (1 or 2). */
         val editCount: Int = 1,
+        /**
+         * True when a 1-edit substitution explicitly matched a strong spatial
+         * [PinyinTapHint] (`secondaryChar == repl && edgeBias >= STRONG_EDGE_BIAS_THRESHOLD`).
+         */
+        val matchedStrongBias: Boolean = false,
     ) {
         /** Maps a consumed prefix length in [correctedQuery] back to the raw buffer length. */
         fun mapConsumedToRaw(correctedConsumed: Int, rawLength: Int): Int {
@@ -76,7 +80,8 @@ object PinyinCorrectionPlanner {
                 placement == other.placement &&
                 deletedRawIndices.contentEquals(other.deletedRawIndices) &&
                 fullPrefixLength == other.fullPrefixLength &&
-                editCount == other.editCount
+                editCount == other.editCount &&
+                matchedStrongBias == other.matchedStrongBias
         }
 
         override fun hashCode(): Int {
@@ -85,6 +90,7 @@ object PinyinCorrectionPlanner {
             result = 31 * result + deletedRawIndices.contentHashCode()
             result = 31 * result + fullPrefixLength
             result = 31 * result + editCount
+            result = 31 * result + matchedStrongBias.hashCode()
             return result
         }
     }
@@ -94,6 +100,7 @@ object PinyinCorrectionPlanner {
     internal const val MAX_BUFFER_LENGTH = 32
     internal const val MIN_TWO_EDIT_GAP = 3
     internal const val WEAK_EDGE_BIAS_THRESHOLD = 0.50f
+    internal const val STRONG_EDGE_BIAS_THRESHOLD = 0.65f
 
     private const val MAX_SYLLABLE_LENGTH = T9SyllableTable.MAX_SYLLABLE_LENGTH
     /** Strictly exceeds max [scoreSubstitution] (155f) so 0-edit transitions always outrank edits. */
@@ -134,156 +141,33 @@ object PinyinCorrectionPlanner {
         val suffixTailPosSplit: IntArray,
     )
 
-    /** Canonical Mandarin syllables + `jqxy` `u -> v` aliases. Used for correction targets. */
-    private val STANDARD_SYLLABLES: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        buildSet(450) {
-            addAll(T9SyllableTable.SYLLABLES)
-            for (syl in T9SyllableTable.SYLLABLES) {
-                if (syl.length >= 2 && syl[0] in "jqxy" && syl[1] == 'u') {
-                    add(syl[0] + "v" + syl.substring(2))
-                }
-            }
-        }
-    }
-
-    /** Extra syllable spellings accepted by `rime-ice` upstream transposition algebra. */
-    private val ALGEBRA_VALID_SYLLABLES: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        buildSet(700) {
-            addAll(STANDARD_SYLLABLES)
-            for (syl in STANDARD_SYLLABLES) {
-                // zh/ch/sh transpositions: hzi -> zhi, zih -> zhi
-                if (syl.length >= 3 && syl[0] in "zcs" && syl[1] == 'h') {
-                    add("h" + syl[0] + syl.substring(2))
-                    if (syl.length == 3 && syl[2] in "aeiu") {
-                        add("${syl[0]}${syl[2]}h")
-                    }
-                }
-                // Trailing vowel/nasal transpositions from rime_ice.schema.yaml.
-                addSuffixTranspose(syl, "ai", "ia")
-                addSuffixTranspose(syl, "ei", "ie")
-                addSuffixTranspose(syl, "ie", "ei")
-                addSuffixTranspose(syl, "ao", "oa")
-                addSuffixTranspose(syl, "ou", "uo")
-                addSuffixTranspose(syl, "ang", "nag")
-                addSuffixTranspose(syl, "ang", "agn")
-                addSuffixTranspose(syl, "eng", "neg")
-                addSuffixTranspose(syl, "eng", "egn")
-                addSuffixTranspose(syl, "ing", "nig")
-                addSuffixTranspose(syl, "ing", "ign")
-                addSuffixTranspose(syl, "ong", "nog")
-                addSuffixTranspose(syl, "ong", "ogn")
-                addSuffixTranspose(syl, "iao", "ioa")
-                addSuffixTranspose(syl, "iao", "oia")
-                addSuffixTranspose(syl, "ui", "iu")
-                addSuffixTranspose(syl, "iu", "ui")
-                addSuffixTranspose(syl, "iang", "aing")
-                addSuffixTranspose(syl, "iang", "inag")
-                addSuffixTranspose(syl, "ua", "au")
-                addSuffixTranspose(syl, "uai", "aui")
-                addSuffixTranspose(syl, "uan", "aun")
-                addSuffixTranspose(syl, "ue", "eu")
-                addSuffixTranspose(syl, "uang", "aung")
-                addSuffixTranspose(syl, "uang", "uagn")
-                addSuffixTranspose(syl, "uang", "unag")
-                addSuffixTranspose(syl, "uang", "augn")
-                addSuffixTranspose(syl, "iong", "inog")
-                addSuffixTranspose(syl, "iong", "oing")
-                addSuffixTranspose(syl, "iong", "iogn")
-                addSuffixTranspose(syl, "iong", "oign")
-            }
-        }
-    }
-
-    /** Standard syllables plus the 6 bidirectional fuzzy-pinyin derivations (no transposition typos). */
-    private val FUZZY_STANDARD_SYLLABLES: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        buildSet(600) {
-            addAll(STANDARD_SYLLABLES)
-            for (syl in STANDARD_SYLLABLES) {
-                if (syl.length >= 2 && syl[0] in "zcs") {
-                    if (syl[1] == 'h') {
-                        add(syl[0] + syl.substring(2))
-                    } else {
-                        add("${syl[0]}h${syl.substring(1)}")
-                    }
-                }
-                if (syl.endsWith("en")) add(syl + "g")
-                if (syl.endsWith("eng")) add(syl.dropLast(1))
-                if (syl.endsWith("in")) add(syl + "g")
-                if (syl.endsWith("ing")) add(syl.dropLast(1))
-            }
-        }
-    }
-
-    /**
-     * `rime-ice` `derive/(.+)ong$/$1on/` shorthand spellings (e.g. `zhon`, `don`,
-     * `chon`). Accepted ONLY when the entire buffer splits into complete syllables
-     * (like `zhonwen` -> 中文), never combined with a dangling trailing letter
-     * (so `wusonh` -> `wusong` and `wusonhzhon` keep working cleanly).
-     */
-    private val SHORTHAND_ON_SYLLABLES: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        buildSet(32) {
-            for (syl in STANDARD_SYLLABLES) {
-                if (syl.endsWith("ong") && syl.length > 3) {
-                    val candidate = syl.dropLast(1)
-                    if (candidate !in STANDARD_SYLLABLES) add(candidate)
-                }
-            }
-        }
-    }
-
-    /** Complete valid input syllables when fuzzy pinyin is enabled (standard + fuzzy + algebra). */
-    private val FUZZY_VALID_SYLLABLES: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        buildSet(900) {
-            addAll(ALGEBRA_VALID_SYLLABLES)
-            addAll(FUZZY_STANDARD_SYLLABLES)
-        }
-    }
-
-    /**
-     * Trailing in-progress prefixes are built from canonical (and optionally
-     * fuzzy) syllables only — NOT from transposition algebra such as `hsou`
-     * (`shou`), so real typos like `nihso` (`ni` + `hso`) are not mistaken for
-     * an in-progress prefix of `hsou`.
-     */
-    private val EXACT_PREFIXES: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        buildPrefixSet(STANDARD_SYLLABLES)
-    }
-
-    private val FUZZY_PREFIXES: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        buildPrefixSet(FUZZY_STANDARD_SYLLABLES)
-    }
-
     /** Computes an optional 1- or 2-edit correction plan for a QWERTY Chinese buffer. */
     fun plan(
         raw: String,
         tapHints: List<PinyinTapHint> = emptyList(),
         fuzzyPinyin: Boolean = true,
+    ): Plan? = plan(raw, tapHints, fuzzyPinyin, analysis = null)
+
+    internal fun plan(
+        raw: String,
+        tapHints: List<PinyinTapHint>,
+        fuzzyPinyin: Boolean,
+        analysis: PinyinSyllableAnalyzer.Analysis?,
     ): Plan? {
         val len = raw.length
         if (len < MIN_BUFFER_LENGTH || len > MAX_BUFFER_LENGTH) return null
-        for (i in 0 until len) {
-            if (raw[i] !in 'a'..'z') return null
-        }
+        val resolved = analysis ?: PinyinSyllableAnalyzer.analyze(raw, fuzzyPinyin)
+        if (!resolved.isAsciiLowercase || resolved.isValidChineseInput) return null
 
-        val validSyllables = if (fuzzyPinyin) FUZZY_VALID_SYLLABLES else ALGEBRA_VALID_SYLLABLES
-        val validPrefixes = if (fuzzyPinyin) FUZZY_PREFIXES else EXACT_PREFIXES
-
-        // 1. Valid full pinyin, rime-ice transposition algebra, or normal
-        //    typing-in-progress trailing prefix: never interfere.
-        if (isValidFullOrInProgress(raw, validSyllables, validPrefixes)) return null
-        // 1b. Complete syllable sequence using rime-ice `ong -> on` shorthand
-        //     (e.g. `zhonwen`, `donfang`, `chonqing`) with no trailing residue.
-        if (isValidFullWithOnShorthand(raw, validSyllables)) return null
-
-        // 2. Pure initial abbreviation (e.g. wsm, bzd, shj, zhr, xhs): never hijack.
-        if (isPureAbbrev(raw)) return null
+        val validSyllables = PinyinSyllableAnalyzer.syllables(fuzzyPinyin)
+        val validPrefixes = PinyinSyllableAnalyzer.prefixes(fuzzyPinyin)
 
         val minAbbrevs = minInternalAbbrevs(raw, validSyllables, validPrefixes)
         val isStrong = minAbbrevs >= 2
 
-        // 3. Fast path: try 1-edit (double-tap dedup + adjacent-key substitution),
-        //    allowing unedited syllables to stay fuzzy/algebra valid and keeping
-        //    an unedited valid trailing prefix on strong dead strings.
+        // Fast path: try 1-edit (double-tap dedup + adjacent-key substitution),
+        // allowing unedited syllables to stay fuzzy-valid and keeping an
+        // unedited valid trailing prefix on strong dead strings.
         val singleEdit = planSingleEdit(
             raw = raw,
             tapHints = tapHints,
@@ -294,11 +178,11 @@ object PinyinCorrectionPlanner {
         )
         if (singleEdit != null) return singleEdit
 
-        // 4. Long-sentence localized 2-edit recovery: only when 1-edit found
-        //    nothing, buffer is long enough (>= 7 chars), and the string is a
-        //    multi-break strong dead string (minAbbrevs >= 3 or stranded i/u/v,
-        //    or >= 2 breaks alongside >= 2 adjacent duplicate letters so legal
-        //    cross-syllable `nn` boundaries like `fennufennu` never trigger DP).
+        // Long-sentence localized 2-edit recovery: only when 1-edit found
+        // nothing, buffer is long enough (>= 7 chars), and the string is a
+        // multi-break strong dead string (minAbbrevs >= 3 or stranded i/u/v,
+        // or >= 2 breaks alongside >= 2 adjacent duplicate letters so legal
+        // cross-syllable `nn` boundaries like `fennufennu` never trigger DP).
         if (len >= MIN_TWO_EDIT_LENGTH &&
             (minAbbrevs >= 3 || (minAbbrevs >= 2 && countAdjacentDuplicates(raw) >= 2))
         ) {
@@ -337,7 +221,7 @@ object PinyinCorrectionPlanner {
                 rawShiftAfterEdit = 1,
                 allowTrailingPrefix = true,
                 index = index,
-            ) { s, e -> candidate.substring(s, e) in STANDARD_SYLLABLES } ?: continue
+            ) { s, e -> PinyinSyllableAnalyzer.isStandardSyllable(candidate.substring(s, e)) } ?: continue
             val isFull = seg.fullPrefixLength == candidate.length
             val score = (if (isFull) 130f else 105f) - 4f * seg.syllableCount
             if (isBetter(score, i + 1, candidate, bestScore, bestPos, bestPlan?.correctedQuery)) {
@@ -371,7 +255,7 @@ object PinyinCorrectionPlanner {
                     rawShiftAfterEdit = 0,
                     allowTrailingPrefix = false,
                     index = index,
-                ) { s, e -> String(chars, s, e - s) in STANDARD_SYLLABLES }
+                ) { s, e -> PinyinSyllableAnalyzer.isStandardSyllable(String(chars, s, e - s)) }
                 val candidate = if (seg != null) String(chars) else null
                 chars[pos] = orig
                 if (seg == null || candidate == null) continue
@@ -399,7 +283,7 @@ object PinyinCorrectionPlanner {
                     rawShiftAfterEdit = 0,
                     allowTrailingPrefix = true,
                     index = index,
-                ) { s, e -> String(chars, s, e - s) in STANDARD_SYLLABLES }
+                ) { s, e -> PinyinSyllableAnalyzer.isStandardSyllable(String(chars, s, e - s)) }
                 val candidate = if (seg != null) String(chars) else null
                 chars[pos] = orig
                 if (seg == null || candidate == null) return
@@ -430,6 +314,9 @@ object PinyinCorrectionPlanner {
                     )
                 }
                 if (isBetter(score, pos, candidate, bestScore, bestPos, bestPlan?.correctedQuery)) {
+                    val strongBias = hint != null &&
+                        hint.secondaryChar == repl &&
+                        hint.edgeBias >= STRONG_EDGE_BIAS_THRESHOLD
                     bestScore = score
                     bestPos = pos
                     bestPlan = Plan(
@@ -438,6 +325,7 @@ object PinyinCorrectionPlanner {
                         deletedRawIndices = EMPTY_INT_ARRAY,
                         fullPrefixLength = seg.fullPrefixLength,
                         editCount = 1,
+                        matchedStrongBias = strongBias,
                     )
                 }
             }
@@ -555,7 +443,7 @@ object PinyinCorrectionPlanner {
     /**
      * Finds the highest-scoring 1-edit transformation (double-tap dedup or
      * QWERTY neighbor substitution) turning a broken slice [sub] into a single
-     * canonical Mandarin syllable in [STANDARD_SYLLABLES].
+     * canonical Mandarin syllable in [PinyinSyllableAnalyzer.STANDARD_SYLLABLES].
      */
     private fun bestSingleSyllableEdit(
         sub: String,
@@ -569,7 +457,7 @@ object PinyinCorrectionPlanner {
         for (k in 0 until len - 1) {
             if (sub[k] != sub[k + 1]) continue
             val dedup = removeCharAt(sub, k + 1)
-            if (dedup !in STANDARD_SYLLABLES) continue
+            if (!PinyinSyllableAnalyzer.isStandardSyllable(dedup)) continue
             val rawPos = rawStart + k + 1
             val score = 70f
             if (best == null || score > best.score) {
@@ -598,7 +486,7 @@ object PinyinCorrectionPlanner {
                 chars[k] = repl
                 val candidate = String(chars)
                 chars[k] = orig
-                if (candidate !in STANDARD_SYLLABLES) continue
+                if (!PinyinSyllableAnalyzer.isStandardSyllable(candidate)) continue
                 val score = scoreSubstitution(
                     neighborSameRow = neighbor.sameRow,
                     neighborDist = neighbor.dist,
@@ -620,7 +508,7 @@ object PinyinCorrectionPlanner {
                 chars[k] = extraSec
                 val candidate = String(chars)
                 chars[k] = orig
-                if (candidate in STANDARD_SYLLABLES) {
+                if (PinyinSyllableAnalyzer.isStandardSyllable(candidate)) {
                     val score = scoreSubstitution(
                         neighborSameRow = false,
                         neighborDist = 1.5f,
@@ -688,68 +576,10 @@ object PinyinCorrectionPlanner {
         return count
     }
 
-    /**
-     * True if [s] segments completely into [validSyllables], OR into zero or
-     * more [validSyllables] followed by one valid trailing syllable prefix
-     * (covering normal mid-word typing such as `zhon`, `wuson`, `nihaom`).
-     */
-    internal fun isValidFullOrInProgress(
-        s: String,
-        validSyllables: Set<String> = FUZZY_VALID_SYLLABLES,
-        validPrefixes: Set<String> = FUZZY_PREFIXES,
-    ): Boolean {
-        val n = s.length
-        val dp = BooleanArray(n + 1)
-        dp[0] = true
-        for (i in 0 until n) {
-            if (!dp[i]) continue
-            val maxEnd = (i + MAX_SYLLABLE_LENGTH).coerceAtMost(n)
-            for (end in i + 1..maxEnd) {
-                val sub = s.substring(i, end)
-                if (sub in validSyllables) {
-                    dp[end] = true
-                }
-                if (end == n && sub in validPrefixes) {
-                    return true
-                }
-            }
-        }
-        return dp[n]
-    }
-
-    /**
-     * True when every letter is a valid initial (no `i`/`u`/`v`) and the string
-     * contains no multi-character canonical Mandarin syllable — typical of
-     * intentional initial abbreviations (`wsm`, `bzd`, `shj`, `zhr`, `xhs`).
-     */
-    internal fun isPureAbbrev(s: String): Boolean {
-        val n = s.length
-        for (i in 0 until n) {
-            val c = s[i]
-            if (c == 'i' || c == 'u' || c == 'v') return false
-        }
-        for (i in 0 until n) {
-            val maxEnd = (i + MAX_SYLLABLE_LENGTH).coerceAtMost(n)
-            for (end in i + 2..maxEnd) {
-                if (s.substring(i, end) in STANDARD_SYLLABLES) return false
-            }
-        }
-        return true
-    }
-
-    /**
-     * Minimum count of internal bare-initial abbreviations needed alongside
-     * [validSyllables] to cover [s], allowing one free trailing valid prefix
-     * ONLY when immediately preceded by a complete syllable (so `xianzsim`
-     * stays 1 weak break like `xianzsi`, while `jintisn` / `wusonh` with two
-     * adjacent bare initials stay >= 2 strong breaks).
-     *
-     * Returns [Int.MAX_VALUE] when [s] cannot be covered at all (stranded `i`/`u`/`v`).
-     */
     internal fun minInternalAbbrevs(
         s: String,
-        validSyllables: Set<String> = FUZZY_VALID_SYLLABLES,
-        validPrefixes: Set<String> = FUZZY_PREFIXES,
+        validSyllables: Set<String> = PinyinSyllableAnalyzer.FUZZY_SYLLABLES,
+        validPrefixes: Set<String> = PinyinSyllableAnalyzer.FUZZY_PREFIXES,
     ): Int {
         val n = s.length
         // dpFull[i]: min abbrevs to cover [0..i) ending on a full syllable (or start).
@@ -786,26 +616,6 @@ object PinyinCorrectionPlanner {
             }
         }
         return minOf(best, dpFull[n], dpAny[n])
-    }
-
-    private fun isValidFullWithOnShorthand(
-        s: String,
-        validSyllables: Set<String>,
-    ): Boolean {
-        val n = s.length
-        val dp = BooleanArray(n + 1)
-        dp[0] = true
-        for (i in 0 until n) {
-            if (!dp[i]) continue
-            val maxEnd = (i + MAX_SYLLABLE_LENGTH).coerceAtMost(n)
-            for (end in i + 1..maxEnd) {
-                val sub = s.substring(i, end)
-                if (sub in validSyllables || sub in SHORTHAND_ON_SYLLABLES) {
-                    dp[end] = true
-                }
-            }
-        }
-        return dp[n]
     }
 
     private fun buildRawBoundaryIndex(
@@ -974,18 +784,4 @@ object PinyinCorrectionPlanner {
 
     private fun removeCharAt(s: String, index: Int): String =
         StringBuilder(s.length - 1).append(s, 0, index).append(s, index + 1, s.length).toString()
-
-    private fun MutableSet<String>.addSuffixTranspose(syl: String, from: String, to: String) {
-        if (syl.length > from.length && syl.endsWith(from)) {
-            add(syl.substring(0, syl.length - from.length) + to)
-        }
-    }
-
-    private fun buildPrefixSet(syllables: Set<String>): Set<String> = buildSet(syllables.size * 2) {
-        for (syl in syllables) {
-            for (end in 1..syl.length) {
-                add(syl.substring(0, end))
-            }
-        }
-    }
 }

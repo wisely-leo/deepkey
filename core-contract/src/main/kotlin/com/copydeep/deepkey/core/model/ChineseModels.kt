@@ -36,6 +36,8 @@ data class CandidateSelection(
 sealed interface CandidateSource {
     data class RimeRaw(val originalIndex: Int) : CandidateSource
     data class RimeShadow(val originalIndex: Int, val shadowQuery: String) : CandidateSource
+    /** Curated high-frequency short English word injected by the 26-key mixed-input catalog. */
+    data object MixedEnglish : CandidateSource
 }
 
 /**
@@ -53,14 +55,10 @@ data class ResolvedCandidate(
 enum class ChineseSchema(
     val schemaId: String,
     val exactSchemaId: String,
-    val noCorrectionSchemaId: String = schemaId,
-    val exactNoCorrectionSchemaId: String = exactSchemaId,
 ) {
     QWERTY(
         schemaId = "rime_ice",
         exactSchemaId = "rime_ice_exact",
-        noCorrectionSchemaId = "rime_ice_no_corr",
-        exactNoCorrectionSchemaId = "rime_ice_exact_no_corr",
     ),
     T9(
         schemaId = "t9",
@@ -68,16 +66,9 @@ enum class ChineseSchema(
     ),
     ;
 
-    /** Resolves the deployed librime schema id for fuzzy pinyin and 26-key correction modes. */
-    fun resolveSchemaId(
-        fuzzyPinyin: Boolean,
-        pinyinCorrection: Boolean = true,
-    ): String = when {
-        fuzzyPinyin && pinyinCorrection -> schemaId
-        !fuzzyPinyin && pinyinCorrection -> exactSchemaId
-        fuzzyPinyin -> noCorrectionSchemaId
-        else -> exactNoCorrectionSchemaId
-    }
+    /** Resolves the deployed librime schema id for the active fuzzy-pinyin mode. */
+    fun resolveSchemaId(fuzzyPinyin: Boolean): String =
+        if (fuzzyPinyin) schemaId else exactSchemaId
 }
 
 /**
@@ -98,13 +89,17 @@ interface ChineseEngine {
 
     fun setPinyinCorrectionEnabled(enabled: Boolean): Boolean = true
 
+    fun setMixedEnglishEnabled(enabled: Boolean): Boolean = true
+
     fun configure(
         schema: ChineseSchema,
         fuzzyPinyin: Boolean,
         pinyinCorrection: Boolean = true,
+        mixedEnglish: Boolean = true,
     ): Boolean =
         setFuzzyPinyinEnabled(fuzzyPinyin) &&
             setPinyinCorrectionEnabled(pinyinCorrection) &&
+            setMixedEnglishEnabled(mixedEnglish) &&
             setSchema(schema)
 
     fun input(letter: Char): ComposingState?

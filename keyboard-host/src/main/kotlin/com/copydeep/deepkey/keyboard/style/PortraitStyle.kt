@@ -124,7 +124,7 @@ object PortraitStyle : KeyboardStyle {
             KeyboardReference.BOTTOM_AREA_HEIGHT_PT
         }
 
-    private fun portraitKeyHeightPx(environment: KeyboardEnvironment): Float {
+    private fun portraitBaseKeyHeightPx(environment: KeyboardEnvironment): Float {
         val widthPx = max(environment.windowWidthPx, 1).toFloat()
         val widthBasedKeyHeightPx =
             KeyboardReference.KEY_HEIGHT_PT * widthPx / KeyboardReference.WIDTH_PT
@@ -136,13 +136,14 @@ object PortraitStyle : KeyboardStyle {
         return max(1f, min(widthBasedKeyHeightPx, maxKeyHeightPx))
     }
 
-    /** Base DPI-immune visual pt scale kept independent of future key-height adjustments. */
+    /** Base DPI-immune visual pt scale kept independent of user key-height scaling. */
     fun baseVisualPtPx(environment: KeyboardEnvironment): Float =
-        portraitKeyHeightPx(environment) / KeyboardReference.KEY_HEIGHT_PT
+        portraitBaseKeyHeightPx(environment) / KeyboardReference.KEY_HEIGHT_PT
 
     /** Vertical key scale factor (`keyHeightPx / KEY_HEIGHT_PT`), decoupled from [baseVisualPtPx]. */
     fun keyScaleY(environment: KeyboardEnvironment): Float =
-        baseVisualPtPx(environment)
+        baseVisualPtPx(environment) *
+            AdaptivePolicy.resolvePortraitKeyHeightScale(environment.portraitKeyHeightScale)
 
     override fun verticalMetrics(
         environment: KeyboardEnvironment,
@@ -152,16 +153,19 @@ object PortraitStyle : KeyboardStyle {
         val widthPx = max(environment.windowWidthPx, 1).toFloat()
         val widthBasedKeyHeightPx =
             KeyboardReference.KEY_HEIGHT_PT * widthPx / KeyboardReference.WIDTH_PT
-        val keyHeightPx = portraitKeyHeightPx(environment)
+        val baseKeyHeightPx = portraitBaseKeyHeightPx(environment)
         val capFactor = if (widthBasedKeyHeightPx > 0f) {
-            (keyHeightPx / widthBasedKeyHeightPx).coerceIn(0f, 1f)
+            (baseKeyHeightPx / widthBasedKeyHeightPx).coerceIn(0f, 1f)
         } else {
             1f
         }
-        val visualPt = keyHeightPx / KeyboardReference.KEY_HEIGHT_PT
-        val keyScaleY = visualPt
+        val visualPt = baseKeyHeightPx / KeyboardReference.KEY_HEIGHT_PT
+        val keyHeightMultiplier =
+            AdaptivePolicy.resolvePortraitKeyHeightScale(environment.portraitKeyHeightScale)
+        val keyScaleY = visualPt * keyHeightMultiplier
+        val keyHeightPx = baseKeyHeightPx * keyHeightMultiplier
 
-        val topPadding = KeyboardReference.TOP_PADDING_PT * keyScaleY
+        val topPadding = KeyboardReference.TOP_PADDING_PT * visualPt
         val barHeight = if (barVisible) {
             KeyboardReference.SUGGESTION_BAR_HEIGHT_PT * visualPt
         } else {
@@ -208,15 +212,15 @@ object PortraitStyle : KeyboardStyle {
     override fun typography(
         environment: KeyboardEnvironment,
         scaleX: Float,
-        scaleY: Float,
+        vertical: VerticalMetrics,
         contentWidthPx: Float,
     ): TypographyMetrics {
-        val fontSize = KeyboardReference.FONT_SIZE_PT * scaleY
+        val visualPt = vertical.visualPtPx
         return TypographyMetrics(
-            fontSizePx = fontSize,
-            specialFontSizePx = KeyboardReference.SPECIAL_FONT_SIZE_PT * scaleY,
-            suggestionFontSizePx = KeyboardReference.SUGGESTION_FONT_SIZE_PT * scaleY,
-            chineseCandidateFontSizePx = KeyboardReference.CHINESE_CANDIDATE_FONT_SIZE_PT * scaleY,
+            fontSizePx = KeyboardReference.FONT_SIZE_PT * visualPt,
+            specialFontSizePx = KeyboardReference.SPECIAL_FONT_SIZE_PT * visualPt,
+            suggestionFontSizePx = KeyboardReference.SUGGESTION_FONT_SIZE_PT * visualPt,
+            chineseCandidateFontSizePx = KeyboardReference.CHINESE_CANDIDATE_FONT_SIZE_PT * visualPt,
         )
     }
 

@@ -28,6 +28,21 @@ object AdaptivePolicy {
     /** Upper bound of the user-adjustable landscape bottom blank area (in reference pt). */
     const val MAX_LANDSCAPE_BOTTOM_AREA_PT = 44f
 
+    /** Bounds of the user-adjustable portrait key height multiplier (90%..115%, default 100%). */
+    const val MIN_PORTRAIT_KEY_HEIGHT_SCALE = 0.90f
+    const val MAX_PORTRAIT_KEY_HEIGHT_SCALE = 1.15f
+    const val DEFAULT_PORTRAIT_KEY_HEIGHT_SCALE = 1.00f
+
+    /**
+     * Resolves the user portrait key height multiplier, preserving exact `1.0f`
+     * when [overrideScale] is null or non-finite and clamping to
+     * `[MIN_PORTRAIT_KEY_HEIGHT_SCALE, MAX_PORTRAIT_KEY_HEIGHT_SCALE]`.
+     */
+    fun resolvePortraitKeyHeightScale(overrideScale: Float?): Float {
+        val scale = overrideScale?.takeIf { it.isFinite() } ?: return DEFAULT_PORTRAIT_KEY_HEIGHT_SCALE
+        return scale.coerceIn(MIN_PORTRAIT_KEY_HEIGHT_SCALE, MAX_PORTRAIT_KEY_HEIGHT_SCALE)
+    }
+
     /**
      * Unified bottom-lift resolver shared by portrait and landscape.
      *

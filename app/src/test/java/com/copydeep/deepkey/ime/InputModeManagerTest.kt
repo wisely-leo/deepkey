@@ -316,12 +316,19 @@ class InputModeManagerTest {
     @Test
     fun settingsDefaultAndMetadataMatchContract() {
         val defaults = KeyboardSettings.Default
+        assertTrue(defaults.clipboardCapsuleEnabled)
         assertTrue(defaults.fuzzyPinyinEnabled)
         assertTrue(defaults.pinyinCorrectionEnabled)
+        assertTrue(defaults.mixedEnglishEnabled)
         assertFalse(defaults.hasCustomizedFeatures())
         assertFalse(defaults.hasCustomizedInteraction())
         assertFalse(defaults.hasCustomizedSettings(isButtonNavigation = false))
 
+        val capsuleOff = defaults.copy(clipboardCapsuleEnabled = false)
+        assertTrue(defaults.hasSameAppearance(capsuleOff))
+        assertTrue(capsuleOff.hasCustomizedFeatures())
+        assertTrue(capsuleOff.hasCustomizedInteraction())
+        assertTrue(capsuleOff.hasCustomizedSettings(isButtonNavigation = false))
 
         val fuzzyOff = defaults.copy(fuzzyPinyinEnabled = false)
         assertTrue(defaults.hasSameAppearance(fuzzyOff))
@@ -335,7 +342,15 @@ class InputModeManagerTest {
         assertTrue(correctionOff.hasCustomizedInteraction())
         assertTrue(correctionOff.hasCustomizedSettings(isButtonNavigation = false))
 
+        val mixedEnglishOff = defaults.copy(mixedEnglishEnabled = false)
+        assertTrue(defaults.hasSameAppearance(mixedEnglishOff))
+        assertTrue(mixedEnglishOff.hasCustomizedFeatures())
+        assertTrue(mixedEnglishOff.hasCustomizedInteraction())
+        assertTrue(mixedEnglishOff.hasCustomizedSettings(isButtonNavigation = false))
+
+        assertTrue(KeyboardSettingsStore.isSettingsKey(KeyboardSettingsStore.KEY_CLIPBOARD_CAPSULE_ENABLED))
         assertTrue(KeyboardSettingsStore.isSettingsKey(KeyboardSettingsStore.KEY_FUZZY_PINYIN_ENABLED))
         assertTrue(KeyboardSettingsStore.isSettingsKey(KeyboardSettingsStore.KEY_PINYIN_CORRECTION_ENABLED))
+        assertTrue(KeyboardSettingsStore.isSettingsKey(KeyboardSettingsStore.KEY_MIXED_ENGLISH_ENABLED))
     }
 }

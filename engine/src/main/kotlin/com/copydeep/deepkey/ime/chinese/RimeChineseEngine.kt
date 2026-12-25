@@ -10,6 +10,7 @@ import com.copydeep.deepkey.core.model.ComposingState
 import com.copydeep.deepkey.core.model.PinyinTapHint
 import com.copydeep.deepkey.core.model.ResolvedCandidate
 import com.copydeep.deepkey.ime.StoragePaths
+import com.copydeep.deepkey.ime.prediction.Lexicon
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 
@@ -29,6 +30,8 @@ class RimeChineseEngine constructor(
     initialSchema: ChineseSchema = ChineseSchema.QWERTY,
     initialFuzzyPinyin: Boolean = true,
     initialPinyinCorrection: Boolean = true,
+    initialMixedEnglish: Boolean = true,
+    initialFallbackEnglishLexicon: Lexicon? = null,
     queryExecutor: Executor? = null,
     mainExecutor: Executor? = null,
     private val onAsyncStateUpdated: ((ComposingState) -> Unit)? = null,
@@ -78,6 +81,10 @@ class RimeChineseEngine constructor(
     private var activeSchema: ChineseSchema = initialSchema
     private var fuzzyPinyinEnabled: Boolean = initialFuzzyPinyin
     private var pinyinCorrectionEnabled: Boolean = initialPinyinCorrection
+    private var mixedEnglishEnabled: Boolean = initialMixedEnglish
+
+    @Volatile
+    private var fallbackEnglishLexicon: Lexicon? = initialFallbackEnglishLexicon
     private var qwertyBuffer = ""
     private val qwertyTapHints = ArrayList<PinyinTapHint>()
     private val t9Buffer = T9InputBuffer()
@@ -101,32 +108,44 @@ class RimeChineseEngine constructor(
         get() = activeSchema == ChineseSchema.T9
 
     override fun setSchema(schema: ChineseSchema): Boolean =
-        configure(schema, fuzzyPinyinEnabled, pinyinCorrectionEnabled)
+        configure(schema, fuzzyPinyinEnabled, pinyinCorrectionEnabled, mixedEnglishEnabled)
 
     override fun setFuzzyPinyinEnabled(enabled: Boolean): Boolean =
-        configure(activeSchema, enabled, pinyinCorrectionEnabled)
+        configure(activeSchema, enabled, pinyinCorrectionEnabled, mixedEnglishEnabled)
 
     override fun setPinyinCorrectionEnabled(enabled: Boolean): Boolean =
-        configure(activeSchema, fuzzyPinyinEnabled, enabled)
+        configure(activeSchema, fuzzyPinyinEnabled, enabled, mixedEnglishEnabled)
+
+    override fun setMixedEnglishEnabled(enabled: Boolean): Boolean =
+        configure(activeSchema, fuzzyPinyinEnabled, pinyinCorrectionEnabled, enabled)
 
     override fun configure(
         schema: ChineseSchema,
         fuzzyPinyin: Boolean,
         pinyinCorrection: Boolean,
+        mixedEnglish: Boolean,
     ): Boolean {
         if (scheduler.isClosing || session == 0L) return false
         if (activeSchema == schema &&
             fuzzyPinyinEnabled == fuzzyPinyin &&
-            pinyinCorrectionEnabled == pinyinCorrection
+            pinyinCorrectionEnabled == pinyinCorrection &&
+            mixedEnglishEnabled == mixedEnglish
         ) {
             return true
         }
-        val prevSchemaId = activeSchema.resolveSchemaId(fuzzyPinyinEnabled, pinyinCorrectionEnabled)
-        val nextSchemaId = schema.resolveSchemaId(fuzzyPinyin, pinyinCorrection)
+        val prevSchemaId = activeSchema.resolveSchemaId(fuzzyPinyinEnabled)
+        val nextSchemaId = schema.resolveSchemaId(fuzzyPinyin)
         if (prevSchemaId == nextSchemaId) {
+            val qwertyOptionChanged = activeSchema == ChineseSchema.QWERTY &&
+                schema == ChineseSchema.QWERTY &&
+                (mixedEnglishEnabled != mixedEnglish || pinyinCorrectionEnabled != pinyinCorrection)
             activeSchema = schema
             fuzzyPinyinEnabled = fuzzyPinyin
             pinyinCorrectionEnabled = pinyinCorrection
+            mixedEnglishEnabled = mixedEnglish
+            if (qwertyOptionChanged && state != null) {
+                reset()
+            }
             return true
         }
         val ok = selectCompiledSchema(nextSchemaId)
@@ -134,6 +153,7 @@ class RimeChineseEngine constructor(
             activeSchema = schema
             fuzzyPinyinEnabled = fuzzyPinyin
             pinyinCorrectionEnabled = pinyinCorrection
+            mixedEnglishEnabled = mixedEnglish
         }
         return ok
     }
@@ -153,6 +173,23 @@ class RimeChineseEngine constructor(
 
     override fun setLearningEnabled(enabled: Boolean) {
         learningEnabled = enabled
+    }
+
+    /** Attaches the shared read-only English QuickType lexicon for Layer 2 mixed-English fallback. */
+    fun setFallbackEnglishLexicon(lexicon: Lexicon?) {
+        val previous = fallbackEnglishLexicon
+        fallbackEnglishLexicon = lexicon
+        if (previous !== lexicon &&
+            lexicon != null &&
+            !lexicon.isEmpty &&
+            !scheduler.isClosing &&
+            !isT9 &&
+            mixedEnglishEnabled &&
+            state != null &&
+            qwertyBuffer.length >= MixedEnglishCatalog.MIN_KEY_LENGTH
+        ) {
+            refreshAfterEdit(T9ProvisionalEchoTracker.EditHint.Flush)
+        }
     }
 
     override fun input(letter: Char): ComposingState? = input(letter, tapHint = null)
@@ -241,9 +278,12 @@ class RimeChineseEngine constructor(
         if (query.isEmpty()) return null
         val targetSeq = scheduler.currentQuerySeq
         val needsSync = scheduler.needsSyncBarrier()
-        val hintsSnapshot = snapshotTapHints()
-        val correctionEnabled = pinyinCorrectionEnabled
+        val reuseSession = scheduler.pendingReuseSession && !scheduler.deferredQueryPending
+        val hintsSnapshot = if (needsSync && !reuseSession) snapshotTapHints() else emptyList()
+        val correctionEnabled = pinyinCorrectionEnabled && !reuseSession
         val fuzzyEnabled = fuzzyPinyinEnabled
+        val mixedEnabled = mixedEnglishEnabled
+        val fallbackLexicon = fallbackEnglishLexicon
 
         var chosen: ResolvedCandidate? = null
         var syncResult: RimeCandidatePipeline.QueryResult? = null
@@ -259,20 +299,22 @@ class RimeChineseEngine constructor(
                     syncSeq = targetSeq
                 } else {
                     syncSeq = scheduler.nextSeq()
-                    val correctionPlan = pipeline.computeCorrectionPlan(
+                    val strategy = pipeline.resolveStrategy(
                         query = query,
                         t9 = isT9,
                         tapHints = hintsSnapshot,
                         correctionEnabled = correctionEnabled,
                         fuzzyEnabled = fuzzyEnabled,
+                        mixedEnglishEnabled = mixedEnabled,
+                        fallbackEnglishLexicon = fallbackLexicon,
                     )
                     val executed = pipeline.executeQueryLocked(
                         session = session,
                         bridge = bridge,
                         query = query,
                         t9 = isT9,
-                        reuseSession = scheduler.pendingReuseSession && !scheduler.deferredQueryPending,
-                        correctionPlan = correctionPlan,
+                        reuseSession = reuseSession,
+                        strategy = strategy,
                         onSessionQueryUpdated = { scheduler.nativeSessionQuery = it },
                     )
                     scheduler.recordCompletedLocked(syncSeq, executed)
@@ -314,6 +356,9 @@ class RimeChineseEngine constructor(
                             earlyFail = true
                             return@withNativeLock
                         }
+                    }
+                    CandidateSource.MixedEnglish -> {
+                        // Curated mixed-English commits stay out of Rime's Chinese userdb.
                     }
                 }
             }
@@ -547,28 +592,32 @@ class RimeChineseEngine constructor(
         scheduler.pendingReuseSession = reuseSession
 
         val t9 = isT9
-        val hintsSnapshot = snapshotTapHints()
-        val correctionEnabled = pinyinCorrectionEnabled
+        val hintsSnapshot = if (reuseSession) emptyList() else snapshotTapHints()
+        val correctionEnabled = pinyinCorrectionEnabled && !reuseSession
         val fuzzyEnabled = fuzzyPinyinEnabled
+        val mixedEnabled = mixedEnglishEnabled
+        val fallbackLexicon = fallbackEnglishLexicon
         val queued = scheduler.enqueueAsyncQuery(
             seq = seq,
             computeOutsideLock = {
-                pipeline.computeCorrectionPlan(
+                pipeline.resolveStrategy(
                     query = query,
                     t9 = t9,
                     tapHints = hintsSnapshot,
                     correctionEnabled = correctionEnabled,
                     fuzzyEnabled = fuzzyEnabled,
+                    mixedEnglishEnabled = mixedEnabled,
+                    fallbackEnglishLexicon = fallbackLexicon,
                 )
             },
-            runLocked = { plan ->
+            runLocked = { strategy ->
                 pipeline.executeQueryLocked(
                     session = session,
                     bridge = bridge,
                     query = query,
                     t9 = t9,
                     reuseSession = reuseSession,
-                    correctionPlan = plan,
+                    strategy = strategy,
                     onSessionQueryUpdated = { scheduler.nativeSessionQuery = it },
                 )
             },
@@ -639,12 +688,14 @@ class RimeChineseEngine constructor(
             }
             return null
         }
-        val correctionPlan = pipeline.computeCorrectionPlan(
+        val strategy = pipeline.resolveStrategy(
             query = query,
             t9 = isT9,
-            tapHints = snapshotTapHints(),
-            correctionEnabled = pinyinCorrectionEnabled,
+            tapHints = if (reuseSession) emptyList() else snapshotTapHints(),
+            correctionEnabled = pinyinCorrectionEnabled && !reuseSession,
             fuzzyEnabled = fuzzyPinyinEnabled,
+            mixedEnglishEnabled = mixedEnglishEnabled,
+            fallbackEnglishLexicon = fallbackEnglishLexicon,
         )
         val result = scheduler.withNativeLock {
             if (scheduler.isClosing) return@withNativeLock null
@@ -654,7 +705,7 @@ class RimeChineseEngine constructor(
                 query = query,
                 t9 = isT9,
                 reuseSession = reuseSession,
-                correctionPlan = correctionPlan,
+                strategy = strategy,
                 onSessionQueryUpdated = { scheduler.nativeSessionQuery = it },
             )
             scheduler.recordCompletedLocked(seq, executed)
@@ -722,6 +773,7 @@ class RimeChineseEngine constructor(
             initialSchema: ChineseSchema = ChineseSchema.QWERTY,
             initialFuzzyPinyin: Boolean = true,
             initialPinyinCorrection: Boolean = true,
+            initialMixedEnglish: Boolean = true,
             shouldContinue: () -> Boolean = { true },
             onNativeStarted: () -> Unit = {},
             onNativeStopped: () -> Unit = {},
@@ -761,7 +813,7 @@ class RimeChineseEngine constructor(
                                 }
                                 if (!RimeNative.nativeSelectSchema(
                                         session,
-                                        initialSchema.resolveSchemaId(initialFuzzyPinyin, initialPinyinCorrection),
+                                        initialSchema.resolveSchemaId(initialFuzzyPinyin),
                                     )
                                 ) {
                                     RimeNative.nativeDestroySession(session)
@@ -777,6 +829,7 @@ class RimeChineseEngine constructor(
                                         initialSchema = initialSchema,
                                         initialFuzzyPinyin = initialFuzzyPinyin,
                                         initialPinyinCorrection = initialPinyinCorrection,
+                                        initialMixedEnglish = initialMixedEnglish,
                                         queryExecutor = if (mainExecutor != null) executor else null,
                                         mainExecutor = mainExecutor,
                                         onAsyncStateUpdated = onAsyncStateUpdated,

@@ -25,6 +25,7 @@ class UserDataServiceBridgeTest {
         override var activeCapabilities: KeyboardCapabilities = ZhT9Pack.capabilities,
         override var fuzzyPinyinEnabled: Boolean = false,
         override var pinyinCorrectionEnabled: Boolean = true,
+        override var mixedEnglishEnabled: Boolean = true,
     ) : UserDataServiceBridge.Host {
         var preparedResets = 0
         var refreshedSuggestions = 0
@@ -54,6 +55,7 @@ class UserDataServiceBridgeTest {
         val schema: ChineseSchema,
         val fuzzyPinyin: Boolean,
         val pinyinCorrection: Boolean,
+        val mixedEnglish: Boolean,
     )
 
     @Test
@@ -78,8 +80,8 @@ class UserDataServiceBridgeTest {
                 clipboardSnapshotProvider = { emptyList() },
                 clearClipboardSync = { true },
                 onClipboardClearedMain = {},
-                resetRimeUserDb = { userDbDir, restartAfter, schema, fuzzy, correction, onComplete ->
-                    rimeCalls += RimeResetCall(userDbDir, restartAfter, schema, fuzzy, correction)
+                resetRimeUserDb = { userDbDir, restartAfter, schema, fuzzy, correction, mixedEnglish, onComplete ->
+                    rimeCalls += RimeResetCall(userDbDir, restartAfter, schema, fuzzy, correction, mixedEnglish)
                     onComplete(true)
                 },
                 host = host,
@@ -105,6 +107,7 @@ class UserDataServiceBridgeTest {
                         ChineseSchema.T9,
                         fuzzyPinyin = false,
                         pinyinCorrection = true,
+                        mixedEnglish = true,
                     ),
                 ),
                 rimeCalls,
@@ -115,6 +118,7 @@ class UserDataServiceBridgeTest {
             host.activeCapabilities = ZhQwertyPack.capabilities
             host.fuzzyPinyinEnabled = true
             host.pinyinCorrectionEnabled = false
+            host.mixedEnglishEnabled = false
             bridge.clearChinese(userDb) { result = it }
             assertTrue(result)
             assertEquals(1, host.refreshedSuggestions)
@@ -125,6 +129,7 @@ class UserDataServiceBridgeTest {
                     ChineseSchema.QWERTY,
                     fuzzyPinyin = true,
                     pinyinCorrection = false,
+                    mixedEnglish = false,
                 ),
                 rimeCalls.last(),
             )
@@ -167,7 +172,7 @@ class UserDataServiceBridgeTest {
                     true
                 },
                 onClipboardClearedMain = { clipboardClearedMain++ },
-                resetRimeUserDb = { _, _, _, _, _, onComplete -> onComplete(rimeOk) },
+                resetRimeUserDb = { _, _, _, _, _, _, onComplete -> onComplete(rimeOk) },
                 host = host,
                 runIo = { task, onComplete -> onComplete(task()) },
             )
@@ -227,7 +232,7 @@ class UserDataServiceBridgeTest {
                     true
                 },
                 onClipboardClearedMain = { mainCalls++ },
-                resetRimeUserDb = { _, _, _, _, _, onComplete -> onComplete(true) },
+                resetRimeUserDb = { _, _, _, _, _, _, onComplete -> onComplete(true) },
                 host = host,
                 runIo = { task, onComplete ->
                     val ok = task()

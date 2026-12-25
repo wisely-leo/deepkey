@@ -27,6 +27,12 @@ interface Lexicon {
     /** Exact case-insensitive word entry (preserving canonical [WordEntry.display] casing). */
     fun lookupExact(word: String): WordEntry? = null
 
+    /**
+     * Highest-frequency contraction whose apostrophe-stripped form equals [stripped]
+     * (case-insensitive, e.g. `"dont"` -> `"don't"`), or null when none exists.
+     */
+    fun lookupContraction(stripped: String): WordEntry? = null
+
     /** Words that start with [prefix] (case-insensitive), excluding [prefix]. */
     fun completions(prefix: String, limit: Int): List<WordEntry>
 

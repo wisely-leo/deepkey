@@ -197,7 +197,7 @@ class RimeChineseEngineCorrectionTest {
     }
 
     @Test
-    fun togglingPinyinCorrectionSwitchesQwertySchemaAndNoOpsInT9() {
+    fun togglingPinyinCorrectionIsPureKotlinWithoutSchemaSwitchAndNoOpsInT9() {
         val bridge = RecordingBridge(
             mutableMapOf(
                 "nihso" to listOf(Row("你和是哦", 5), Row("你", 2)),
@@ -217,27 +217,24 @@ class RimeChineseEngineCorrectionTest {
         assertEquals(listOf("你和是哦", "你"), engine.composing!!.candidates)
         assertTrue("nihao" !in bridge.setInputCalls)
 
-        // Enabling correction switches to `rime_ice` (resetting composition) and activates shadow queries.
+        // Enabling correction resets active QWERTY composition without switching native Rime schema.
         engine.setPinyinCorrectionEnabled(true)
         assertNull(engine.composing)
-        assertEquals(listOf("rime_ice"), bridge.selectedSchemas)
+        assertTrue(bridge.selectedSchemas.isEmpty())
         for (ch in "nihso") engine.input(ch)
         assertEquals(listOf("你好", "你和是哦", "你"), engine.composing!!.candidates)
 
-        // Disabling correction switches to `rime_ice_no_corr` and suppresses shadow queries.
+        // Disabling correction resets composition and suppresses shadow queries without switching schema.
         engine.setPinyinCorrectionEnabled(false)
         assertNull(engine.composing)
-        assertEquals(listOf("rime_ice", "rime_ice_no_corr"), bridge.selectedSchemas)
+        assertTrue(bridge.selectedSchemas.isEmpty())
         for (ch in "nihso") engine.input(ch)
         assertEquals(listOf("你和是哦", "你"), engine.composing!!.candidates)
 
-        // Exact + no-correction and exact + correction resolve to their dedicated schemas.
+        // Toggling fuzzy pinyin switches between the 2 clean QWERTY schemas (`rime_ice_exact` / `rime_ice`).
         engine.setFuzzyPinyinEnabled(false)
-        engine.setPinyinCorrectionEnabled(true)
-        assertEquals(
-            listOf("rime_ice", "rime_ice_no_corr", "rime_ice_exact_no_corr", "rime_ice_exact"),
-            bridge.selectedSchemas,
-        )
+        engine.setFuzzyPinyinEnabled(true)
+        assertEquals(listOf("rime_ice_exact", "rime_ice"), bridge.selectedSchemas)
 
         // In T9 mode, toggling pinyin correction is a no-op that neither switches schema nor resets composing.
         engine.setSchema(ChineseSchema.T9)

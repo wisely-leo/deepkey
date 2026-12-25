@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v1.4.0-007AFF" alt="v1.4.0">
+  <img src="https://img.shields.io/badge/version-v1.4.1-007AFF" alt="v1.4.1">
   <img src="https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white" alt="Android 9+">
   <img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0">
   <img src="https://img.shields.io/badge/offline-100%25-success" alt="100% Offline">
@@ -19,7 +19,7 @@
 
 | 项目 | 说明 |
 |---|---|
-| **当前版本** | `v1.4.0` |
+| **当前版本** | `v1.4.1` |
 | **包名** | `com.copydeep.deepkey` |
 | **系统支持** | Android 9+（`minSdk 28` / `targetSdk 36`） |
 | **架构支持** | `arm64-v8a`（现代 64 位直板手机） |
@@ -46,7 +46,7 @@
 
 ### 中英文双语输入
 - **英文全键盘**：字母 / 数字 / 符号三平面；离线 QuickType 智能预测与本机学习，支持原文候选格、无撇号缩略词提示（如 `dont → don't`、`im → I'm`）、候选级单步拼写建议与自动大小写（不做未经选择的自动改写）。
-- **中文全键盘（全拼）**：内置 `librime 1.18.0` 与预编译 `rime-ice`（雾凇拼音），开箱即用免本机编译；支持平翘舌（`zh/z`、`ch/c`、`sh/s`）与部分前后鼻音（`en/eng`、`in/ing`）双向模糊音、触点感知 26 键拼音纠错（顺序打反、邻键按偏与非法连按，均支持设置内即时独立开关）、展开候选网格、前缀上屏与离线上下文联想。
+- **中文全键盘（全拼）**：内置 `librime 1.18.0` 与预编译 `rime-ice`（雾凇拼音），开箱即用免本机编译；支持平翘舌（`zh/z`、`ch/c`、`sh/s`）与部分前后鼻音（`en/eng`、`in/ing`）双向模糊音、触点感知 26 键拼音纠错（邻键按偏与非法连按）、高频英文短词与缩写混输候选（三者均支持设置内即时独立开关）、展开候选网格、前缀上屏与离线上下文联想。
 - **中文九宫格（T9）**：在「键盘布局」中与中文全键盘二选一；支持竖屏与横屏分栏布局、级联音节锁定与「选拼音」循环、四向快划与长按十字盘、常用标点连击及数字「更多」页。
 - **输入框智能适配**：自动识别密码、邮箱、地址栏、数字/电话、多行文本及终端等场景，切换合适键盘形态与 Return 动作键。
 
@@ -54,17 +54,17 @@
 - **空格长按轨迹板**：全键盘与九宫格均支持长按空格精细移动光标，按字素簇步进不拆乱复合 Emoji，首尾边界不失焦。
 - **完整手势体系**：地球键点按切换语言、长按呼出「剪切板 / 表情 / 收起」菜单；支持 Shift 单击/大写锁定/和弦/斜滑、临时切页滑选与双指和弦、加速连删及横竖屏旋转状态保持。
 - **表情、颜文字与本地剪切板**：内置 Unicode 17.0 基础 Emoji 整页（按系统字体动态过滤）与常用颜文字条；本地剪切板支持「收藏 / 最近」双页卡片、全文查看、底栏原地确认删除以及复制后键盘顶边悬浮胶囊一键快捷粘贴（密码框自动隐藏）。
-- **独立设置中心**：支持应用界面中/英切换、键盘布局选择、声音/触感/快捷粘贴/模糊拼音/拼音纠错独立开关、横竖屏底部留白与字号实时调节，以及完整离线开源协议阅读。
+- **独立设置中心**：支持应用界面中/英切换、键盘布局选择、声音/触感/快捷粘贴/模糊拼音/拼音纠错/英文短词候选独立开关、竖屏按键高度、横竖屏底部留白与字号实时调节，以及完整离线开源协议阅读。
 
 ---
 
 ## 安装与启用
 
-1. 前往 [Releases](https://github.com/CopyDeep/deepkey/releases) 下载最新安装包（`deepkey-v1.4.0-arm64-v8a-release.apk`）。
+1. 前往 [Releases](https://github.com/CopyDeep/deepkey/releases) 下载最新安装包（`deepkey-v1.4.1-arm64-v8a-release.apk`）。
 2. 安装后打开 **DeepKey**，点击 **启用键盘** 在系统设置中勾选 DeepKey，并在输入法切换器中设为当前输入法。
 3. 可选使用 `adb` 安装（部分 ROM 如 ColorOS 需加 `--no-streaming`）：
    ```bash
-   adb install --no-streaming -r deepkey-v1.4.0-arm64-v8a-release.apk
+   adb install --no-streaming -r deepkey-v1.4.1-arm64-v8a-release.apk
    adb shell ime enable com.copydeep.deepkey/.ime.DeepKeyService
    adb shell ime set com.copydeep.deepkey/.ime.DeepKeyService
    ```

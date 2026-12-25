@@ -262,4 +262,31 @@ class FullPageMetricsTest {
             assertTrue(emoji.categoryBarRightPx <= emoji.deleteCenterXPx)
         }
     }
+
+    @Test
+    fun portraitKeyHeightScaleKeepsFullPageHeightLockedWithoutBloatingGlyphsOrIcons() {
+        val baseEnv = KeyboardEnvironment.synthetic(
+            windowWidthPx = 1200,
+            density = 3.0f,
+            displayWidthPx = 1200,
+            displayHeightPx = 2670,
+            landscape = false,
+        )
+        val normal = KeyboardMetrics.compute(baseEnv, suggestionBarVisible = true)
+        for (scale in listOf(0.90f, 1.15f)) {
+            val scaled = KeyboardMetrics.compute(
+                baseEnv.copy(settings = KeyboardSettings(portraitKeyHeightScale = scale)),
+                suggestionBarVisible = true,
+            )
+            assertEquals(scaled.totalHeightPx, scaled.fullPage.totalHeightPx)
+            assertEquals(scaled.keyHeightPx, scaled.fullPage.controlBarHeightPx, 0.01f)
+            assertEquals(normal.bottomAreaHeightPx, scaled.bottomAreaHeightPx, 0.01f)
+            assertEquals(normal.fullPage.bottomAreaHeightPx, scaled.fullPage.bottomAreaHeightPx, 1.0f)
+            assertEquals(normal.fullPage.gridTopPx, scaled.fullPage.gridTopPx, 0.01f)
+            assertEquals(normal.fullPage.glyphSizePx, scaled.fullPage.glyphSizePx, 0.01f)
+            assertEquals(normal.fullPage.returnIconWidthPx, scaled.fullPage.returnIconWidthPx, 0.01f)
+            assertEquals(normal.fullPage.categoryIconSizePx, scaled.fullPage.categoryIconSizePx, 0.01f)
+            assertEquals(normal.fullPage.labelFontSizePx, scaled.fullPage.labelFontSizePx, 0.01f)
+        }
+    }
 }

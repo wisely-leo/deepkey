@@ -109,7 +109,7 @@
     <string name="license_item_unicode_title" translatable="false">Unicode 17.0 Emoji</string>
     <string name="license_item_unicode_desc">Standard emoji catalog</string>
 
-    <string name="keyboard_settings_intro">Adjust keyboard feedback, features, bottom spacing, and font sizes. Changes apply immediately.</string>
+    <string name="keyboard_settings_intro">Adjust keyboard feedback, features, layout, and font sizes. Changes apply immediately.</string>
     <string name="settings_reset">Reset</string>
     <string name="settings_section_feedback">Keyboard Feedback</string>
     <string name="setting_key_sound_title">Sound</string>
@@ -120,7 +120,9 @@
     <string name="setting_fuzzy_pinyin_title">Fuzzy Pinyin</string>
     <string name="setting_fuzzy_pinyin_sub">Match zh/z, ch/c, sh/s, and en/eng, in/ing</string>
     <string name="setting_pinyin_correction_title">Pinyin Correction</string>
-    <string name="setting_pinyin_correction_sub">Correct transposition, adjacent-key, and double-tap typos in 26-key Pinyin</string>
+    <string name="setting_pinyin_correction_sub">Correct adjacent-key and double-tap typos in 26-key Pinyin</string>
+    <string name="setting_mixed_english_title">English Words in Pinyin</string>
+    <string name="setting_mixed_english_sub">Suggest frequent short English words in 26-key Pinyin</string>
     <string name="setting_quick_paste_title">Quick Paste</string>
     <string name="setting_quick_paste_sub">Offer copied text above the keyboard; hidden in password fields</string>
     <string name="quick_paste_style_title">Quick Paste Style</string>
@@ -151,10 +153,11 @@
     <string name="keyboard_layout_fullscreen">Fullscreen Layout</string>
     <string name="keyboard_layout_fullscreen_sub">iOS fullscreen keys: emoji key plus bottom globe and dismiss-keyboard keys</string>
     <string name="settings_section_layout">Layout</string>
-    <string name="bottom_spacing_title">Portrait</string>
-    <string name="bottom_spacing_sub">Gap below the keys in portrait</string>
-    <string name="landscape_bottom_spacing_title">Landscape</string>
-    <string name="landscape_bottom_spacing_sub">Gap below the keys in landscape</string>
+    <string name="portrait_key_height_title">Key Height</string>
+    <string name="portrait_key_height_sub">Portrait only, QWERTY &amp; T9</string>
+    <string name="bottom_spacing_title">Bottom Spacing</string>
+    <string name="bottom_spacing_portrait_sub">Portrait</string>
+    <string name="bottom_spacing_landscape_sub">Landscape</string>
     <string name="bottom_spacing_auto">Auto · %d pt</string>
     <string name="bottom_spacing_custom" translatable="false">%d pt</string>
 
@@ -167,7 +170,7 @@
     <string name="font_scale_custom" translatable="false">%d%%</string>
 
     <string name="settings_reset_all">Reset Keyboard Settings</string>
-    <string name="settings_reset_all_confirm">Reset feedback, features, bottom spacing, and font sizes to defaults?</string>
+    <string name="settings_reset_all_confirm">Reset feedback, features, layout, and font sizes to defaults?</string>
     <string name="settings_reset_all_positive">Reset</string>
     <string name="settings_reset_all_done">Keyboard settings reset</string>
 

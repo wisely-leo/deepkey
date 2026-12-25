@@ -3,14 +3,17 @@ package com.copydeep.deepkey.ime.chinese
 import com.copydeep.deepkey.core.model.CandidateSource
 import com.copydeep.deepkey.core.model.PinyinTapHint
 import com.copydeep.deepkey.core.model.ResolvedCandidate
+import com.copydeep.deepkey.ime.prediction.Lexicon
 
 /**
- * Pure query-result extraction, stray-English filtering, and 26-key shadow
- * correction merging for [RimeChineseEngine].
+ * Unified query strategy resolution, Rime menu extraction, stray-English
+ * filtering, shadow correction, and mixed-English merging for
+ * [RimeChineseEngine].
  *
- * Replaces the engine's four parallel raw arrays with strongly typed
- * [ResolvedCandidate] items so raw Rime, shadow-corrected, and future
- * mixed-English candidates flow through one unified pipeline.
+ * [resolveStrategy] classifies each QWERTY query once via
+ * [PinyinSyllableAnalyzer.analyze] into either **Zone 1 (valid pinyin)** or
+ * **Zone 2 (non-pinyin)** and emits exactly one [QueryStrategy], which
+ * [executeQueryLocked] dispatches through a flat exhaustive `when`.
  *
  * Scratch buffers ([nativeMenuSpans], [nativeMenuComments]) are owned here and
  * must only be accessed while the caller holds the scheduler's `nativeLock`.
@@ -24,25 +27,153 @@ internal class RimeCandidatePipeline {
         val firstEnd: Int,
     )
 
+    internal sealed interface QueryStrategy {
+        data object RawOnly : QueryStrategy
+
+        /** Overlay an exact mixed-English candidate on raw Rime results without mutating native state. */
+        data class MixedExact(val match: MixedEnglishCatalog.Match) : QueryStrategy
+
+        /**
+         * Run a shadow Chinese correction query; when [englishFallback] is set
+         * (Layer 2 yield to high-frequency Chinese typo or strong tap bias),
+         * place English at Slot 1 (or restore to Slot 0 if shadow returned empty).
+         */
+        data class ShadowCorrection(
+            val plan: PinyinCorrectionPlanner.Plan,
+            val englishFallback: MixedEnglishCatalog.Match? = null,
+        ) : QueryStrategy
+
+        /**
+         * Protect `completeChinesePrefix + strongLayer1EnglishSuffix (len >= 4)`:
+         * promote the clean Chinese prefix candidate at [split] so selecting it
+         * leaves the intact English suffix.
+         */
+        data class MixedPhraseSplit(val split: Int) : QueryStrategy
+
+        /** Overlay a strict dead-string English prefix completion (yields to strong 2-char Chinese / cn_en hits). */
+        data class MixedPrefix(val match: MixedEnglishCatalog.Match) : QueryStrategy
+    }
+
     private val nativeMenuSpans = IntArray(MENU_LIMIT + 1)
     private val nativeMenuComments = arrayOfNulls<String>(MENU_COMMENT_LIMIT)
 
-    fun computeCorrectionPlan(
+    fun resolveStrategy(
         query: String,
         t9: Boolean,
         tapHints: List<PinyinTapHint>,
         correctionEnabled: Boolean,
         fuzzyEnabled: Boolean,
-    ): PinyinCorrectionPlanner.Plan? =
-        if (!t9 && correctionEnabled) {
-            PinyinCorrectionPlanner.plan(
-                raw = query,
-                tapHints = tapHints,
-                fuzzyPinyin = fuzzyEnabled,
-            )
+        mixedEnglishEnabled: Boolean,
+        fallbackEnglishLexicon: Lexicon? = null,
+    ): QueryStrategy {
+        if (t9 || query.isEmpty() || (!correctionEnabled && !mixedEnglishEnabled)) {
+            return QueryStrategy.RawOnly
+        }
+        val analysis = PinyinSyllableAnalyzer.analyze(query, fuzzyPinyin = fuzzyEnabled)
+        if (!analysis.isAsciiLowercase) return QueryStrategy.RawOnly
+
+        val exact = if (mixedEnglishEnabled) {
+            MixedEnglishCatalog.resolve(query, analysis, fallbackEnglishLexicon)
         } else {
             null
         }
+
+        // Zone 1 — Valid Chinese full/fuzzy pinyin (or in-progress prefix):
+        // Rime natively understands the entire input; never run typo correction,
+        // mixed phrase split, or English prefix completion.
+        if (analysis.isValidPinyin) {
+            return if (exact != null) QueryStrategy.MixedExact(exact) else QueryStrategy.RawOnly
+        }
+
+        // Zone 2 — Non-pinyin buffer: single linear priority chain yielding
+        // exactly one QueryStrategy.
+        if (exact != null) {
+            val yieldPlan = resolveLayer2YieldCorrection(
+                query = query,
+                match = exact,
+                tapHints = tapHints,
+                correctionEnabled = correctionEnabled,
+                fuzzyEnabled = fuzzyEnabled,
+                analysis = analysis,
+            )
+            return if (yieldPlan != null) {
+                QueryStrategy.ShadowCorrection(
+                    plan = yieldPlan,
+                    englishFallback = exact.copy(placement = MixedEnglishCatalog.Placement.SECOND),
+                )
+            } else {
+                QueryStrategy.MixedExact(exact)
+            }
+        }
+
+        if (mixedEnglishEnabled) {
+            val split = MixedEnglishCatalog.findMixedPhraseSplit(
+                query = query,
+                analysis = analysis,
+                fuzzyPinyin = fuzzyEnabled,
+            )
+            if (split > 0) return QueryStrategy.MixedPhraseSplit(split)
+        }
+
+        if (correctionEnabled) {
+            val plan = PinyinCorrectionPlanner.plan(
+                raw = query,
+                tapHints = tapHints,
+                fuzzyPinyin = fuzzyEnabled,
+                analysis = analysis,
+            )
+            if (plan != null) return QueryStrategy.ShadowCorrection(plan)
+        }
+
+        if (mixedEnglishEnabled) {
+            val prefix = MixedEnglishCatalog.resolvePrefix(
+                query = query,
+                analysis = analysis,
+                fallbackLexicon = fallbackEnglishLexicon,
+            )
+            if (prefix != null) return QueryStrategy.MixedPrefix(prefix)
+        }
+
+        return QueryStrategy.RawOnly
+    }
+
+    private fun resolveLayer2YieldCorrection(
+        query: String,
+        match: MixedEnglishCatalog.Match,
+        tapHints: List<PinyinTapHint>,
+        correctionEnabled: Boolean,
+        fuzzyEnabled: Boolean,
+        analysis: PinyinSyllableAnalyzer.Analysis,
+    ): PinyinCorrectionPlanner.Plan? {
+        if (!correctionEnabled || match.isCurated || match.placement != MixedEnglishCatalog.Placement.TOP) {
+            return null
+        }
+        val inYieldWhitelist = query in MixedEnglishCatalog.CHINESE_TYPO_YIELD_WORDS
+        if (!inYieldWhitelist && !hasStrongTapHint(tapHints)) return null
+        return PinyinCorrectionPlanner.plan(
+            raw = query,
+            tapHints = tapHints,
+            fuzzyPinyin = fuzzyEnabled,
+            analysis = analysis,
+        )?.takeIf { plan ->
+            plan.placement == PinyinCorrectionPlanner.Placement.TOP &&
+                plan.editCount == 1 &&
+                plan.fullPrefixLength == plan.correctedQuery.length &&
+                (inYieldWhitelist || plan.matchedStrongBias)
+        }
+    }
+
+    private fun hasStrongTapHint(tapHints: List<PinyinTapHint>): Boolean {
+        for (i in tapHints.indices) {
+            val hint = tapHints[i]
+            if (hint.secondaryChar != null &&
+                hint.edgeBias >= PinyinCorrectionPlanner.STRONG_EDGE_BIAS_THRESHOLD
+            ) {
+                return true
+            }
+        }
+        return false
+    }
 
     fun prepareSelectionMenuLocked(
         session: Long,
@@ -60,7 +191,7 @@ internal class RimeCandidatePipeline {
         query: String,
         t9: Boolean,
         reuseSession: Boolean,
-        correctionPlan: PinyinCorrectionPlanner.Plan?,
+        strategy: QueryStrategy,
         onSessionQueryUpdated: (String) -> Unit,
     ): QueryResult {
         val commentsArg = if (t9) nativeMenuComments else null
@@ -107,21 +238,199 @@ internal class RimeCandidatePipeline {
             firstComment = firstComment,
             firstEnd = firstEnd,
         )
-        // Skip shadow setInput when reusing a confirmed-prefix session so
-        // SetInput() never clears librime's confirmed prefix and breaks
-        // multi-segment phrase learning.
-        return if (correctionPlan != null && !reuseSession) {
-            runShadowCorrectionLocked(
+        return when (strategy) {
+            QueryStrategy.RawOnly -> rawResult
+            is QueryStrategy.MixedExact -> mergeMixedEnglish(query, rawResult, strategy.match)
+            is QueryStrategy.ShadowCorrection -> {
+                val corrected = runShadowCorrectionLocked(
+                    session = session,
+                    bridge = bridge,
+                    rawQuery = query,
+                    rawResult = rawResult,
+                    plan = strategy.plan,
+                    onSessionQueryUpdated = onSessionQueryUpdated,
+                )
+                val fallback = strategy.englishFallback ?: return corrected
+                val effective = if (corrected === rawResult) {
+                    fallback.copy(placement = MixedEnglishCatalog.Placement.TOP)
+                } else {
+                    fallback
+                }
+                mergeMixedEnglish(query, corrected, effective)
+            }
+            is QueryStrategy.MixedPhraseSplit -> promoteMixedPhrasePrefixLocked(
                 session = session,
                 bridge = bridge,
                 rawQuery = query,
                 rawResult = rawResult,
-                plan = correctionPlan,
+                split = strategy.split,
                 onSessionQueryUpdated = onSessionQueryUpdated,
             )
-        } else {
-            rawResult
+            is QueryStrategy.MixedPrefix -> {
+                val effective = if (hasStrongFullChineseForPrefix(query, rawResult)) {
+                    strategy.match.copy(placement = MixedEnglishCatalog.Placement.SECOND)
+                } else {
+                    strategy.match
+                }
+                mergeMixedEnglish(query, rawResult, effective)
+            }
         }
+    }
+
+    private fun hasStrongFullChineseForPrefix(query: String, rawResult: QueryResult): Boolean {
+        val first = rawResult.candidates.firstOrNull() ?: return false
+        if (first.consumedRawLength != query.length) return false
+        return first.text.any(::isAsciiLetter) || (query.length <= 4 && first.text.length <= 2)
+    }
+
+    /**
+     * When a mixed Chinese+English buffer splits cleanly at [split] (e.g.
+     * `lianjie|wifi`, `wode|iphone`), first tries the zero-cost fast path of
+     * promoting an existing [CandidateSource.RimeRaw] candidate consuming
+     * exactly [split] bytes to Slot 0 (preserving confirmed-prefix reuse).
+     *
+     * If Rime's syllabifier swallowed the boundary across the split (e.g.
+     * `wodeiphone` -> `wo + dei + phone` leaving no `consumed == 4` raw
+     * candidate), falls back to a shadow query on `rawQuery.substring(0, split)`
+     * so selecting Slot 0 (`我的`) cleanly consumes the Chinese prefix and leaves
+     * the intact English suffix (`iphone` -> `iPhone`).
+     */
+    private fun promoteMixedPhrasePrefixLocked(
+        session: Long,
+        bridge: RimeChineseEngine.NativeBridge,
+        rawQuery: String,
+        rawResult: QueryResult,
+        split: Int,
+        onSessionQueryUpdated: (String) -> Unit,
+    ): QueryResult {
+        val candidates = rawResult.candidates
+        if (candidates.isNotEmpty() && candidates[0].consumedRawLength == split) return rawResult
+        var targetIndex = -1
+        for (i in 1 until candidates.size) {
+            val item = candidates[i]
+            if (item.source is CandidateSource.RimeRaw && item.consumedRawLength == split) {
+                targetIndex = i
+                break
+            }
+        }
+        if (targetIndex >= 0) {
+            val promotedCandidates = ArrayList<ResolvedCandidate>(candidates.size)
+            val promotedTexts = ArrayList<String>(candidates.size)
+            promotedCandidates.add(candidates[targetIndex])
+            promotedTexts.add(candidates[targetIndex].text)
+            for (i in candidates.indices) {
+                if (i == targetIndex) continue
+                promotedCandidates.add(candidates[i])
+                promotedTexts.add(candidates[i].text)
+            }
+            return QueryResult(
+                candidates = promotedCandidates,
+                texts = promotedTexts,
+                firstComment = rawResult.firstComment,
+                firstEnd = rawResult.firstEnd,
+            )
+        }
+        val prefixQuery = rawQuery.substring(0, split)
+        bridge.setInput(session, prefixQuery)
+        onSessionQueryUpdated(prefixQuery)
+        val shadowRaw = bridge.menu(session, SHADOW_MENU_LIMIT, nativeMenuSpans, null) ?: return rawResult
+        if (shadowRaw.isEmpty()) return rawResult
+
+        val shadowStart = nativeMenuSpans[0]
+        val shadowCandidates = ArrayList<ResolvedCandidate>(MAX_TOP_CORRECTIONS)
+        val shadowSeen = HashSet<String>(MAX_TOP_CORRECTIONS * 2)
+        for (i in shadowRaw.indices) {
+            if (shadowCandidates.size >= MAX_TOP_CORRECTIONS) break
+            val candidate = shadowRaw[i]
+            if (isEnglishCandidate(candidate)) continue
+            val endOffset = (nativeMenuSpans[i + 1] - shadowStart).coerceAtLeast(0)
+            if (endOffset != split) continue
+            if (!shadowSeen.add(candidate)) continue
+            shadowCandidates.add(
+                ResolvedCandidate(
+                    text = candidate,
+                    consumedRawLength = split,
+                    source = CandidateSource.RimeShadow(
+                        originalIndex = i,
+                        shadowQuery = prefixQuery,
+                    ),
+                ),
+            )
+        }
+        if (shadowCandidates.isEmpty()) return rawResult
+
+        val capacity = (candidates.size + shadowCandidates.size).coerceAtMost(MENU_LIMIT)
+        val mergedCandidates = ArrayList<ResolvedCandidate>(capacity)
+        val mergedTexts = ArrayList<String>(capacity)
+        val seen = HashSet<String>(capacity * 2)
+        fun append(item: ResolvedCandidate) {
+            if (mergedCandidates.size >= capacity) return
+            if (!seen.add(item.text)) return
+            mergedCandidates.add(item)
+            mergedTexts.add(item.text)
+        }
+        for (s in shadowCandidates) append(s)
+        for (r in candidates) append(r)
+        return QueryResult(
+            candidates = mergedCandidates,
+            texts = mergedTexts,
+            firstComment = null,
+            firstEnd = 0,
+        )
+    }
+
+    /**
+     * Pure-Kotlin candidate injection for a curated 26-key mixed-English word.
+     * Never mutates the native Rime session, so confirmed-prefix reuse remains
+     * intact (e.g. picking "我的" from "wodeiphone" then seeing "iPhone" next).
+     */
+    private fun mergeMixedEnglish(
+        rawQuery: String,
+        baseResult: QueryResult,
+        match: MixedEnglishCatalog.Match,
+    ): QueryResult {
+        val englishItem = ResolvedCandidate(
+            text = match.display,
+            consumedRawLength = rawQuery.length,
+            source = CandidateSource.MixedEnglish,
+        )
+        // Drop any stray pure-ASCII duplicate from upstream custom_phrase (e.g.
+        // 2-letter "go") so the catalog's canonical form appears once at its
+        // governed slot without displacing Slot 0 Chinese candidates.
+        val filtered = ArrayList<ResolvedCandidate>(baseResult.candidates.size)
+        for (item in baseResult.candidates) {
+            if (item.text.equals(rawQuery, ignoreCase = true) ||
+                item.text.equals(match.display, ignoreCase = true)
+            ) {
+                continue
+            }
+            filtered.add(item)
+        }
+        val capacity = (filtered.size + 1).coerceAtMost(MENU_LIMIT)
+        val mergedCandidates = ArrayList<ResolvedCandidate>(capacity)
+        val mergedTexts = ArrayList<String>(capacity)
+        fun append(item: ResolvedCandidate) {
+            if (mergedCandidates.size >= capacity) return
+            mergedCandidates.add(item)
+            mergedTexts.add(item.text)
+        }
+        when {
+            filtered.isEmpty() || match.placement == MixedEnglishCatalog.Placement.TOP -> {
+                append(englishItem)
+                for (item in filtered) append(item)
+            }
+            else -> {
+                append(filtered[0])
+                append(englishItem)
+                for (i in 1 until filtered.size) append(filtered[i])
+            }
+        }
+        return QueryResult(
+            candidates = mergedCandidates,
+            texts = mergedTexts,
+            firstComment = baseResult.firstComment,
+            firstEnd = baseResult.firstEnd,
+        )
     }
 
     /**
@@ -239,6 +548,11 @@ internal class RimeCandidatePipeline {
          * (such as sample rows in upstream custom_phrase.txt).
          */
         fun isEnglishCandidate(text: String): Boolean {
+            if (text.length == 2) {
+                // Upstream custom_phrase.txt ships 2-letter `go\tgo`; filter it
+                // here too so disabling mixed English leaves no English leak at Slot 0.
+                return text.equals("go", ignoreCase = true)
+            }
             if (text.length < 3) return false
             if (!isAsciiLetter(text[0]) ||
                 !isAsciiLetter(text[1]) ||

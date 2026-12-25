@@ -49,7 +49,7 @@ internal class T9PopupPainter(
     ) {
         val cells = state.cells
         val cornerR = min(
-            CROSS_CORNER_RADIUS_PT * t9Metrics.scaleY,
+            CROSS_CORNER_RADIUS_PT * t9Metrics.visualPtPx,
             min(cells.center.width, cells.center.height) * 0.25f,
         )
         if (cachedCrossCells != cells || cachedCrossCornerR != cornerR) {
@@ -114,7 +114,7 @@ internal class T9PopupPainter(
     ) {
         val key = state.keyBounds
         val sx = t9Metrics.scaleX
-        val sy = t9Metrics.scaleY
+        val sy = t9Metrics.visualPtPx
         val landscape = t9Metrics.isLandscape
         val minX = t9Metrics.keyContentLeftPx
         val maxX = t9Metrics.keyContentRightPx
@@ -403,9 +403,9 @@ internal class T9PopupPainter(
         /** Vertical margin needed above/below the T9 key area to fit row-0/row-3 popups without clipping. */
         fun maxVerticalOverhangPx(t9Metrics: T9Metrics): Float {
             val bubbleExtent = if (t9Metrics.isLandscape) {
-                (LANDSCAPE_VERT_BUBBLE_BODY_H_PT + LANDSCAPE_VERT_BUBBLE_BEAK_PT) * t9Metrics.scaleY
+                (LANDSCAPE_VERT_BUBBLE_BODY_H_PT + LANDSCAPE_VERT_BUBBLE_BEAK_PT) * t9Metrics.visualPtPx
             } else {
-                (VERT_BUBBLE_BODY_H_PT + VERT_BUBBLE_BEAK_PT) * t9Metrics.scaleY
+                (VERT_BUBBLE_BODY_H_PT + VERT_BUBBLE_BEAK_PT) * t9Metrics.visualPtPx
             }
             return max(t9Metrics.rowPitchPx * 1.15f, bubbleExtent)
         }

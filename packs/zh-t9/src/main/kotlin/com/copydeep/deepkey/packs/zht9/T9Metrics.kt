@@ -52,7 +52,10 @@ data class T9Metrics(
     val contentLeftPx: Float,
     val contentWidthPx: Float,
     val scaleX: Float,
+    /** Vertical key scale factor (`keyHeightPx / KEY_HEIGHT_PT`), including portrait key-height scaling. */
     val scaleY: Float,
+    /** Base visual reference pt scale kept independent of user portrait key-height scaling. */
+    val visualPtPx: Float = scaleY,
     val totalHeightPx: Int,
     /** Persistent top pinyin bar height (`32pt * scaleY` in portrait when visible, `0` in landscape). */
     val pinyinBarHeightPx: Float,
@@ -216,15 +219,19 @@ data class T9Metrics(
             // QWERTY's 213pt symbol block at every narrow window width.
             val widthBasedKeyHeightPx = KEY_HEIGHT_PT * contentWidth / REFERENCE_WIDTH_PT
             val maxKeyHeightPx = maxPortraitKeyHeightPx(environment.displayHeightPx.toFloat())
-            val keyHeightPx = max(1f, min(widthBasedKeyHeightPx, maxKeyHeightPx))
-            val scaleY = keyHeightPx / KEY_HEIGHT_PT
+            val baseKeyHeightPx = max(1f, min(widthBasedKeyHeightPx, maxKeyHeightPx))
+            val visualPt = baseKeyHeightPx / KEY_HEIGHT_PT
+            val keyHeightMultiplier =
+                AdaptivePolicy.resolvePortraitKeyHeightScale(environment.portraitKeyHeightScale)
+            val keyHeightPx = baseKeyHeightPx * keyHeightMultiplier
+            val scaleY = visualPt * keyHeightMultiplier
 
-            val pinyinBarHeight = if (suggestionBarVisible) PINYIN_BAR_HEIGHT_PT * scaleY else 0f
-            val candidateBarHeight = if (suggestionBarVisible) CANDIDATE_BAR_HEIGHT_PT * scaleY else 0f
+            val pinyinBarHeight = if (suggestionBarVisible) PINYIN_BAR_HEIGHT_PT * visualPt else 0f
+            val candidateBarHeight = if (suggestionBarVisible) CANDIDATE_BAR_HEIGHT_PT * visualPt else 0f
             val keyAreaTop = if (suggestionBarVisible) {
                 pinyinBarHeight + candidateBarHeight
             } else {
-                TOP_PADDING_PT * scaleY
+                TOP_PADDING_PT * visualPt
             }
             val keyAreaHeight = KEY_AREA_HEIGHT_PT * scaleY
             val rowPitchPx = ROW_PITCH_PT * scaleY
@@ -236,8 +243,8 @@ data class T9Metrics(
             }
             val bottomAreaHeight = AdaptivePolicy.resolveBottomAreaPx(
                 overridePt = environment.portraitBottomAreaPt,
-                defaultBottomPx = autoBottomPt * scaleY,
-                visualPtPx = scaleY,
+                defaultBottomPx = autoBottomPt * visualPt,
+                visualPtPx = visualPt,
                 maxPt = AdaptivePolicy.MAX_PORTRAIT_BOTTOM_AREA_PT,
             )
 
@@ -250,14 +257,12 @@ data class T9Metrics(
                 contentWidthPx = contentWidth,
                 scaleX = scaleX,
                 scaleY = scaleY,
-                totalHeightPx = (
-                    keyAreaTop + keyAreaHeight + bottomAreaHeight +
-                        environment.navigationBarBottomInsetPx.coerceAtLeast(0)
-                ).toInt(),
+                visualPtPx = visualPt,
+                totalHeightPx = (keyAreaTop + keyAreaHeight + bottomAreaHeight).toInt(),
                 pinyinBarHeightPx = pinyinBarHeight,
-                pinyinBarDividerPx = max(1f, PINYIN_BAR_DIVIDER_PT * scaleY),
-                pinyinBarFontSizePx = PINYIN_BAR_FONT_SIZE_PT * scaleY * candidateScale,
-                pinyinBarPillInsetYPx = PINYIN_BAR_PILL_INSET_Y_PT * scaleY,
+                pinyinBarDividerPx = max(1f, PINYIN_BAR_DIVIDER_PT * visualPt),
+                pinyinBarFontSizePx = PINYIN_BAR_FONT_SIZE_PT * visualPt * candidateScale,
+                pinyinBarPillInsetYPx = PINYIN_BAR_PILL_INSET_Y_PT * visualPt,
                 pinyinBarLeftInsetPx = PINYIN_BAR_LEFT_INSET_PT * scaleX,
                 pinyinBarCellPaddingPx = PINYIN_BAR_CELL_PADDING_PT * scaleX,
                 pinyinBarMinCellWidthPx = PINYIN_BAR_MIN_CELL_WIDTH_PT * scaleX,
@@ -274,9 +279,9 @@ data class T9Metrics(
                 colPitchPx = COL_PITCH_PT * scaleX,
                 keyContentLeftPx = outerMarginPx,
                 keyContentRightPx = contentWidth - outerMarginPx,
-                letterFontSizePx = LETTER_FONT_SIZE_PT * scaleY * keyScale,
-                digitFontSizePx = DIGIT_FONT_SIZE_PT * scaleY * keyScale,
-                functionFontSizePx = FUNCTION_FONT_SIZE_PT * scaleY * keyScale,
+                letterFontSizePx = LETTER_FONT_SIZE_PT * visualPt * keyScale,
+                digitFontSizePx = DIGIT_FONT_SIZE_PT * visualPt * keyScale,
+                functionFontSizePx = FUNCTION_FONT_SIZE_PT * visualPt * keyScale,
                 landscapePanel = null,
             )
         }
@@ -326,6 +331,7 @@ data class T9Metrics(
                 contentWidthPx = contentWidth,
                 scaleX = scaleX,
                 scaleY = visualPt,
+                visualPtPx = visualPt,
                 totalHeightPx = landscapeMetrics.totalHeightPx,
                 pinyinBarHeightPx = 0f,
                 pinyinBarDividerPx = dividerPx,

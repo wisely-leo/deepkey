@@ -157,8 +157,8 @@ internal class RimeQueryScheduler(
 
     fun enqueueAsyncQuery(
         seq: Long,
-        computeOutsideLock: () -> PinyinCorrectionPlanner.Plan?,
-        runLocked: (PinyinCorrectionPlanner.Plan?) -> RimeCandidatePipeline.QueryResult,
+        computeOutsideLock: () -> RimeCandidatePipeline.QueryStrategy,
+        runLocked: (RimeCandidatePipeline.QueryStrategy) -> RimeCandidatePipeline.QueryResult,
         deliverOnMain: (RimeCandidatePipeline.QueryResult) -> Unit,
     ): Boolean {
         val worker = queryExecutor ?: return false
@@ -168,10 +168,10 @@ internal class RimeQueryScheduler(
             worker.execute {
                 try {
                     if (closing.get() || seq != querySeq.get()) return@execute
-                    val plan = computeOutsideLock()
+                    val strategy = computeOutsideLock()
                     val result = synchronized(nativeLock) {
                         if (closing.get() || seq != querySeq.get()) return@synchronized null
-                        runLocked(plan).also { recordCompletedLocked(seq, it) }
+                        runLocked(strategy).also { recordCompletedLocked(seq, it) }
                     } ?: return@execute
                     if (closing.get() || seq <= resetEpochSeq.get()) return@execute
                     main.execute { deliverOnMain(result) }

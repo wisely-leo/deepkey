@@ -9,7 +9,10 @@
     <item name="setting_haptic_feedback_row" type="id" />
     <item name="setting_fuzzy_pinyin_row" type="id" />
     <item name="setting_pinyin_correction_row" type="id" />
+    <item name="setting_mixed_english_row" type="id" />
     <item name="settings_reset_all_row" type="id" />
+    <item name="portrait_key_height_seekbar" type="id" />
+    <item name="portrait_key_height_reset" type="id" />
     <item name="bottom_spacing_seekbar" type="id" />
     <item name="bottom_spacing_reset" type="id" />
     <item name="landscape_bottom_spacing_seekbar" type="id" />

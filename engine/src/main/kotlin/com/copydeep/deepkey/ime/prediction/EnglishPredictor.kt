@@ -22,6 +22,10 @@ class EnglishPredictor(
     val isReady: Boolean
         get() = !lexicon.isEmpty
 
+    /** Read-only access to the loaded English lexicon for shared Layer 2 mixed-English lookup. */
+    internal val wordLexicon: Lexicon
+        get() = lexicon
+
     fun suggest(
         before: CharSequence?,
         limit: Int = 3,

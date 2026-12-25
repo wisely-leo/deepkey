@@ -33,15 +33,24 @@ patch:
   radical_lookup: ~
   radical_reverse_lookup: ~
   recognizer/patterns/radical_lookup: ~
-  # Bidirectional flat/retroflex and en/eng, in/ing fuzzy pinyin (exact
-  # spellings stay preferred via fuzz weighting). RimeDeployBuildTest also
-  # strips upstream `derive/([tl])eng$/$1en/` so fuzzy=off never leaks ten/len,
-  # and derives `rime_ice_exact`, `rime_ice_no_corr`, and
-  # `rime_ice_exact_no_corr` from this patch as the 2x2 QWERTY schema matrix.
-  speller/algebra/0+:
+  # Replace upstream's 36 desktop transposition/shorthand derive rules (and the
+  # leaked `([tl])eng->en` rule) with clean canonical full-pinyin algebra plus
+  # bidirectional flat/retroflex and en/eng, in/ing fuzzy pinyin. Exact schema
+  # (`rime_ice_exact`) strips only the 6 `fuzz/` entries.
+  speller/algebra:
     - fuzz/^([zcs])h/$1/
     - fuzz/^([zcs])([^h])/$1h$2/
     - fuzz/en$/eng/
     - fuzz/eng$/en/
     - fuzz/in$/ing/
     - fuzz/ing$/in/
+    - erase/^hm$/
+    - erase/^m$/
+    - erase/^n$/
+    - erase/^ng$/
+    - abbrev/^([a-z]).+$/$1/
+    - abbrev/^([zcs]h).+$/$1/
+    - derive/^([nl])ve$/$1ue/
+    - derive/^([jqxy])u/$1v/
+    - derive/^([nl])ue$/$1ve/
+    - derive/^([jqxy])v/$1u/

@@ -87,7 +87,7 @@
     <string name="license_item_ngram_desc">英文通用长尾词频与二元词组兜底数据</string>
     <string name="license_item_unicode_desc">标准 Emoji 目录数据</string>
 
-    <string name="keyboard_settings_intro">调整键盘反馈、功能、底部留白与字号，更改即时生效。</string>
+    <string name="keyboard_settings_intro">调整键盘反馈、功能、布局与字号，更改即时生效。</string>
     <string name="settings_reset">重置</string>
     <string name="settings_section_feedback">键盘反馈</string>
     <string name="setting_key_sound_title">声音</string>
@@ -98,7 +98,9 @@
     <string name="setting_fuzzy_pinyin_title">模糊拼音</string>
     <string name="setting_fuzzy_pinyin_sub">支持 zh/z、ch/c、sh/s 与 en/eng、in/ing</string>
     <string name="setting_pinyin_correction_title">拼音纠错</string>
-    <string name="setting_pinyin_correction_sub">26 键全拼顺序打反、邻键按偏与连按纠错</string>
+    <string name="setting_pinyin_correction_sub">26 键全拼邻键按偏与连按纠错</string>
+    <string name="setting_mixed_english_title">英文短词候选</string>
+    <string name="setting_mixed_english_sub">26 键全拼中提供高频英文短词候选</string>
     <string name="setting_quick_paste_title">快捷粘贴</string>
     <string name="setting_quick_paste_sub">复制后在键盘上方提示快捷粘贴，密码输入框隐藏</string>
     <string name="quick_paste_style_title">快捷粘贴样式</string>
@@ -129,10 +131,11 @@
     <string name="keyboard_layout_fullscreen">全面屏布局</string>
     <string name="keyboard_layout_fullscreen_sub">iOS 全面屏键位：表情键 + 底部地球与收起键盘键</string>
     <string name="settings_section_layout">布局</string>
-    <string name="bottom_spacing_title">竖屏</string>
-    <string name="bottom_spacing_sub">竖屏键盘底部留白高度</string>
-    <string name="landscape_bottom_spacing_title">横屏</string>
-    <string name="landscape_bottom_spacing_sub">横屏键盘底部留白高度</string>
+    <string name="portrait_key_height_title">按键高度</string>
+    <string name="portrait_key_height_sub">仅竖屏，全键盘与九宫格</string>
+    <string name="bottom_spacing_title">底部留白</string>
+    <string name="bottom_spacing_portrait_sub">竖屏</string>
+    <string name="bottom_spacing_landscape_sub">横屏</string>
     <string name="bottom_spacing_auto">自动 · %d pt</string>
 
     <string name="settings_section_typography">字号</string>
@@ -143,7 +146,7 @@
     <string name="font_scale_default">默认 · %d%%</string>
 
     <string name="settings_reset_all">恢复默认设置</string>
-    <string name="settings_reset_all_confirm">确定将键盘反馈、功能、底部留白与字号全部恢复为默认值吗？</string>
+    <string name="settings_reset_all_confirm">确定将键盘反馈、功能、布局与字号全部恢复为默认值吗？</string>
     <string name="settings_reset_all_positive">恢复</string>
     <string name="settings_reset_all_done">已恢复默认设置</string>
 

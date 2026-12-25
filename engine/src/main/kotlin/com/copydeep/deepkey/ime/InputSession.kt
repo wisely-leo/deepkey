@@ -6,6 +6,7 @@ import com.copydeep.deepkey.core.model.ChineseEngine
 import com.copydeep.deepkey.core.model.ChineseSchema
 import com.copydeep.deepkey.core.model.ComposingState
 import com.copydeep.deepkey.core.model.PinyinTapHint
+import com.copydeep.deepkey.ime.chinese.RimeChineseEngine
 import com.copydeep.deepkey.ime.prediction.Capitalization
 import com.copydeep.deepkey.ime.prediction.EnglishPredictor
 import com.copydeep.deepkey.ime.prediction.Suggestion
@@ -24,11 +25,16 @@ class InputSession(
     private var englishLearningAllowed = false
     private var chineseLearningAllowed = false
 
+    init {
+        syncFallbackEnglishLexicon()
+    }
+
     val hasEnglishPredictor: Boolean
         get() = predictor != null
 
     fun setPredictor(englishPredictor: EnglishPredictor) {
         predictor = englishPredictor
+        syncFallbackEnglishLexicon()
     }
 
     var suggestions: List<Suggestion> = emptyList()
@@ -85,7 +91,8 @@ class InputSession(
         schema: ChineseSchema,
         fuzzyPinyin: Boolean,
         pinyinCorrection: Boolean = true,
-    ): Boolean = chinese.configure(schema, fuzzyPinyin, pinyinCorrection)
+        mixedEnglish: Boolean = true,
+    ): Boolean = chinese.configure(schema, fuzzyPinyin, pinyinCorrection, mixedEnglish)
 
     fun inputChinese(letter: Char, tapHint: PinyinTapHint? = null): ComposingState? =
         chinese.input(letter, tapHint)
@@ -136,10 +143,16 @@ class InputSession(
         if (chinese === engine) return
         chinese = engine
         chinese.setLearningEnabled(chineseLearningAllowed)
+        syncFallbackEnglishLexicon()
     }
 
     fun close() {
+        (chinese as? RimeChineseEngine)?.setFallbackEnglishLexicon(null)
         predictor = null
         suggestions = emptyList()
+    }
+
+    private fun syncFallbackEnglishLexicon() {
+        (chinese as? RimeChineseEngine)?.setFallbackEnglishLexicon(predictor?.wordLexicon)
     }
 }

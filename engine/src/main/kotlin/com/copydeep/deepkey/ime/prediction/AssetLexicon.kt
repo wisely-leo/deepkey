@@ -75,6 +75,11 @@ class AssetLexicon private constructor(
         return binarySearchExact(asciiLower(word))
     }
 
+    override fun lookupContraction(stripped: String): WordEntry? {
+        if (stripped.isEmpty() || contractionLookup.isEmpty()) return null
+        return contractionLookup[asciiLower(stripped)]?.firstOrNull()
+    }
+
     override fun containsWord(word: String): Boolean = lookupExact(word) != null
 
     override fun corrections(token: String, limit: Int): List<CorrectionEntry> {

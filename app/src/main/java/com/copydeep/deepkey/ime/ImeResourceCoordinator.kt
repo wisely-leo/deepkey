@@ -119,6 +119,7 @@ internal class ImeResourceCoordinator(
             host.activeCapabilities.chineseSchema,
             settings.fuzzyPinyinEnabled,
             settings.pinyinCorrectionEnabled,
+            settings.mixedEnglishEnabled,
         )
         ensureChinesePredictor()
         ensureKaomojiCatalog()

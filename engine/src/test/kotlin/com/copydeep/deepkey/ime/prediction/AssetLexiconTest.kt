@@ -5,6 +5,7 @@ import java.io.File
 import java.io.StringReader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -184,6 +185,9 @@ class AssetLexiconTest {
         assertFalse(lexicon.isEmpty)
         assertTrue(lexicon.completions("hel", 10).any { it.word == "hello" })
         assertTrue(lexicon.completions("dont", 10).any { it.display == "don't" })
+        assertEquals("don't", lexicon.lookupContraction("dont")?.display)
+        assertEquals("I'm", lexicon.lookupContraction("IM")?.display)
+        assertNull(lexicon.lookupContraction("hello"))
         assertTrue(lexicon.nextWords("i", 10).any { it.word == "don't" })
 
         // Single-letter precomputed table matches top-frequency completions and respects limit.

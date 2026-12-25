@@ -18,6 +18,7 @@ import com.copydeep.deepkey.ime.KeyboardSettingsStore
 import com.copydeep.deepkey.keyboard.style.KeyboardEnvironment
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
 import com.copydeep.deepkey.keyboard.style.LandscapeStyle
+import com.copydeep.deepkey.keyboard.style.PercentScaleSpec
 import com.copydeep.deepkey.keyboard.style.PortraitStyle
 import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.ui.chrome.AppLocaleActivity
@@ -31,8 +32,8 @@ import io.github.wiselyleo.softui.SoftUi
 import kotlin.math.roundToInt
 
 /**
- * Secondary screen for keyboard settings (interaction toggles, portrait and
- * landscape bottom spacing, and key/candidate font sizes).
+ * Secondary screen for keyboard settings (interaction toggles, portrait key
+ * height, portrait and landscape bottom spacing, and key/candidate font sizes).
  *
  * <p>DeepKey: 本页 UI 已切换到 vendored SoftUi（仅 UI 层，不含 SoftUi 的 settings 业务层）。
  * 数据读写仍然走 [KeyboardSettingsStore]，行为与旧版保持一致：
@@ -172,6 +173,13 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
             read = { it.pinyinCorrectionEnabled },
             save = { settingsStore.savePinyinCorrectionEnabled(it) },
         )
+        featureRows += toggleRow(
+            titleRes = R.string.setting_mixed_english_title,
+            subtitleRes = R.string.setting_mixed_english_sub,
+            rowId = R.id.setting_mixed_english_row,
+            read = { it.mixedEnglishEnabled },
+            save = { settingsStore.saveMixedEnglishEnabled(it) },
+        )
         SoftUi.stack(content, SoftUi.card(this, *featureRows.toTypedArray()))
 
         // ---------- 效果（仅 ColorOS 机型显示背景模糊） ----------
@@ -224,9 +232,22 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         )
         layoutCard = addSliderToCard(
             layoutCard,
+            percentScaleSlider(
+                titleRes = R.string.portrait_key_height_title,
+                subtitleRes = R.string.portrait_key_height_sub,
+                seekbarId = R.id.portrait_key_height_seekbar,
+                resetId = R.id.portrait_key_height_reset,
+                spec = KeyboardSettings.PORTRAIT_KEY_HEIGHT_SCALE_SPEC,
+                readOverride = { it.portraitKeyHeightScale },
+                saveScale = { settingsStore.savePortraitKeyHeightScale(it) },
+                reset = { settingsStore.resetPortraitKeyHeightScale() },
+            ),
+        )
+        layoutCard = addSliderToCard(
+            layoutCard,
             bottomSpacingSlider(
                 titleRes = R.string.bottom_spacing_title,
-                subtitleRes = R.string.bottom_spacing_sub,
+                subtitleRes = R.string.bottom_spacing_portrait_sub,
                 seekbarId = R.id.bottom_spacing_seekbar,
                 resetId = R.id.bottom_spacing_reset,
                 maxProgress = KeyboardSettings.PORTRAIT_BOTTOM_PROGRESS_MAX,
@@ -241,8 +262,8 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         layoutCard = addSliderToCard(
             layoutCard,
             bottomSpacingSlider(
-                titleRes = R.string.landscape_bottom_spacing_title,
-                subtitleRes = R.string.landscape_bottom_spacing_sub,
+                titleRes = R.string.bottom_spacing_title,
+                subtitleRes = R.string.bottom_spacing_landscape_sub,
                 seekbarId = R.id.landscape_bottom_spacing_seekbar,
                 resetId = R.id.landscape_bottom_spacing_reset,
                 maxProgress = KeyboardSettings.LANDSCAPE_BOTTOM_PROGRESS_MAX,
@@ -260,11 +281,12 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         content.addView(SoftUi.group(this, getString(R.string.settings_section_typography)))
         var typographyCard = SoftUi.card(
             this,
-            fontScaleSlider(
+            percentScaleSlider(
                 titleRes = R.string.key_font_scale_title,
                 subtitleRes = null,
                 seekbarId = R.id.key_font_scale_seekbar,
                 resetId = R.id.key_font_scale_reset,
+                spec = KeyboardSettings.FONT_SCALE_SPEC,
                 readOverride = { it.keyFontScale },
                 saveScale = { settingsStore.saveKeyFontScale(it) },
                 reset = { settingsStore.resetKeyFontScale() },
@@ -272,11 +294,12 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         )
         typographyCard = addSliderToCard(
             typographyCard,
-            fontScaleSlider(
+            percentScaleSlider(
                 titleRes = R.string.en_candidate_font_scale_title,
                 subtitleRes = null,
                 seekbarId = R.id.en_candidate_font_scale_seekbar,
                 resetId = R.id.en_candidate_font_scale_reset,
+                spec = KeyboardSettings.FONT_SCALE_SPEC,
                 readOverride = { it.englishCandidateFontScale },
                 saveScale = { settingsStore.saveEnglishCandidateFontScale(it) },
                 reset = { settingsStore.resetEnglishCandidateFontScale() },
@@ -284,11 +307,12 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         )
         typographyCard = addSliderToCard(
             typographyCard,
-            fontScaleSlider(
+            percentScaleSlider(
                 titleRes = R.string.zh_candidate_font_scale_title,
                 subtitleRes = R.string.zh_candidate_font_scale_sub,
                 seekbarId = R.id.zh_candidate_font_scale_seekbar,
                 resetId = R.id.zh_candidate_font_scale_reset,
+                spec = KeyboardSettings.FONT_SCALE_SPEC,
                 readOverride = { it.chineseCandidateFontScale },
                 saveScale = { settingsStore.saveChineseCandidateFontScale(it) },
                 reset = { settingsStore.resetChineseCandidateFontScale() },
@@ -400,44 +424,34 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         reset = reset,
     )
 
-    private fun fontScaleSlider(
+    private fun percentScaleSlider(
         titleRes: Int,
         subtitleRes: Int?,
         seekbarId: Int,
         resetId: Int,
+        spec: PercentScaleSpec,
         readOverride: (KeyboardSettings) -> Float?,
         saveScale: (Float) -> Unit,
         reset: () -> Unit,
     ): View = sliderBlock(
         titleRes = titleRes,
         subtitleRes = subtitleRes,
-        maxProgress = KeyboardSettings.FONT_PROGRESS_MAX,
+        maxProgress = spec.progressMax,
         seekbarId = seekbarId,
         resetId = resetId,
         readOverride = readOverride,
-        isDefault = {
-            KeyboardSettings.fontScaleToPercent(it) == KeyboardSettings.DEFAULT_FONT_PERCENT
-        },
-        toProgress = { override ->
-            KeyboardSettings.fontScaleToProgress(override ?: KeyboardSettings.DEFAULT_FONT_SCALE)
-        },
+        isDefault = { spec.scaleToPercent(it) == spec.defaultPercent },
+        toProgress = { override -> spec.scaleToProgress(override ?: spec.defaultScale) },
         formatLabel = { override ->
             if (override == null) {
-                getString(R.string.font_scale_default, KeyboardSettings.DEFAULT_FONT_PERCENT)
+                getString(R.string.font_scale_default, spec.defaultPercent)
             } else {
-                getString(
-                    R.string.font_scale_custom,
-                    KeyboardSettings.fontScaleToPercent(override),
-                )
+                getString(R.string.font_scale_custom, spec.scaleToPercent(override))
             }
         },
         progressToOverride = { progress ->
-            val percent = KeyboardSettings.fontProgressToPercent(progress)
-            if (percent == KeyboardSettings.DEFAULT_FONT_PERCENT) {
-                null
-            } else {
-                KeyboardSettings.fontProgressToScale(progress)
-            }
+            val percent = spec.progressToPercent(progress)
+            if (percent == spec.defaultPercent) null else spec.progressToScale(progress)
         },
         saveOverride = { override ->
             if (override == null) reset() else saveScale(override)

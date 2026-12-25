@@ -13,6 +13,7 @@ class ChineseCandidateFilterTest {
         assertTrue(RimeChineseEngine.isEnglishCandidate("PaaS"))
         assertTrue(RimeChineseEngine.isEnglishCandidate("isn't"))
         assertTrue(RimeChineseEngine.isEnglishCandidate("iOS"))
+        assertTrue(RimeChineseEngine.isEnglishCandidate("go"))
     }
 
     @Test

@@ -21,6 +21,7 @@ class KeyboardSettingsStore(context: Context) {
     fun load(): KeyboardSettings = KeyboardSettings(
         chineseLayout = loadChineseLayout(),
         keyboardLayoutMode = loadKeyboardLayoutMode(),
+        portraitKeyHeightScale = loadOptionalFloat(KEY_PORTRAIT_KEY_HEIGHT_SCALE),
         portraitBottomAreaPt = loadOptionalFloat(KEY_PORTRAIT_BOTTOM_PT),
         landscapeBottomAreaPt = loadOptionalFloat(KEY_LANDSCAPE_BOTTOM_PT),
         keyFontScale = loadOptionalFloat(KEY_FONT_SCALE),
@@ -49,6 +50,10 @@ class KeyboardSettingsStore(context: Context) {
             KEY_COLOROS_BLUR_ENABLED,
             KeyboardSettings.DEFAULT_COLOROS_BLUR_ENABLED,
         ),
+        mixedEnglishEnabled = loadBoolean(
+            KEY_MIXED_ENGLISH_ENABLED,
+            KeyboardSettings.DEFAULT_MIXED_ENGLISH_ENABLED,
+        ),
     ).sanitized()
 
     fun saveChineseLayout(layout: ChineseLayout?) {
@@ -65,6 +70,16 @@ class KeyboardSettingsStore(context: Context) {
             for (key in FEATURE_KEYS) remove(key)
         }.apply()
     }
+
+    fun savePortraitKeyHeightScale(scale: Float) {
+        if (!scale.isFinite()) return
+        saveFloat(
+            KEY_PORTRAIT_KEY_HEIGHT_SCALE,
+            KeyboardSettings.clampPortraitKeyHeightScale(scale),
+        )
+    }
+
+    fun resetPortraitKeyHeightScale() = removeKey(KEY_PORTRAIT_KEY_HEIGHT_SCALE)
 
     fun savePortraitBottomAreaPt(pt: Float) {
         if (!pt.isFinite()) return
@@ -135,6 +150,10 @@ class KeyboardSettingsStore(context: Context) {
     }
     fun resetKeyboardLayoutMode() = removeKey(KEY_KEYBOARD_LAYOUT_MODE)
 
+    fun saveMixedEnglishEnabled(enabled: Boolean) {
+        saveBoolean(KEY_MIXED_ENGLISH_ENABLED, enabled)
+    }
+
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         preferences.registerOnSharedPreferenceChangeListener(listener)
     }
@@ -184,6 +203,7 @@ class KeyboardSettingsStore(context: Context) {
     companion object {
         const val KEY_CHINESE_LAYOUT = "chinese_layout"
         const val VALUE_CHINESE_NONE = "NONE"
+        const val KEY_PORTRAIT_KEY_HEIGHT_SCALE = "portrait_key_height_scale"
         const val KEY_PORTRAIT_BOTTOM_PT = "portrait_bottom_area_pt"
         const val KEY_LANDSCAPE_BOTTOM_PT = "landscape_bottom_area_pt"
         const val KEY_FONT_SCALE = "key_font_scale"
@@ -198,6 +218,7 @@ class KeyboardSettingsStore(context: Context) {
         const val KEY_TRACKPAD_DRAG_MODE = "trackpad_drag_mode"
         const val KEY_COLOROS_BLUR_ENABLED = "coloros_blur_enabled"
         const val KEY_KEYBOARD_LAYOUT_MODE = "keyboard_layout_mode"
+        const val KEY_MIXED_ENGLISH_ENABLED = "mixed_english_enabled"
         internal fun parseTrackpadDragMode(stored: String?): TrackpadDragMode =
             TrackpadDragMode.entries.firstOrNull { it.name == stored }
                 ?: KeyboardSettings.DEFAULT_TRACKPAD_DRAG_MODE
@@ -216,6 +237,7 @@ class KeyboardSettingsStore(context: Context) {
 
         private val APPEARANCE_KEYS = setOf(
             KEY_KEYBOARD_LAYOUT_MODE,
+            KEY_PORTRAIT_KEY_HEIGHT_SCALE,
             KEY_PORTRAIT_BOTTOM_PT,
             KEY_LANDSCAPE_BOTTOM_PT,
             KEY_FONT_SCALE,
@@ -235,6 +257,7 @@ class KeyboardSettingsStore(context: Context) {
             KEY_PINYIN_CORRECTION_ENABLED,
             KEY_TRACKPAD_DRAG_MODE,
             KEY_COLOROS_BLUR_ENABLED,
+            KEY_MIXED_ENGLISH_ENABLED,
         )
 
         private val ALL_KEYS = setOf(KEY_CHINESE_LAYOUT) + APPEARANCE_KEYS + FEEDBACK_KEYS + FEATURE_KEYS
