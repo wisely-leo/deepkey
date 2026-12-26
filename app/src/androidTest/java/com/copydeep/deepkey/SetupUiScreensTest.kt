@@ -32,6 +32,8 @@ import io.github.wiselyleo.softui.Card
 import io.github.wiselyleo.softui.Slider
 import io.github.wiselyleo.softui.StaticGlass
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -540,7 +542,7 @@ class SetupUiScreensTest {
     @Test
     fun homeCardsSwitchToSoftUiGlassWhenWallpaperIsSet() {
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        val previous = Wallpapers.current(appContext)?.copy(Bitmap.Config.ARGB_8888, false)
+        val previous = awaitStoredWallpaper(appContext)
         try {
             Wallpapers.clear(appContext)
             ActivityScenario.launch(SetupActivity::class.java).use { scenario ->
@@ -576,6 +578,22 @@ class SetupUiScreensTest {
             }
         }
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    /**
+     * 等待 [Wallpapers] 在后台线程解码已保存的壁纸，返回一份副本供测试结束后还原；
+     * 没有壁纸时返回 null。只能在非主线程调用（测试方法本身跑在 instrumentation 线程）。
+     */
+    private fun awaitStoredWallpaper(appContext: Context): Bitmap? {
+        val latch = CountDownLatch(1)
+        var hasWallpaper = false
+        Wallpapers.preload(appContext) { has ->
+            hasWallpaper = has
+            latch.countDown()
+        }
+        if (!latch.await(5, TimeUnit.SECONDS)) return null
+        if (!hasWallpaper) return null
+        return Wallpapers.current(appContext)?.copy(Bitmap.Config.ARGB_8888, false)
     }
 
     private fun collectCards(root: View): List<Card> {

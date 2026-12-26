@@ -1,6 +1,5 @@
 package com.copydeep.deepkey
 
-import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
@@ -40,6 +39,8 @@ import io.github.wiselyleo.softui.BackdropView
 import io.github.wiselyleo.softui.Card
 import io.github.wiselyleo.softui.Row
 import io.github.wiselyleo.softui.SoftUi
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 /**
@@ -93,7 +94,27 @@ class SetupActivity : AppLocaleActivity() {
         window?.setBackgroundDrawable(ColorDrawable(SoftUi.CANVAS))
         SoftUi.edgeToEdge(this)
 
+        // 壁纸在后台线程解码：首帧先用无壁纸页面呈现，解码完成后再就地带交叉淡出重建。
+        Wallpapers.preload(this) { hasWallpaper -> onWallpaperLoaded(hasWallpaper) }
         buildPage()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // 首页真正退出（非配置变更 / 换语言重建）后释放壁纸：静态 Backdrop 源与缓存大图
+        // 指向同一张位图，不清理就会一直跟着输入法同进程常驻。
+        if (isFinishing) {
+            SoftUi.clearBackdrop()
+            Wallpapers.release()
+        }
+    }
+
+    /** 壁纸后台解码完成：与当前页面是否已经有壁纸比较，不一致才重建。 */
+    private fun onWallpaperLoaded(hasWallpaper: Boolean) {
+        if (isDestroyed || isFinishing) return
+        if (!::page.isInitialized) return
+        if (hasWallpaper == (wallpaper != null)) return
+        rebuildPage()
     }
 
     override fun onResume() {
@@ -390,7 +411,13 @@ class SetupActivity : AppLocaleActivity() {
             .alpha(0f)
             .setDuration(380L)
             .setInterpolator(DecelerateInterpolator())
-            .withEndAction { shell.removeView(mask) }
+            .withEndAction {
+                shell.removeView(mask)
+                mask.setImageBitmap(null)
+                // 整屏截图为 ARGB_8888（1080×2400 约 10MB）：淡出结束后立刻回收，
+                // 不要等 GC 才释放这次就地重建的临时大图。
+                if (!snapshot.isRecycled) snapshot.recycle()
+            }
             .start()
     }
 
@@ -426,20 +453,24 @@ class SetupActivity : AppLocaleActivity() {
         rebuildPage()
     }
 
-    @SuppressLint("ThreadConstraint")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQ_PICK_WALLPAPER || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
-        when (Wallpapers.importUri(this, uri)) {
-            Wallpapers.ImportResult.OK -> {
-                Toast.makeText(this, R.string.wallpaper_import_applied, Toast.LENGTH_SHORT).show()
-                rebuildPage()
+        // 解码 / 压缩在 Wallpapers 的后台线程完成，结果回调回主线程再更新界面。
+        Wallpapers.importUri(this, uri) { result ->
+            if (isDestroyed || isFinishing) return@importUri
+            when (result) {
+                Wallpapers.ImportResult.OK -> {
+                    Toast.makeText(this, R.string.wallpaper_import_applied, Toast.LENGTH_SHORT)
+                        .show()
+                    rebuildPage()
+                }
+                Wallpapers.ImportResult.TOO_LARGE ->
+                    Toast.makeText(this, R.string.wallpaper_too_large, Toast.LENGTH_SHORT).show()
+                Wallpapers.ImportResult.DECODE_FAILED ->
+                    Toast.makeText(this, R.string.wallpaper_decode_failed, Toast.LENGTH_SHORT).show()
             }
-            Wallpapers.ImportResult.TOO_LARGE ->
-                Toast.makeText(this, R.string.wallpaper_too_large, Toast.LENGTH_SHORT).show()
-            Wallpapers.ImportResult.DECODE_FAILED ->
-                Toast.makeText(this, R.string.wallpaper_decode_failed, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -553,7 +584,8 @@ class SetupActivity : AppLocaleActivity() {
         if (updateCheckInFlight) return
         updateCheckInFlight = true
         updateCheckValue.setText(R.string.update_check_checking)
-        Thread {
+        // 复用一条常驻守护线程：检查是网络请求，没必要每次新建裸线程（默认 1MB 栈）。
+        updateCheckExecutor.execute {
             val release = try {
                 UpdateChecker.fetchLatestRelease()
             } catch (_: Throwable) {
@@ -568,7 +600,7 @@ class SetupActivity : AppLocaleActivity() {
                 updateCheckValue.text = ""
                 showUpdateResult(release)
             }
-        }.start()
+        }
     }
 
     private fun showUpdateResult(release: UpdateChecker.Release?) {
@@ -671,5 +703,9 @@ class SetupActivity : AppLocaleActivity() {
         const val BRAND_D_ARC_H = 26.6f
         const val BRAND_D_ARC_BOTTOM = 27.3f
         const val BRAND_D_OPTICAL_SCALE = 1.04f
+        /** 更新检查的常驻守护线程（进程内一条，避免每次检查新建线程）。 */
+        val updateCheckExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "deepkey-update-check").apply { isDaemon = true }
+        }
     }
 }

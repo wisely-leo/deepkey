@@ -35,11 +35,36 @@ class SynthKeySoundPlayer(
         val dir = File(appContext.cacheDir, CACHE_DIR).apply { mkdirs() }
         for (sound in KeySound.entries) {
             runCatching {
-                val file = File(dir, FILE_NAMES[sound.ordinal])
-                writeWav(file, KeySoundSynth.render(sound))
+                val file = cachedVoiceFile(dir, sound)
+                // 合成结果只取决于 [KeySoundSynth] 的参数：缓存文件在（文件名带参数指纹）
+                // 就跳过渲染与写盘，避免每次输入法进程启动都在主线程重写三份 WAV。
+                if (!file.isFile) writeVoiceFile(file, KeySoundSynth.render(sound))
                 soundIds[sound.ordinal] = pool.load(file.absolutePath, LOAD_PRIORITY)
             }
         }
+    }
+
+    /** 缓存文件名带合成参数指纹：音色参数改动后自动换名重写，不会读到过期音频。 */
+    private fun cachedVoiceFile(dir: File, sound: KeySound): File {
+        val voice = KeySoundSynth.voice(sound)
+        val fingerprint = listOf(
+            voice.frequencies.contentHashCode(),
+            voice.coefficients.contentHashCode(),
+            voice.attackSamples,
+            voice.decaySamples,
+            voice.frameCount,
+            voice.phaseOffsetSamples,
+            voice.peak,
+        ).hashCode()
+        val base = FILE_NAMES[sound.ordinal].substringBeforeLast('.')
+        return File(dir, "$base-${Integer.toHexString(fingerprint)}.wav")
+    }
+
+    /** 先写临时文件再改名：进程写到一半被杀也不会留下"文件在但内容截断"的缓存。 */
+    private fun writeVoiceFile(target: File, pcm: ShortArray) {
+        val tmp = File(target.parentFile, target.name + TMP_SUFFIX)
+        writeWav(tmp, pcm)
+        if (!tmp.renameTo(target)) tmp.delete()
     }
 
     override fun play(sound: KeySound) {
@@ -95,6 +120,7 @@ class SynthKeySoundPlayer(
 
     private companion object {
         const val CACHE_DIR = "deepkey-key-sounds"
+        const val TMP_SUFFIX = ".tmp"
         const val MAX_STREAMS = 4
         const val LOAD_PRIORITY = 1
         const val PLAY_PRIORITY = 1

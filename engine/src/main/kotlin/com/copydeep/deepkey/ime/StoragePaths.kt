@@ -112,8 +112,13 @@ object StoragePaths {
         return total
     }
 
-    fun appVersionName(context: Context, fallback: String = "1.0.0"): String =
-        runCatching {
+    /** 包版本在进程生命周期内不变：缓存住，免得每次界面重建都做一次 PackageManager 跨进程查询。 */
+    @Volatile
+    private var cachedVersionName: String? = null
+
+    fun appVersionName(context: Context, fallback: String = "1.0.0"): String {
+        cachedVersionName?.let { return it }
+        val resolved = runCatching {
             val pm = context.packageManager
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
@@ -122,5 +127,9 @@ object StoragePaths {
                 pm.getPackageInfo(context.packageName, 0)
             }
             info.versionName
-        }.getOrNull().orEmpty().ifEmpty { fallback }
+        }.getOrNull().orEmpty()
+        if (resolved.isEmpty()) return fallback
+        cachedVersionName = resolved
+        return resolved
+    }
 }
