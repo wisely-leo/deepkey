@@ -31,6 +31,7 @@ object StoragePaths {
     const val CLIPBOARD_MAX_FAVORITES = ClipboardLimits.MAX_FAVORITES
     /** Clips longer than this are ignored rather than truncated. */
     const val CLIPBOARD_MAX_TEXT_LENGTH = ClipboardLimits.MAX_STORED_CHARS
+    const val CLIPBOARD_MAX_TOTAL_CHARS = ClipboardLimits.MAX_TOTAL_CHARS
 
     private const val PREDICTION_HISTORY_REL = "prediction/history.tsv"
     private const val CHINESE_PREDICTION_HISTORY_REL = "prediction/zh_history.tsv"

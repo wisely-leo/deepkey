@@ -28,6 +28,11 @@ object ClipboardLimits {
     /** Curated favorites stay one fixed 2x3 grid page. */
     const val MAX_FAVORITES = 6
     const val MAX_STORED_CHARS = 65_536
+    /**
+     * 全部 recent 条目的总字数上限（UTF-16 char）。单条上限 × 100 条最坏会把堆和
+     * 磁盘撑到 10MB 量级，超限时从最旧的条目开始丢弃，保证常驻内存有界。
+     */
+    const val MAX_TOTAL_CHARS = 262_144
     const val MAX_DISPLAY_CHARS = 256
 }
 

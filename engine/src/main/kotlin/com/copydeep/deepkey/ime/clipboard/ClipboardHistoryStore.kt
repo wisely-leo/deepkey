@@ -53,6 +53,7 @@ class ClipboardHistoryStore private constructor(
         while (recent.size > MAX_ENTRIES) {
             recent.removeAt(recent.size - 1)
         }
+        trimToCharBudgetLocked()
         saveController.markDirtyLocked()
     }
 
@@ -171,6 +172,20 @@ class ClipboardHistoryStore private constructor(
     @Synchronized
     fun mostRecentText(): String? = recent.firstOrNull()?.text
 
+    /**
+     * 全部 recent 条目的总字数超过预算时从最旧的一条开始丢（至少保留最新一条）。
+     * 单条上限 × 100 条的最坏情况会把常驻堆推到 10MB 量级，并让每次落盘都要重写
+     * 近 9MB 的 Base64 文件；有预算后两者都被压到 1MB 以内。
+     */
+    private fun trimToCharBudgetLocked() {
+        var total = 0
+        for (entry in recent) total += entry.text.length
+        while (total > MAX_TOTAL_CHARS && recent.size > 1) {
+            val oldest = recent.removeAt(recent.size - 1)
+            total -= oldest.text.length
+        }
+    }
+
     private fun snapshotForDiskLocked(): DiskSnapshot =
         if (recent.isEmpty() && favorites.isEmpty()) {
             DiskSnapshot(emptyList(), emptyList())
@@ -252,6 +267,7 @@ class ClipboardHistoryStore private constructor(
                     saveController.markDirtyLocked()
                 }
             }
+            trimToCharBudgetLocked()
             clearedRecentBeforeHydrate = false
             clearedFavoritesBeforeHydrate = false
             deletedRecentBeforeHydrate.clear()
@@ -270,6 +286,7 @@ class ClipboardHistoryStore private constructor(
          * copies never block the UI thread or leave partial pastes in history.
          */
         const val MAX_TEXT_LENGTH = StoragePaths.CLIPBOARD_MAX_TEXT_LENGTH
+        const val MAX_TOTAL_CHARS = StoragePaths.CLIPBOARD_MAX_TOTAL_CHARS
         private const val SAVE_DELAY_SECONDS = 1L
         private const val SAVE_VERSION = 2
         // Each UTF-16 code unit encodes to at most 3 UTF-8 bytes (4-byte UTF-8 takes 2 UTF-16 units),

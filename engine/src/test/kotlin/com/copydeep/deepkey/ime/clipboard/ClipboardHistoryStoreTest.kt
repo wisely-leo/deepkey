@@ -367,6 +367,23 @@ class ClipboardHistoryStoreTest {
         }
     }
 
+    @Test
+    fun trimsOldestRecentWhenTotalCharsExceedBudget() {
+        val store = newStore()
+        val perEntry = ClipboardHistoryStore.MAX_TEXT_LENGTH
+        val fits = ClipboardHistoryStore.MAX_TOTAL_CHARS / perEntry
+        val total = fits + 2
+        for (i in 0 until total) {
+            // Exactly at the per-entry ceiling, distinct content per entry.
+            store.record(i.toString().padEnd(perEntry, 'a'), now = i.toLong())
+        }
+        val texts = store.recentEntries().map { it.text }
+        assertEquals(fits, texts.size)
+        assertEquals((total - 1 downTo total - fits).map { it.toString().padEnd(perEntry, 'a') }, texts)
+        assertTrue(texts.sumOf { it.length } <= ClipboardHistoryStore.MAX_TOTAL_CHARS)
+        store.close()
+    }
+
     private fun newStore(): ClipboardHistoryStore {
         val file = File.createTempFile("clipboard-history", ".tsv").apply { delete() }
         return ClipboardHistoryStore.load(file)
