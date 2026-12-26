@@ -44,9 +44,6 @@ import com.copydeep.deepkey.packs.enqwerty.EnInputDriver
 import com.copydeep.deepkey.packs.zhqwerty.ZhQwertyInputDriver
 import com.copydeep.deepkey.packs.zht9.ZhT9InputDriver
 
-/** Matches [KeyboardTheme.accentSelected] default so the cursor preview never lacks a color. */
-private val DEFAULT_ACCENT: Int = 0xFF007AFF.toInt()
-
 /**
  * Pure Composition Root for [DeepKeyService]: wires engines, stores, pack
  * drivers, and dedicated coordinators ([ImeLifecycleCoordinator],
@@ -214,7 +211,8 @@ internal class ImeRuntime(
             override val cursorIndex: Int get() = inputController.cursorIndex
             override val hasSelection: Boolean get() = inputController.hasSelection
             override val overlayHost: View? get() = currentView
-            override val accentColor: Int get() = currentView?.theme?.accentSelected ?: DEFAULT_ACCENT
+            override val accentColor: Int
+            get() = currentView?.theme?.accentSelected ?: KeyboardTheme.DEFAULT_ACCENT
             override fun post(runnable: Runnable) {
                 handler.post(runnable)
             }

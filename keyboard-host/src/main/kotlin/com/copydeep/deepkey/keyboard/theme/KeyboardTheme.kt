@@ -51,7 +51,7 @@ data class KeyboardTheme(
     /** Crisp 1pt shadow strip directly underneath an anchored popup's key cell. */
     val popupKeyShadow: Int,
     // Semantic accents
-    val accentSelected: Int = 0xFF007AFF.toInt(),
+    val accentSelected: Int = DEFAULT_ACCENT,
     val returnActive: Int,
     val returnActivePressed: Int,
     /** Foreground text on saturated blue accent surfaces ([accentSelected], [returnActive]). */
@@ -76,6 +76,9 @@ data class KeyboardTheme(
     companion object {
         /** Opacity factor applied to non-active keys while a T9 cross popup is open. */
         const val T9_DIMMED_KEY_ALPHA = 0.50f
+
+        /** iOS 系统蓝：候选选中色与预览光标的兜底色（主题缺省 accentSelected）。 */
+        const val DEFAULT_ACCENT: Int = 0xFF007AFF.toInt()
 
         /** Linearly interpolates RGB channels between [from] and [to] at full opacity. */
         fun blendRgb(from: Int, to: Int, fraction: Float): Int {
@@ -118,13 +121,13 @@ data class KeyboardTheme(
             popupAmbientShadow = 0x24000000,
             popupContactShadow = 0x48000000,
             popupKeyShadow = 0xFF787A7D.toInt(),
-            accentSelected = 0xFF007AFF.toInt(),
+            accentSelected = DEFAULT_ACCENT,
             returnActive = 0xFF3478F7.toInt(),
             returnActivePressed = 0xFF2C65D0.toInt(),
             onAccent = 0xFFFFFFFF.toInt(),
             destructive = 0xFFFF3B30.toInt(),
             t9LandscapeFirstCandidate = 0xFFE1E3E8.toInt(),
-            t9LandscapePinyinSelected = 0xFF007AFF.toInt(),
+            t9LandscapePinyinSelected = DEFAULT_ACCENT,
             t9LandscapePinyinUnselected = 0xFF707A8C.toInt(),
             t9LandscapeVerticalDivider = 0xFF8C8C8C.toInt(),
             t9LandscapeHorizontalDivider = 0xFF8C8C8C.toInt(),
@@ -156,7 +159,7 @@ data class KeyboardTheme(
             popupAmbientShadow = 0x24000000,
             popupContactShadow = 0x2E000000,
             popupKeyShadow = 0xFF181818.toInt(),
-            accentSelected = 0xFF007AFF.toInt(),
+            accentSelected = DEFAULT_ACCENT,
             returnActive = 0xFF0A84FF.toInt(),
             returnActivePressed = 0xFF0A6FDB.toInt(),
             onAccent = 0xFFFFFFFF.toInt(),
