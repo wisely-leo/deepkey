@@ -38,10 +38,14 @@ final class GlassSync {
     private static int ticks;
 
     private static final class Hook {
-        final ViewTreeObserver tvo;
+        /**
+         * 弱引用观察者：ViewTreeObserver 通过 AttachInfo 反向引用整棵视图树（包含本 map 的 key），
+         * 这里若强引用它，WeakHashMap 的条目就永远不可能随 key 一起回收（值引用键泄漏）。
+         */
+        final WeakReference<ViewTreeObserver> tvoRef;
         final ViewTreeObserver.OnScrollChangedListener listener;
         Hook(ViewTreeObserver tvo, ViewTreeObserver.OnScrollChangedListener listener) {
-            this.tvo = tvo;
+            this.tvoRef = new WeakReference<>(tvo);
             this.listener = listener;
         }
     }
@@ -72,9 +76,12 @@ final class GlassSync {
     private static void hook(final View sc) {
         ViewTreeObserver tvo = sc.getViewTreeObserver();
         Hook old = HOOKS.get(sc);
-        if (old != null && old.tvo == tvo) return;
+        if (old != null && old.tvoRef.get() == tvo) return;
         if (old != null) {
-            try { old.tvo.removeOnScrollChangedListener(old.listener); } catch (Throwable ignored) {}
+            ViewTreeObserver oldTvo = old.tvoRef.get();
+            if (oldTvo != null) {
+                try { oldTvo.removeOnScrollChangedListener(old.listener); } catch (Throwable ignored) {}
+            }
             HOOKS.remove(sc);
         }
         final WeakReference<View> ref = new WeakReference<>(sc);
@@ -99,7 +106,10 @@ final class GlassSync {
         if (sc == null) return;
         Hook h = HOOKS.remove(sc);
         if (h != null) {
-            try { h.tvo.removeOnScrollChangedListener(h.listener); } catch (Throwable ignored) {}
+            ViewTreeObserver tvo = h.tvoRef.get();
+            if (tvo != null) {
+                try { tvo.removeOnScrollChangedListener(h.listener); } catch (Throwable ignored) {}
+            }
         }
     }
     static void unhookIfDetached() {
@@ -111,7 +121,10 @@ final class GlassSync {
                 if (sc != null && sc.isAttachedToWindow()) continue;
                 Hook h = e.getValue();
                 if (h != null) {
-                    try { h.tvo.removeOnScrollChangedListener(h.listener); } catch (Throwable ignored) {}
+                    ViewTreeObserver tvo = h.tvoRef.get();
+                    if (tvo != null) {
+                        try { tvo.removeOnScrollChangedListener(h.listener); } catch (Throwable ignored) {}
+                    }
                 }
                 it.remove();
             }
