@@ -19,9 +19,9 @@ A minimalist, offline native Android Input Method Editor (IME), forked from [Cop
 
 | Item | Details |
 |---|---|
-| **Version** | `v1.4.1.6` (versionCode `18`) |
+| **Version** | `v1.4.1.7` (versionCode `19`) |
 | **Upstream baseline** | [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey) `v1.4.1` |
-| **Version scheme** | First three segments are the upstream version; the rest is the fork version built on that upstream version (excluding upstream minor versions), e.g. `1.4.1.6` = upstream `1.4.1` + fork `6` |
+| **Version scheme** | First three segments are the upstream version; the rest is the fork version built on that upstream version (excluding upstream minor versions), e.g. `1.4.1.7` = upstream `1.4.1` + fork `7` |
 | **Package** | `com.copydeep.deepkey` |
 | **Android Support** | Android 9+ (`minSdk 28` / `targetSdk 36`) |
 | **ABI** | `arm64-v8a` (64-bit slab phones) |
@@ -59,13 +59,14 @@ A minimalist, offline native Android Input Method Editor (IME), forked from [Cop
 - **Spacebar trackpad**: long-press Space on both QWERTY and T9 to glide the cursor smoothly by grapheme cluster without losing editor focus at text boundaries.
 - **Full gesture suite**: tap Globe to switch languages or long-press for Clipboard / Emoji / Hide; Shift tap/Caps/chord/slide, temporary page slides and 2-finger chords, accelerating grapheme-safe Backspace, and seamless rotation state continuity.
 - **Emoji, Kaomoji & Local Clipboard**: full-page Unicode 17.0 emoji picker (filtered by system glyph support) and kaomoji strip; two-tab Favorites / Recent clipboard with full-text reader, inline delete confirmation, and a floating quick-paste capsule above the keyboard (automatically hidden in password fields).
-- **Dedicated Settings**: independent EN/ZH app UI language, keyboard layout selector, sound/haptic/quick-paste/fuzzy-pinyin/pinyin-correction/mixed-English toggles, live portrait key-height, portrait/landscape bottom-spacing, and font-size sliders, and offline open-source licenses.
+- **Dedicated Settings**: independent EN/ZH app UI language, keyboard layout selector, sound/haptic/quick-paste/backdrop-blur-and-method/fuzzy-pinyin/pinyin-correction/mixed-English toggles, live portrait key-height, portrait/landscape bottom-spacing, and font-size sliders, and offline open-source licenses.
 
 ### Fork Additions
 - **SoftUi app UI**: Home, Keyboard Settings, Personal Data, and Open Source Licenses are built programmatically with vendored SoftUi v1.3.26 (UI layer only, GPL-3.0); dialogs use SoftUi panels with a unified back stack, system default Activity transitions are disabled, and Home supports a custom wallpaper with glass cards.
 - **Fullscreen 26-key layout**: optional **Fullscreen** layout extends the bottom bare Globe / Hide-keyboard icons into the system navigation bar; Emoji and Clipboard full pages gain bottom Globe / Hide-keyboard icons; portrait and landscape bottom spacing are adjustable independently.
-- **Clipboard quick paste**: choose between **Candidate bar** (shown for 15 seconds after copying, dismissed on typing) and **Floating capsule**, sharing the same paste state machine and automatically hidden in password fields.
+- **Clipboard quick paste**: choose between **Candidate bar** (shown for 15 seconds after copying, dismissed on typing) and **Floating capsule**, sharing the same paste state machine and automatically hidden in password fields; while **Native Window Blur** is on, quick paste is forced to the Candidate bar style (the capsule option is disabled).
 - **Spacebar cursor drag**: **Off / Move real caret / Preview caret** modes; Preview shows a following caret and commits on release, including while a selection exists.
+- **Keyboard backdrop blur**: toggle it and pick the blur method — **Automatic** (ColorOS private blur on ColorOS devices, native window blur elsewhere), **ColorOS Blur** (private API scoped to the keyboard view), or **Native Window Blur** (AOSP `Window.setBackgroundBlurRadius` over the whole IME window; while it is on, quick paste switches to the **Candidate bar** style — the capsule is disabled — and the transparent band above the keyboard collapses, so the window is exactly the keyboard and the blur can no longer spill past it).
 - **Parameterized synthesized key sounds**: click / delete / modifier tones are generated in code from damped-sine parameters (no bundled audio assets), preloaded through SoundPool at 25% volume and falling back to system key sounds when not ready; Emoji cells / Back / Category taps use click, Delete (including repeat) uses Delete, and the bottom bare icon keys are silent.
 - **Update check**: manually check this fork's GitHub Releases, show release notes, and open the download page.
 
@@ -73,11 +74,11 @@ A minimalist, offline native Android Input Method Editor (IME), forked from [Cop
 
 ## Installation & Setup
 
-1. Download the latest APK (`DeepKey-1.4.1.6.apk`) from [Releases](https://github.com/wisely-leo/deepkey/releases); the upstream release is available at [CopyDeep/deepkey Releases](https://github.com/CopyDeep/deepkey/releases).
+1. Download the latest APK (`DeepKey-1.4.1.7.apk`) from [Releases](https://github.com/wisely-leo/deepkey/releases); the upstream release is available at [CopyDeep/deepkey Releases](https://github.com/CopyDeep/deepkey/releases).
 2. Open **DeepKey**, tap **Enable Keyboard** in Android Settings, and select DeepKey in the input method picker.
 3. Optional `adb` install (`--no-streaming` is required on some OEM ROMs such as ColorOS):
    ```bash
-   adb install --no-streaming -r DeepKey-1.4.1.6.apk
+   adb install --no-streaming -r DeepKey-1.4.1.7.apk
    adb shell ime enable com.copydeep.deepkey/.ime.DeepKeyService
    adb shell ime set com.copydeep.deepkey/.ime.DeepKeyService
    ```

@@ -23,6 +23,7 @@ import com.copydeep.deepkey.keyboard.style.PercentScaleSpec
 import com.copydeep.deepkey.keyboard.style.PortraitStyle
 import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.ui.chrome.AppLocaleActivity
+import com.copydeep.deepkey.ui.chrome.BlurBackendDialog
 import com.copydeep.deepkey.ui.chrome.IosScreenChrome
 import com.copydeep.deepkey.ui.chrome.KeyboardLayoutDialog
 import com.copydeep.deepkey.ui.chrome.QuickPasteStyleDialog
@@ -158,7 +159,9 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         featureRows += choiceRow(
             titleRes = R.string.quick_paste_style_title,
             subtitleRes = R.string.quick_paste_style_sub,
-            valueOf = { getString(QuickPasteStyleDialog.titleResOf(it.quickPasteStyle)) },
+            valueOf = {
+                getString(QuickPasteStyleDialog.titleResOf(KeyboardBackdrop.effectiveQuickPasteStyle(it)))
+            },
             onClick = { anchor ->
                 QuickPasteStyleDialog.showSoftUi(anchor) { syncSettingsUi() }
             },
@@ -186,22 +189,28 @@ class KeyboardSettingsActivity : AppLocaleActivity() {
         )
         SoftUi.stack(content, SoftUi.card(this, *featureRows.toTypedArray()))
 
-        // ---------- 效果（仅 ColorOS 机型显示背景模糊） ----------
+        // ---------- 效果（背景模糊 + 模糊方式） ----------
         if (KeyboardBackdrop.isSupported()) {
             content.addView(SoftUi.group(this, getString(R.string.settings_section_effects)))
-            SoftUi.stack(
-                content,
-                SoftUi.card(
-                    this,
-                    toggleRow(
-                        titleRes = R.string.blur_toggle_title,
-                        subtitleRes = R.string.blur_toggle_sub,
-                        rowId = View.NO_ID,
-                        read = { it.colorOSBlurEnabled },
-                        save = { settingsStore.saveColorOSBlurEnabled(it) },
-                    ),
-                ),
+            val effectRows = mutableListOf<View>()
+            effectRows += toggleRow(
+                titleRes = R.string.blur_toggle_title,
+                subtitleRes = R.string.blur_toggle_sub,
+                rowId = View.NO_ID,
+                read = { it.backdropBlurEnabled },
+                save = { settingsStore.saveBackdropBlurEnabled(it) },
             )
+            if (BlurBackendDialog.hasChoice()) {
+                effectRows += choiceRow(
+                    titleRes = R.string.blur_backend_title,
+                    subtitleRes = R.string.blur_backend_sub,
+                    valueOf = { getString(BlurBackendDialog.titleResOf(it.blurBackend)) },
+                    onClick = { anchor ->
+                        BlurBackendDialog.showSoftUi(anchor) { syncSettingsUi() }
+                    },
+                )
+            }
+            SoftUi.stack(content, SoftUi.card(this, *effectRows.toTypedArray()))
         }
 
         // ---------- 空格拖动 ----------

@@ -2,6 +2,7 @@ package com.copydeep.deepkey.ime
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.copydeep.deepkey.keyboard.style.BlurBackend
 import com.copydeep.deepkey.keyboard.style.ChineseLayout
 import com.copydeep.deepkey.keyboard.style.FeedbackSettings
 import com.copydeep.deepkey.keyboard.style.KeyboardLayoutMode
@@ -46,10 +47,11 @@ class KeyboardSettingsStore(context: Context) {
             KeyboardSettings.DEFAULT_PINYIN_CORRECTION_ENABLED,
         ),
         trackpadDragMode = loadTrackpadDragMode(),
-        colorOSBlurEnabled = loadBoolean(
-            KEY_COLOROS_BLUR_ENABLED,
-            KeyboardSettings.DEFAULT_COLOROS_BLUR_ENABLED,
+        backdropBlurEnabled = loadBoolean(
+            KEY_BACKDROP_BLUR_ENABLED,
+            KeyboardSettings.DEFAULT_BACKDROP_BLUR_ENABLED,
         ),
+        blurBackend = loadBlurBackend(),
         mixedEnglishEnabled = loadBoolean(
             KEY_MIXED_ENGLISH_ENABLED,
             KeyboardSettings.DEFAULT_MIXED_ENGLISH_ENABLED,
@@ -142,8 +144,13 @@ class KeyboardSettingsStore(context: Context) {
     fun saveTrackpadDragMode(mode: TrackpadDragMode) {
         preferences.edit().putString(KEY_TRACKPAD_DRAG_MODE, mode.name).apply()
     }
-    fun saveColorOSBlurEnabled(enabled: Boolean) {
-        saveBoolean(KEY_COLOROS_BLUR_ENABLED, enabled)
+
+    fun saveBackdropBlurEnabled(enabled: Boolean) {
+        saveBoolean(KEY_BACKDROP_BLUR_ENABLED, enabled)
+    }
+
+    fun saveBlurBackend(backend: BlurBackend) {
+        preferences.edit().putString(KEY_BLUR_BACKEND, backend.name).apply()
     }
     fun saveKeyboardLayoutMode(mode: KeyboardLayoutMode) {
         preferences.edit().putString(KEY_KEYBOARD_LAYOUT_MODE, mode.name).apply()
@@ -182,6 +189,11 @@ class KeyboardSettingsStore(context: Context) {
             runCatching { preferences.getString(KEY_QUICK_PASTE_STYLE, null) }.getOrNull(),
         )
 
+    private fun loadBlurBackend(): BlurBackend =
+        parseBlurBackend(
+            runCatching { preferences.getString(KEY_BLUR_BACKEND, null) }.getOrNull(),
+        )
+
     private fun loadOptionalFloat(key: String): Float? {
         if (!preferences.contains(key)) return null
         val value = runCatching { preferences.getFloat(key, Float.NaN) }.getOrDefault(Float.NaN)
@@ -216,12 +228,18 @@ class KeyboardSettingsStore(context: Context) {
         const val KEY_FUZZY_PINYIN_ENABLED = "fuzzy_pinyin_enabled"
         const val KEY_PINYIN_CORRECTION_ENABLED = "pinyin_correction_enabled"
         const val KEY_TRACKPAD_DRAG_MODE = "trackpad_drag_mode"
-        const val KEY_COLOROS_BLUR_ENABLED = "coloros_blur_enabled"
+        /** Historical key name kept so existing installs keep their blur preference. */
+        const val KEY_BACKDROP_BLUR_ENABLED = "coloros_blur_enabled"
+        const val KEY_BLUR_BACKEND = "blur_backend"
         const val KEY_KEYBOARD_LAYOUT_MODE = "keyboard_layout_mode"
         const val KEY_MIXED_ENGLISH_ENABLED = "mixed_english_enabled"
         internal fun parseTrackpadDragMode(stored: String?): TrackpadDragMode =
             TrackpadDragMode.entries.firstOrNull { it.name == stored }
                 ?: KeyboardSettings.DEFAULT_TRACKPAD_DRAG_MODE
+
+        internal fun parseBlurBackend(stored: String?): BlurBackend =
+            BlurBackend.entries.firstOrNull { it.name == stored }
+                ?: KeyboardSettings.DEFAULT_BLUR_BACKEND
         internal fun parseKeyboardLayoutMode(stored: String?): KeyboardLayoutMode =
             KeyboardLayoutMode.entries.firstOrNull { it.name == stored }
                 ?: KeyboardSettings.DEFAULT_KEYBOARD_LAYOUT_MODE
@@ -256,7 +274,8 @@ class KeyboardSettingsStore(context: Context) {
             KEY_FUZZY_PINYIN_ENABLED,
             KEY_PINYIN_CORRECTION_ENABLED,
             KEY_TRACKPAD_DRAG_MODE,
-            KEY_COLOROS_BLUR_ENABLED,
+            KEY_BACKDROP_BLUR_ENABLED,
+            KEY_BLUR_BACKEND,
             KEY_MIXED_ENGLISH_ENABLED,
         )
 

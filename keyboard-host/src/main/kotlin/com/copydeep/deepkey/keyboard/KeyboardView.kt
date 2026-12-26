@@ -675,29 +675,31 @@ class KeyboardView @JvmOverloads constructor(
         super.onWindowVisibilityChanged(visibility)
         if (visibility == View.VISIBLE) syncBackdrop()
     }
-    /** True while the ColorOS backdrop blur layer is attached to this view. */
+    /** True while a blur backdrop (ColorOS or native window blur) is attached to this view. */
     internal fun backdropActive(): Boolean = KeyboardBackdrop.isActive(this)
     /** Alpha for canvas backgrounds so an active blur stays visible underneath. */
     internal fun backdropBackgroundAlpha(): Int =
         if (backdropActive()) KeyboardBackdrop.SCRIM_ALPHA else 255
     /**
-     * Installs, refreshes or releases the blur layer behind the keyboard.
-     * A no-op on ROMs that do not expose the ColorOS private API.
+     * Installs, refreshes or releases the blur layer behind the keyboard
+     * according to [KeyboardSettings.backdropBlurEnabled] and
+     * [KeyboardSettings.blurBackend]. A no-op on ROMs without any blur API.
      */
     private fun syncBackdrop() {
-        if (!geometry.settings.colorOSBlurEnabled) {
-            KeyboardBackdrop.release(this)
-            return
-        }
-        KeyboardBackdrop.sync(this, theme)
+        val wasActive = backdropActive()
+        val active = KeyboardBackdrop.sync(this, theme, geometry.settings)
+        if (active != wasActive) invalidate()
     }
     fun setSettings(newSettings: KeyboardSettings) {
         val sanitized = newSettings.sanitized()
-        val blurToggled = geometry.settings.colorOSBlurEnabled != sanitized.colorOSBlurEnabled
+        val blurChanged =
+            geometry.settings.backdropBlurEnabled != sanitized.backdropBlurEnabled ||
+                geometry.settings.blurBackend != sanitized.blurBackend
         updateFeedbackSettings(sanitized)
+        val appearanceChanged = geometry.updateSettings(sanitized)
         // Attach or drop the blur layer immediately so the toggle feels instant.
-        if (blurToggled) syncBackdrop()
-        if (!geometry.updateSettings(sanitized)) return
+        if (blurChanged) syncBackdrop()
+        if (!appearanceChanged) return
         requestLayout()
         invalidate()
     }

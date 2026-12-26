@@ -17,7 +17,11 @@ internal data class SoftUiChoiceOption(
     val title: String,
     val subtitle: String?,
     val checked: Boolean,
+    /** Disabled options are dimmed and ignore taps. */
+    val enabled: Boolean = true,
 )
+
+private const val DISABLED_ALPHA = 0.38f
 
 internal object SoftUiChoicePanel {
 
@@ -49,10 +53,14 @@ internal object SoftUiChoicePanel {
                 )
                 val row = Row(ctx, option.title, mark, false)
                 row.subtitle(option.subtitle)
-                SoftUi.markPressable(row)
-                row.setOnClickListener {
-                    dismiss.run()
-                    onPick(index)
+                if (option.enabled) {
+                    SoftUi.markPressable(row)
+                    row.setOnClickListener {
+                        dismiss.run()
+                        onPick(index)
+                    }
+                } else {
+                    row.alpha = DISABLED_ALPHA
                 }
                 inner.addView(
                     row,

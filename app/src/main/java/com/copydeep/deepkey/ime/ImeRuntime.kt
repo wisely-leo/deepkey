@@ -37,6 +37,7 @@ import com.copydeep.deepkey.keyboard.pack.HostKeyboardPackRegistry
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
 import com.copydeep.deepkey.keyboard.style.QuickPasteStyle
 import com.copydeep.deepkey.keyboard.style.TrackpadDragMode
+import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
 import com.copydeep.deepkey.keyboard.tuning.KeyboardTuning
 import com.copydeep.deepkey.packs.enqwerty.EnInputDriver
@@ -381,7 +382,9 @@ internal class ImeRuntime(
             onFeedback = { event -> view.feedback(event) }
             onTouchableBoundsChanged = capsuleInsets::requestRelayoutIfIdle
         }
-        val container = ImeContainerLayout(service, view, capsuleView)
+        val container = ImeContainerLayout(service, view, capsuleView) {
+            isCapsulePresentationEnabled()
+        }
         capsuleInsets.attachViews(container, capsuleView)
         resources.ensurePredictor()
         view.setEmojiHistory(emojiHistory.sorted())
@@ -432,11 +435,11 @@ internal class ImeRuntime(
     /** True when quick-paste is on and shown as the floating capsule rather than the strip chip. */
     private fun isCapsulePresentationEnabled(): Boolean =
         currentSettings.clipboardCapsuleEnabled &&
-            currentSettings.quickPasteStyle == QuickPasteStyle.CAPSULE
+            KeyboardBackdrop.effectiveQuickPasteStyle(currentSettings) == QuickPasteStyle.CAPSULE
 
     /** Routes a fresh copy to the configured presenter: strip chip (fork) or floating capsule (upstream). */
     private fun onNewClipCaptured(text: String) {
-        when (currentSettings.quickPasteStyle) {
+        when (KeyboardBackdrop.effectiveQuickPasteStyle(currentSettings)) {
             QuickPasteStyle.CAPSULE -> capsuleInsets.onNewClip(text, currentView)
             QuickPasteStyle.CANDIDATE_STRIP -> clipboardPeek.onCopied(text)
         }
@@ -450,7 +453,7 @@ internal class ImeRuntime(
 
     private fun clipboardPeekEligible(): Boolean {
         if (!currentSettings.clipboardCapsuleEnabled ||
-            currentSettings.quickPasteStyle != QuickPasteStyle.CANDIDATE_STRIP
+            KeyboardBackdrop.effectiveQuickPasteStyle(currentSettings) != QuickPasteStyle.CANDIDATE_STRIP
         ) {
             return false
         }
@@ -819,7 +822,7 @@ internal class ImeRuntime(
             }
             clipboard.onCapsuleSettingChanged(settings.clipboardCapsuleEnabled)
             val useCapsule = settings.clipboardCapsuleEnabled &&
-                settings.quickPasteStyle == QuickPasteStyle.CAPSULE
+                KeyboardBackdrop.effectiveQuickPasteStyle(settings) == QuickPasteStyle.CAPSULE
             capsuleInsets.onSettingChanged(useCapsule)
             when {
                 !settings.clipboardCapsuleEnabled -> {

@@ -42,6 +42,18 @@ enum class QuickPasteStyle {
     CAPSULE,
 }
 
+/** Which system API paints the keyboard backdrop blur. */
+enum class BlurBackend {
+    /** Prefer the ColorOS private API when available, otherwise native window blur. */
+    AUTO,
+
+    /** ColorOS private `ViewRootManager` blur drawable (view-scoped bounds). */
+    COLOROS,
+
+    /** AOSP `Window.setBackgroundBlurRadius` (API 31+, region pinned to the keyboard view). */
+    NATIVE_WINDOW,
+}
+
 /** Simplified Chinese keyboard layout selected alongside English (mutually exclusive). */
 enum class ChineseLayout {
     QWERTY,
@@ -134,8 +146,10 @@ data class KeyboardSettings(
     val pinyinCorrectionEnabled: Boolean = DEFAULT_PINYIN_CORRECTION_ENABLED,
     /** Space-bar trackpad drag style (off by default). */
     val trackpadDragMode: TrackpadDragMode = DEFAULT_TRACKPAD_DRAG_MODE,
-    /** Whether the ColorOS-style glass blur sits behind the keyboard (default on). */
-    val colorOSBlurEnabled: Boolean = DEFAULT_COLOROS_BLUR_ENABLED,
+    /** Whether the glass blur sits behind the keyboard (default on). */
+    val backdropBlurEnabled: Boolean = DEFAULT_BACKDROP_BLUR_ENABLED,
+    /** Preferred backdrop blur implementation (default: automatic). */
+    val blurBackend: BlurBackend = DEFAULT_BLUR_BACKEND,
     /** Whether 26-key Chinese mixed short-English word candidates are enabled (default on). */
     val mixedEnglishEnabled: Boolean = DEFAULT_MIXED_ENGLISH_ENABLED,
 ) {
@@ -190,7 +204,8 @@ data class KeyboardSettings(
             pinyinCorrectionEnabled != DEFAULT_PINYIN_CORRECTION_ENABLED ||
             mixedEnglishEnabled != DEFAULT_MIXED_ENGLISH_ENABLED ||
             trackpadDragMode != DEFAULT_TRACKPAD_DRAG_MODE ||
-            colorOSBlurEnabled != DEFAULT_COLOROS_BLUR_ENABLED
+            backdropBlurEnabled != DEFAULT_BACKDROP_BLUR_ENABLED ||
+            blurBackend != DEFAULT_BLUR_BACKEND
 
     /** True when any feedback or feature toggle differs from its default. */
     fun hasCustomizedInteraction(): Boolean =
@@ -235,7 +250,8 @@ data class KeyboardSettings(
         const val DEFAULT_FUZZY_PINYIN_ENABLED = true
         const val DEFAULT_PINYIN_CORRECTION_ENABLED = true
         const val DEFAULT_MIXED_ENGLISH_ENABLED = true
-        const val DEFAULT_COLOROS_BLUR_ENABLED = true
+        const val DEFAULT_BACKDROP_BLUR_ENABLED = true
+        val DEFAULT_BLUR_BACKEND = BlurBackend.AUTO
         val DEFAULT_TRACKPAD_DRAG_MODE = TrackpadDragMode.NONE
         val DEFAULT_KEYBOARD_LAYOUT_MODE = KeyboardLayoutMode.STANDARD
 

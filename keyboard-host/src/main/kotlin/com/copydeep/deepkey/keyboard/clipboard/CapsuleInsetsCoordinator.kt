@@ -46,6 +46,8 @@ class CapsuleInsetsCoordinator(
     private var imeContainer: ImeContainerLayout? = null
     private var capsuleView: ClipboardCapsuleView? = null
     private var displayTarget: CapsuleDisplayTarget? = null
+    /** Last capsule-hosting state handed to [onSettingChanged]. */
+    private var capsuleHosted = true
     private val insetsLocation = IntArray(2)
     private val capsuleRect = Rect()
 
@@ -128,6 +130,12 @@ class CapsuleInsetsCoordinator(
 
     fun onSettingChanged(enabled: Boolean) {
         if (!enabled) hide()
+        if (capsuleHosted != enabled) {
+            // The header band appears/disappears with the capsule presentation,
+            // so the container has to re-measure and the IME window resizes.
+            capsuleHosted = enabled
+            displayTarget?.requestRelayoutIfIdle()
+        }
     }
 
     fun hide() {

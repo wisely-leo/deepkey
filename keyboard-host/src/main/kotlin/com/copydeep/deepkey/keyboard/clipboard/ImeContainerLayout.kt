@@ -11,6 +11,11 @@ import kotlin.math.min
  * [keyboardView] for [capsuleView] without shifting the keyboard's internal
  * `y = 0` coordinate system.
  *
+ * The band only exists while the floating capsule presentation is in use
+ * ([capsuleHosted]); when the quick-paste chip lives in the candidate strip
+ * (or the AOSP window blur needs a window that is exactly the keyboard) the
+ * band collapses to zero and the container is just the keyboard.
+ *
  * Keeps `clipChildren = true` so the keyboard canvas's `drawColor(...)` stays
  * strictly inside [keyboardView]'s bounds and never paints the transparent
  * header band above it.
@@ -20,6 +25,8 @@ class ImeContainerLayout(
     context: Context,
     private val keyboardSurface: CapsuleHostSurface,
     val capsuleView: ClipboardCapsuleView,
+    /** Whether the floating capsule can be shown in the header band right now. */
+    private val capsuleHosted: () -> Boolean = { true },
 ) : ViewGroup(context) {
 
     val keyboardView: View get() = keyboardSurface.surfaceView
@@ -47,7 +54,7 @@ class ImeContainerLayout(
         val kbWidth = keyboardView.measuredWidth
         val kbHeight = keyboardView.measuredHeight
         val metrics = keyboardSurface.currentMetrics
-        val desiredHeader = capsuleView.desiredHeaderHeightPx(metrics)
+        val desiredHeader = if (capsuleHosted()) capsuleView.desiredHeaderHeightPx(metrics) else 0
         bottomOverlapPx = capsuleView.desiredBottomOverlapPx(metrics)
         val heightMode = MeasureSpec.getMode(heightMeasureSpec)
         val heightSpecSize = MeasureSpec.getSize(heightMeasureSpec)

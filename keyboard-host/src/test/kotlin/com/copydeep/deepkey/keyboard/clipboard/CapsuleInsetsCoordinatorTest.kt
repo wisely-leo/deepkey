@@ -166,6 +166,8 @@ class CapsuleInsetsCoordinatorTest {
         settingEnabled = false
         coordinator.onSettingChanged(enabled = false)
         assertEquals(1, target.hideCount)
+        // Collapsing the capsule header band asks the container for a new layout.
+        assertEquals(1, target.relayoutRequests)
 
         coordinator.syncVisibility(surface, animate = true)
         assertEquals(2, target.hideCount)
