@@ -21,6 +21,7 @@ A minimalist, offline native Android Input Method Editor (IME), forked from [Cop
 |---|---|
 | **Version** | `v1.4.1.6` (versionCode `18`) |
 | **Upstream baseline** | [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey) `v1.4.1` |
+| **Version scheme** | First three segments are the upstream version; the rest is the fork version built on that upstream version (excluding upstream minor versions), e.g. `1.4.1.6` = upstream `1.4.1` + fork `6` |
 | **Package** | `com.copydeep.deepkey` |
 | **Android Support** | Android 9+ (`minSdk 28` / `targetSdk 36`) |
 | **ABI** | `arm64-v8a` (64-bit slab phones) |

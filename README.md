@@ -21,6 +21,7 @@
 |---|---|
 | **当前版本** | `v1.4.1.6`（versionCode `18`） |
 | **上游基线** | [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey) `v1.4.1` |
+| **版本号说明** | 前三位为上游版本号，后续为当前 fork 基于上游版本号的 fork 版本号（不含上游小版本号），如 `1.4.1.6` = 上游 `1.4.1` + fork `6` |
 | **包名** | `com.copydeep.deepkey` |
 | **系统支持** | Android 9+（`minSdk 28` / `targetSdk 36`） |
 | **架构支持** | `arm64-v8a`（现代 64 位直板手机） |
