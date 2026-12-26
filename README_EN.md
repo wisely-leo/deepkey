@@ -15,15 +15,18 @@
   <a href="README.md">简体中文</a> · <b>English</b>
 </p>
 
-A minimalist, 100% offline native Android Input Method Editor (IME) modeled on the classic **iOS 18 flat** style. Built with pure Kotlin and Android Views on a single custom `Canvas` — no Jetpack Compose, no internet permission, designed for standard slab phones.
+A minimalist, offline native Android Input Method Editor (IME), forked from [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey) v1.4.1. The keyboard keeps the classic **iOS 18 flat** style as its visual and interaction baseline, built with pure Kotlin and Android Views on a single custom `Canvas` — no Jetpack Compose; the app UI is rebuilt on vendored SoftUi and adds fork-specific features such as fullscreen layout, quick paste, and synthesized key sounds. Designed for standard slab phones.
 
 | Item | Details |
 |---|---|
-| **Version** | `v1.4.1` |
+| **Version** | `v1.4.1.6` (versionCode `18`) |
+| **Upstream baseline** | [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey) `v1.4.1` |
 | **Package** | `com.copydeep.deepkey` |
 | **Android Support** | Android 9+ (`minSdk 28` / `targetSdk 36`) |
 | **ABI** | `arm64-v8a` (64-bit slab phones) |
 | **License** | [GNU GPL v3.0](LICENSE) |
+
+> This repository is a personal third-party fork: the keyboard and input engine follow upstream, while the app UI and interactions are customized here; releases and issue reports should target this fork.
 
 ---
 
@@ -39,8 +42,9 @@ A minimalist, 100% offline native Android Input Method Editor (IME) modeled on t
 
 ## Highlights
 
-### 100% Offline Privacy
-- **Zero network access**: no `INTERNET` permission; all input engines, local learning, and clipboard history run and stay entirely on-device.
+### Privacy & Offline
+- **Input data stays on-device**: all input engines, local learning, and clipboard history run and stay entirely on-device; apart from the manual **About → Check for Updates** request to the GitHub Releases API, the app makes no network requests and collects or uploads no input data, with no telemetry or ads.
+- **Network only for update checks**: the `INTERNET` permission is requested for the fork's **Check for Updates** feature, which only reads release metadata from this repository and never uploads input content in the background.
 - **No cloud backup or transfer**: cloud backup and device-transfer extraction are disabled; password and incognito fields automatically opt out of learning and sensitive clipboard capture.
 - **Transparent local data**: inspect and clear English/Chinese dictionaries, emoji, kaomoji, and clipboard data individually or all at once in **Personal Data**.
 
@@ -56,15 +60,23 @@ A minimalist, 100% offline native Android Input Method Editor (IME) modeled on t
 - **Emoji, Kaomoji & Local Clipboard**: full-page Unicode 17.0 emoji picker (filtered by system glyph support) and kaomoji strip; two-tab Favorites / Recent clipboard with full-text reader, inline delete confirmation, and a floating quick-paste capsule above the keyboard (automatically hidden in password fields).
 - **Dedicated Settings**: independent EN/ZH app UI language, keyboard layout selector, sound/haptic/quick-paste/fuzzy-pinyin/pinyin-correction/mixed-English toggles, live portrait key-height, portrait/landscape bottom-spacing, and font-size sliders, and offline open-source licenses.
 
+### Fork Additions
+- **SoftUi app UI**: Home, Keyboard Settings, Personal Data, and Open Source Licenses are built programmatically with vendored SoftUi v1.3.26 (UI layer only, GPL-3.0); dialogs use SoftUi panels with a unified back stack, system default Activity transitions are disabled, and Home supports a custom wallpaper with glass cards.
+- **Fullscreen 26-key layout**: optional **Fullscreen** layout extends the bottom bare Globe / Hide-keyboard icons into the system navigation bar; Emoji and Clipboard full pages gain bottom Globe / Hide-keyboard icons; portrait and landscape bottom spacing are adjustable independently.
+- **Clipboard quick paste**: choose between **Candidate bar** (shown for 15 seconds after copying, dismissed on typing) and **Floating capsule**, sharing the same paste state machine and automatically hidden in password fields.
+- **Spacebar cursor drag**: **Off / Move real caret / Preview caret** modes; Preview shows a following caret and commits on release, including while a selection exists.
+- **Parameterized synthesized key sounds**: click / delete / modifier tones are generated in code from damped-sine parameters (no bundled audio assets), preloaded through SoundPool at 25% volume and falling back to system key sounds when not ready; Emoji cells / Back / Category taps use click, Delete (including repeat) uses Delete, and the bottom bare icon keys are silent.
+- **Update check**: manually check this fork's GitHub Releases, show release notes, and open the download page.
+
 ---
 
 ## Installation & Setup
 
-1. Download the latest APK (`deepkey-v1.4.1-arm64-v8a-release.apk`) from [Releases](https://github.com/CopyDeep/deepkey/releases).
+1. Download the latest APK (`DeepKey-1.4.1.6.apk`) from [Releases](https://github.com/wisely-leo/deepkey/releases); the upstream release is available at [CopyDeep/deepkey Releases](https://github.com/CopyDeep/deepkey/releases).
 2. Open **DeepKey**, tap **Enable Keyboard** in Android Settings, and select DeepKey in the input method picker.
 3. Optional `adb` install (`--no-streaming` is required on some OEM ROMs such as ColorOS):
    ```bash
-   adb install --no-streaming -r deepkey-v1.4.1-arm64-v8a-release.apk
+   adb install --no-streaming -r DeepKey-1.4.1.6.apk
    adb shell ime enable com.copydeep.deepkey/.ime.DeepKeyService
    adb shell ime set com.copydeep.deepkey/.ime.DeepKeyService
    ```
@@ -75,7 +87,7 @@ A minimalist, 100% offline native Android Input Method Editor (IME) modeled on t
 
 ### Requirements
 - JDK 25 (Java 17 bytecode target), Android SDK (`compileSdk 37`, `build-tools 36.0.0`).
-- Prebuilt `libdeepkey_rime.so` and `rime-ice-prebuilt.zip` are included; standard builds need no NDK/CMake.
+- Prebuilt `libdeepkey_rime.so` and `rime-ice-prebuilt.zip` are included; standard builds need no NDK/CMake; SoftUi is vendored as source with no extra dependencies.
 
 ### Build & Test
 ```bash
@@ -108,5 +120,6 @@ python tools/build_apk.py release
 ## License & Disclaimer
 
 - Source code is licensed under the **GNU General Public License v3.0**; see [LICENSE](LICENSE).
+- This repository is a third-party fork of [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey); upstream copyright belongs to its original authors. Fork additions and modifications are also released under GPL-3.0, and the vendored SoftUi (UI layer only) is licensed under GPL-3.0.
 - Full third-party attributions are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and viewable offline in **About → Open Source Licenses**.
-- **Disclaimer**: DeepKey is an independent open-source project and is not affiliated with, authorized, or endorsed by Apple Inc. No proprietary Apple fonts, sounds, images, or code are bundled; all fonts, emoji glyphs, and key sounds are provided by the host Android system.
+- **Disclaimer**: DeepKey is an independent open-source implementation and is not affiliated with, authorized, or endorsed by the upstream authors or Apple Inc. No proprietary Apple fonts, sounds, images, or code are bundled; fonts and emoji glyphs are provided by the host Android system, and key sounds are synthesized in code without Apple audio files.

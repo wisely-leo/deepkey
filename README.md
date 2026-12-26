@@ -15,15 +15,18 @@
   <b>简体中文</b> · <a href="README_EN.md">English</a>
 </p>
 
-面向 Android 的极简、完全离线原生输入法（IME）。以 **iOS 18 经典扁平风格** 为视觉与交互基线，纯 Kotlin + Android Views 单 `Canvas` 自绘实现，无 Compose，无任何联网权限，仅面向常规直板手机。
+面向 Android 的极简、离线原生输入法（IME），基于 [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey) v1.4.1 的 fork。键盘延续 **iOS 18 经典扁平风格** 为视觉与交互基线，纯 Kotlin + Android Views 单 `Canvas` 自绘实现，无 Compose；应用界面改用内嵌 SoftUi，并加入全面屏布局、快捷粘贴、合成按键音等 fork 定制能力，仅面向常规直板手机。
 
 | 项目 | 说明 |
 |---|---|
-| **当前版本** | `v1.4.1` |
+| **当前版本** | `v1.4.1.6`（versionCode `18`） |
+| **上游基线** | [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey) `v1.4.1` |
 | **包名** | `com.copydeep.deepkey` |
 | **系统支持** | Android 9+（`minSdk 28` / `targetSdk 36`） |
 | **架构支持** | `arm64-v8a`（现代 64 位直板手机） |
 | **开源协议** | [GNU GPL v3.0](LICENSE) |
+
+> 本仓库是面向个人使用的第三方 fork：键盘与输入引擎跟随上游，应用界面与交互在本仓库定制；Releases 与问题反馈均以本 fork 为准。
 
 ---
 
@@ -39,8 +42,9 @@
 
 ## 核心特性
 
-### 隐私与完全离线
-- **零联网权限**：不申请 `INTERNET` 权限，全部输入引擎、词频学习与剪切板记录仅在本机运行和保存。
+### 隐私与离线
+- **输入数据不离开本机**：输入引擎、词频学习与剪切板记录仅在本机运行和保存；除「关于 → 检查更新」手动访问 GitHub Releases API 外，应用不发起网络请求，不收集、不上传任何输入数据，无遥测与广告。
+- **联网仅用于检查更新**：为 fork 新增的「检查更新」申请 `INTERNET` 权限，仅读取本仓库已发布版本的元数据，不会后台上传输入内容。
 - **禁止云备份与换机迁移**：全局关闭系统备份与数据迁移，密码及无痕输入框自动跳过个性化学习与敏感剪切板记录。
 - **本地数据透明可控**：「本地数据」页集中展示英/中词库、表情、颜文字与剪切板记录，支持分项清除或一键重置。
 
@@ -56,15 +60,23 @@
 - **表情、颜文字与本地剪切板**：内置 Unicode 17.0 基础 Emoji 整页（按系统字体动态过滤）与常用颜文字条；本地剪切板支持「收藏 / 最近」双页卡片、全文查看、底栏原地确认删除以及复制后键盘顶边悬浮胶囊一键快捷粘贴（密码框自动隐藏）。
 - **独立设置中心**：支持应用界面中/英切换、键盘布局选择、声音/触感/快捷粘贴/模糊拼音/拼音纠错/英文短词候选独立开关、竖屏按键高度、横竖屏底部留白与字号实时调节，以及完整离线开源协议阅读。
 
+### Fork 定制
+- **SoftUi 应用界面**：主页、键盘设置、本地数据与开源许可改用内嵌 SoftUi v1.3.26（仅 UI 层，GPL-3.0）程序化视图构建；弹层统一为 SoftUi 面板并接入统一返回栈，关闭系统默认 Activity 转场；主页支持自选壁纸与毛玻璃卡片。
+- **全面屏 26 键布局**：可选「全面屏布局」，底部地球 / 收起键盘裸图标延伸至系统导航栏；表情与剪贴板全页补齐底部地球 / 收起键盘键；竖屏、横屏底部留白独立调节。
+- **剪贴板快捷粘贴**：支持「候选栏」（复制后显示 15 秒、打字消失）与「悬浮胶囊」两种样式，共用同一套粘贴状态机，密码输入框自动隐藏。
+- **空格拖动光标**：提供「关闭 / 直接移动真实光标 / 预览光标」三种拖动方式，预览模式下松手落位，并支持选区状态下拖动预览。
+- **参数化合成按键音**：click / delete / modifier 三音色改为代码按阻尼正弦参数合成（不含内置音频素材），以 25% 音量经 SoundPool 预加载，未就绪时回退系统按键音；表情页格子 / 返回 / 分类点按为 click 音效，删除键及其连删为 Delete 音效，全面屏底部裸图标按键静音。
+- **检查更新**：手动检查本 fork 的 GitHub Releases，展示新版本更新说明并可跳转下载页。
+
 ---
 
 ## 安装与启用
 
-1. 前往 [Releases](https://github.com/CopyDeep/deepkey/releases) 下载最新安装包（`deepkey-v1.4.1-arm64-v8a-release.apk`）。
+1. 前往 [Releases](https://github.com/wisely-leo/deepkey/releases) 下载最新安装包（`DeepKey-1.4.1.6.apk`）；上游原版见 [CopyDeep/deepkey Releases](https://github.com/CopyDeep/deepkey/releases)。
 2. 安装后打开 **DeepKey**，点击 **启用键盘** 在系统设置中勾选 DeepKey，并在输入法切换器中设为当前输入法。
 3. 可选使用 `adb` 安装（部分 ROM 如 ColorOS 需加 `--no-streaming`）：
    ```bash
-   adb install --no-streaming -r deepkey-v1.4.1-arm64-v8a-release.apk
+   adb install --no-streaming -r DeepKey-1.4.1.6.apk
    adb shell ime enable com.copydeep.deepkey/.ime.DeepKeyService
    adb shell ime set com.copydeep.deepkey/.ime.DeepKeyService
    ```
@@ -75,7 +87,7 @@
 
 ### 环境要求
 - JDK 25（字节码编译目标 Java 17），Android SDK（`compileSdk 37`，`build-tools 36.0.0`）。
-- 仓库已内置预编译的 `libdeepkey_rime.so` 与 `rime-ice-prebuilt.zip`，常规构建无需 NDK / CMake。
+- 仓库已内置预编译的 `libdeepkey_rime.so` 与 `rime-ice-prebuilt.zip`，常规构建无需 NDK / CMake；SoftUi 以源码形式内嵌，无额外依赖。
 
 ### 构建与测试
 ```bash
@@ -108,5 +120,6 @@ python tools/build_apk.py release
 ## 开源许可与免责声明
 
 - 本项目源代码基于 **GNU General Public License v3.0** 开源，完整文本见 [LICENSE](LICENSE)。
+- 本仓库是基于 [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey) 的第三方 fork，上游版权归原作者所有；fork 新增与修改部分同样以 GPL-3.0 发布，内嵌的 SoftUi（仅 UI 层）亦以 GPL-3.0 授权。
 - 全部第三方开源组件、词库与数据来源的完整署名与协议见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 及应用内「关于 → 开源许可」。
-- **免责声明**：DeepKey 为独立的开源实现，与 Apple Inc. 无任何隶属、授权或背书关系。应用不包含任何 Apple 专有字体、音效、图片或代码资源；全部字体、Emoji 字形与按键音效均由设备系统提供。
+- **免责声明**：DeepKey 为独立的开源实现，与上游作者及 Apple Inc. 均无任何隶属、授权或背书关系。应用不包含任何 Apple 专有字体、音效、图片或代码资源；字体与 Emoji 字形由设备系统提供，按键音由代码合成且不含 Apple 原始音频文件。
