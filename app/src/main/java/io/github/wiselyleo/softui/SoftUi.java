@@ -1036,6 +1036,31 @@ public final class SoftUi {
         return SoftUiDialogs.infoDialog(anchor, title, subtitle, content, closeText,
                 actionText, actionColor, onAction);
     }
+    /** 把 Markdown（GitHub README / Release 更新日志风格）渲染为 SoftUi 主题风格的纵向视图。 */
+    public static View markdownView(Context c, String markdown) {
+        return SoftUiMarkdown.render(c, markdown);
+    }
+    /** Markdown 对话框：标题 + 渲染后的 Markdown 内容（官方滚动区）+ 单关闭按钮。 */
+    public static PanelHandle markdownDialog(View anchor, String title, String markdown,
+                                             String closeText) {
+        return SoftUiDialogs.markdownDialog(anchor, title, null, markdown, closeText,
+                null, 0, null);
+    }
+    /** Markdown 对话框：标题 + 副标题 + 渲染后的 Markdown 内容，可带主操作按钮。 */
+    public static PanelHandle markdownDialog(View anchor, String title, String subtitle,
+                                             String markdown, String closeText,
+                                             String actionText, Runnable onAction) {
+        return SoftUiDialogs.markdownDialog(anchor, title, subtitle, markdown, closeText,
+                actionText, 0, onAction);
+    }
+    /** 同 {@link #markdownDialog(View, String, String, String, String, String, Runnable)}，actionColor 非 0 时主按钮使用危险操作样式。 */
+    public static PanelHandle markdownDialog(View anchor, String title, String subtitle,
+                                             String markdown, String closeText,
+                                             String actionText, int actionColor,
+                                             Runnable onAction) {
+        return SoftUiDialogs.markdownDialog(anchor, title, subtitle, markdown, closeText,
+                actionText, actionColor, onAction);
+    }
     public static PanelHandle confirm(View anchor, String title, String message,
                                       String okText, String cancelText,
                                       ConfirmCb onConfirm) {

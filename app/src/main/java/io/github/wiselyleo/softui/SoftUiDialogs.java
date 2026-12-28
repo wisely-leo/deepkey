@@ -215,6 +215,18 @@ final class SoftUiDialogs {
             }
         });
     }
+    /** Markdown 对话框：渲染 Markdown 后走官方自定义内容对话框（滚动区自动裁剪 / 限高）。 */
+    public static PanelHandle markdownDialog(View anchor, String title, String subtitle,
+                                             String markdown, String closeText,
+                                             String actionText, int actionColor,
+                                             final Runnable onAction) {
+        if (anchor == null) return null;
+        View content = SoftUiMarkdown.render(anchor.getContext(), markdown);
+        try { content.setTag(SoftUi.TAG_DIALOG_MESSAGE, Boolean.TRUE); }
+        catch (Throwable ignored) {}
+        return infoDialog(anchor, title, subtitle, content, closeText, actionText,
+                actionColor, onAction);
+    }
     public static PanelHandle confirm(View anchor, String title, String message,
                                       String okText, String cancelText,
                                       final ConfirmCb onConfirm) {

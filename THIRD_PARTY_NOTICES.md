@@ -17,7 +17,7 @@ DeepKey embeds the UI layer of [SoftUi](https://github.com/wisely-leo/SoftUi) as
 
 | Component | Version / Pin | License | License File |
 |---|---|---|---|
-| [SoftUi](https://github.com/wisely-leo/SoftUi) | v1.3.27 (vendored source, UI layer only) | GPL-3.0-or-later | `app/src/main/assets/licenses/softui-GPL-3.0.txt` |
+| [SoftUi](https://github.com/wisely-leo/SoftUi) | v1.3.28 (vendored source, UI layer only) | GPL-3.0-or-later | `app/src/main/assets/licenses/softui-GPL-3.0.txt` |
 
 ## Native Chinese Input Engine
 
