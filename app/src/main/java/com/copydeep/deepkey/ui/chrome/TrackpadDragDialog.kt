@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import com.copydeep.deepkey.R
 import com.copydeep.deepkey.ime.KeyboardSettingsStore
 import com.copydeep.deepkey.keyboard.style.TrackpadDragMode
+import io.github.wiselyleo.softui.SoftUi
 
 /**
  * Single-select sheet for the space-bar trackpad drag style. The two drag
@@ -49,18 +50,19 @@ internal object TrackpadDragDialog {
         val context = anchor.context
         val store = KeyboardSettingsStore(context)
         val current = store.load().trackpadDragMode
-        SoftUiChoicePanel.show(
-            anchor = anchor,
-            title = context.getString(R.string.trackpad_drag_title),
-            subtitle = context.getString(R.string.trackpad_drag_dialog_sub),
-            options = OPTIONS.map { option ->
-                SoftUiChoiceOption(
-                    title = context.getString(option.titleRes),
-                    subtitle = context.getString(option.subtitleRes),
-                    checked = option.mode == current,
+        val checked = OPTIONS.indexOfFirst { it.mode == current }
+        SoftUi.singleChoiceDialog(
+            anchor,
+            context.getString(R.string.trackpad_drag_title),
+            context.getString(R.string.trackpad_drag_dialog_sub),
+            OPTIONS.map { option ->
+                SoftUi.ChoiceOption(
+                    context.getString(option.titleRes),
+                    context.getString(option.subtitleRes),
                 )
-            },
-            onPick = { index ->
+            }.toTypedArray(),
+            checked,
+            SoftUi.IntCb { index ->
                 store.saveTrackpadDragMode(OPTIONS[index].mode)
                 onChanged?.invoke()
             },

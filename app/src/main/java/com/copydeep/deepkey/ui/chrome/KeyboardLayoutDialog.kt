@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import com.copydeep.deepkey.R
 import com.copydeep.deepkey.ime.KeyboardSettingsStore
 import com.copydeep.deepkey.keyboard.style.KeyboardLayoutMode
+import io.github.wiselyleo.softui.SoftUi
 
 /**
  * Single-select sheet for the 26-key keyboard layout style. [STANDARD] keeps
@@ -45,18 +46,19 @@ internal object KeyboardLayoutDialog {
         val context = anchor.context
         val store = KeyboardSettingsStore(context)
         val current = store.load().keyboardLayoutMode
-        SoftUiChoicePanel.show(
-            anchor = anchor,
-            title = context.getString(R.string.keyboard_layout_title),
-            subtitle = context.getString(R.string.keyboard_layout_dialog_sub),
-            options = OPTIONS.map { option ->
-                SoftUiChoiceOption(
-                    title = context.getString(option.titleRes),
-                    subtitle = context.getString(option.subtitleRes),
-                    checked = option.mode == current,
+        val checked = OPTIONS.indexOfFirst { it.mode == current }
+        SoftUi.singleChoiceDialog(
+            anchor,
+            context.getString(R.string.keyboard_layout_title),
+            context.getString(R.string.keyboard_layout_dialog_sub),
+            OPTIONS.map { option ->
+                SoftUi.ChoiceOption(
+                    context.getString(option.titleRes),
+                    context.getString(option.subtitleRes),
                 )
-            },
-            onPick = { index ->
+            }.toTypedArray(),
+            checked,
+            SoftUi.IntCb { index ->
                 store.saveKeyboardLayoutMode(OPTIONS[index].mode)
                 onChanged?.invoke()
             },

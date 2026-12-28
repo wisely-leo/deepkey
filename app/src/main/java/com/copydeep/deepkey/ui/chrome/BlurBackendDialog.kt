@@ -6,6 +6,7 @@ import com.copydeep.deepkey.R
 import com.copydeep.deepkey.ime.KeyboardSettingsStore
 import com.copydeep.deepkey.keyboard.style.BlurBackend
 import com.copydeep.deepkey.keyboard.theme.KeyboardBackdrop
+import io.github.wiselyleo.softui.SoftUi
 
 /**
  * Single-select sheet for the blur implementation behind the keyboard.
@@ -64,18 +65,19 @@ internal object BlurBackendDialog {
         val store = KeyboardSettingsStore(context)
         val current = store.load().blurBackend
         val choices = options()
-        SoftUiChoicePanel.show(
-            anchor = anchor,
-            title = context.getString(R.string.blur_backend_title),
-            subtitle = context.getString(R.string.blur_backend_dialog_sub),
-            options = choices.map { option ->
-                SoftUiChoiceOption(
-                    title = context.getString(option.titleRes),
-                    subtitle = context.getString(option.subtitleRes),
-                    checked = option.backend == current,
+        val checked = choices.indexOfFirst { it.backend == current }
+        SoftUi.singleChoiceDialog(
+            anchor,
+            context.getString(R.string.blur_backend_title),
+            context.getString(R.string.blur_backend_dialog_sub),
+            choices.map { option ->
+                SoftUi.ChoiceOption(
+                    context.getString(option.titleRes),
+                    context.getString(option.subtitleRes),
                 )
-            },
-            onPick = { index ->
+            }.toTypedArray(),
+            checked,
+            SoftUi.IntCb { index ->
                 store.saveBlurBackend(choices[index].backend)
                 onChanged?.invoke()
             },
