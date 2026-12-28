@@ -279,6 +279,14 @@ data class AnimationTuning(
     /** Floating quick-paste clipboard capsule fade-in and fade-out durations. */
     val clipboardCapsuleFadeInMs: Long = 140L,
     val clipboardCapsuleFadeOutMs: Long = 110L,
+    /**
+     * Spacebar keyboard-name switch hint phases: hold (`750ms`) + fade-out (`200ms`),
+     * blank pause (`50ms`), then normal label fade-in + T9 cap split (`200ms`).
+     */
+    val spaceHintHoldMs: Long = 750L,
+    val spaceHintFadeOutMs: Long = 200L,
+    val spaceHintGapMs: Long = 50L,
+    val spaceHintFadeInMs: Long = 200L,
 )
 
 /**
@@ -305,6 +313,18 @@ data class TypographyTuning(
     val pipeStrokeRatio: Float = 0.075f,
     /** Scale applied to the kaomoji key face (`^_^`) relative to specialFontSizePx. */
     val kaomojiSizeRatio: Float = 0.85f,
+    /**
+     * Scale applied to the transient Space-key keyboard-name switch hint
+     * (`English (US)` / `简体拼音`) relative to function-key font size
+     * (measured on iOS 18.7.8: `15pt` hint vs `16pt` function labels).
+     */
+    val spaceHintSizeRatio: Float = 15f / 16f,
+    /**
+     * Uniform ink-to-ink horizontal gap (as a fraction of font size) between
+     * glyphs on multi-punctuation cycle keys (e.g. T9 `,。?!` / `.,:`),
+     * matching iOS 18's even spacing despite full-width CJK `。` side bearings.
+     */
+    val t9PunctInkGapRatio: Float = 0.22f,
 )
 
 /** Service-level input context sizes and lifecycle timing. */

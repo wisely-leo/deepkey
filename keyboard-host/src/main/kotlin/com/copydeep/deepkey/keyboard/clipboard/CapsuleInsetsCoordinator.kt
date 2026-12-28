@@ -55,7 +55,7 @@ class CapsuleInsetsCoordinator(
         imeContainer = container
         capsuleView = capsule
         displayTarget = object : CapsuleDisplayTarget {
-            override val headerHeightPx: Int get() = container.headerHeightPx
+            override val headerHeightPx: Int get() = container.resolvedHeaderHeightPx
 
             override fun requestRelayoutIfIdle() {
                 if (!container.isInLayout) {

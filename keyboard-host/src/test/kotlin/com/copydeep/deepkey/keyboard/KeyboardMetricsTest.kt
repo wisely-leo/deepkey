@@ -221,6 +221,11 @@ class KeyboardMetricsTest {
         assertTrue(zeroHeightLandscape.heightCapFactor > 0f)
         assertTrue(zeroHeightLandscape.keyHeightPx > 0f)
 
+        // Clipboard capsule appearance scales cleanly from visualPtPx.
+        val capsule = shortPortrait.appearance.clipboardCapsule
+        assertEquals(108f * shortPortrait.appearance.visualPtPx, capsule.minWidthPx, 0.01f)
+        assertEquals(34f * shortPortrait.appearance.visualPtPx, capsule.closeWidthPx, 0.01f)
+
         // Unsanitized NaN/Infinity settings must not throw in hasCustomizedAppearance.
         val corrupted = com.copydeep.deepkey.keyboard.style.KeyboardSettings(
             portraitBottomAreaPt = Float.NaN,
@@ -450,16 +455,18 @@ class KeyboardMetricsTest {
     }
 
     @Test
-    fun landscapeHeightCapBudgetCountsTheNavigationBarStripOnlyForButtonNavigation() {
+    fun landscapeHeightCapBudgetCountsTheNavigationBarStripForBothModes() {
         fun landscape(
             insetPx: Int = 0,
             buttonNavigation: Boolean = false,
+            displayWidthPx: Int = 2800,
+            displayHeightPx: Int = 1272,
         ): KeyboardMetrics = KeyboardMetrics.compute(
             KeyboardEnvironment.synthetic(
-                windowWidthPx = 2800,
+                windowWidthPx = displayWidthPx,
                 density = 3.5f,
-                displayWidthPx = 2800,
-                displayHeightPx = 1272,
+                displayWidthPx = displayWidthPx,
+                displayHeightPx = displayHeightPx,
                 landscape = true,
                 isButtonNavigation = buttonNavigation,
                 navigationBarBottomInsetPx = insetPx,
@@ -488,6 +495,23 @@ class KeyboardMetricsTest {
             1272f * AdaptivePolicy.MAX_LANDSCAPE_KEYBOARD_HEIGHT_RATIO,
             tall.totalHeightPx.toFloat(),
             1.5f,
+        )
+
+        // Gesture navigation boundary: when standard height capping already
+        // shrinks defaultBottom below insetPx (even though insetPx <= rawBottomPx),
+        // the capped window must still stay within the 50% height budget.
+        val compactBase = landscape(displayWidthPx = 1920, displayHeightPx = 1080)
+        val compactMax = 1080f * AdaptivePolicy.MAX_LANDSCAPE_KEYBOARD_HEIGHT_RATIO
+        val boundaryInset = (compactBase.bottomAreaHeightPx + 4f).toInt()
+        val compactGesture = landscape(
+            insetPx = boundaryInset,
+            displayWidthPx = 1920,
+            displayHeightPx = 1080,
+        )
+        assertEquals(0, compactGesture.bottomExtensionPx)
+        assertTrue(
+            "gesture window ${compactGesture.totalHeightPx} must not exceed 50% cap $compactMax",
+            compactGesture.totalHeightPx <= compactMax + 1f,
         )
 
         // 3-button navigation: the strip is appended below the keys and taken

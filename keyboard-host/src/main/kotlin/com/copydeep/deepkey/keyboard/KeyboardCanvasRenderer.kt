@@ -47,8 +47,8 @@ internal class KeyboardCanvasRenderer(
         val stripTop = view.candidateStripTopPx
         val stripHeight = view.candidateStripHeightPx
         val stripContentAlpha = 1f - view.trackpadFadeProgress.coerceIn(0f, 1f)
-        val extension = view.activePackExtension
-        extension?.drawAboveStrip(canvas, metrics, theme, stripContentAlpha)
+        val renderFacet = view.activeRenderFacet
+        renderFacet?.drawAboveStrip(canvas, metrics, theme, stripContentAlpha)
 
         if (view.candidates.chinesePanelExpanded &&
             view.candidateLayouts.isPanelStrip(view.suggestionBarVisible, view.stripMode) &&
@@ -59,7 +59,7 @@ internal class KeyboardCanvasRenderer(
             if (view.suggestionBarVisible && stripHeight > 0f) {
                 drawCandidateStrip(canvas, metrics, theme, stripTop, stripHeight, stripContentAlpha)
             }
-            extension?.drawBehindKeys(canvas, metrics, theme)
+            renderFacet?.drawBehindKeys(canvas, metrics, theme)
             keyRenderState.apply {
                 shiftState = view.shiftState
                 plane = view.plane
@@ -79,8 +79,13 @@ internal class KeyboardCanvasRenderer(
                 focusedOverlayKeyId = null
                 blankKeyId = null
                 activeCycleKeyId = null
+                spaceHintActive = view.spaceHint.isActive
+                spaceHintLabel = view.spaceHint.label
+                spaceHintTextAlpha = view.spaceHint.hintTextAlpha
+                spaceHintNormalAlpha = view.spaceHint.normalLabelAlpha
+                spaceHintSpanKeyId = view.spaceHint.spanKeyId
             }
-            extension?.configureKeyRenderState(keyRenderState)
+            renderFacet?.configureKeyRenderState(keyRenderState)
             keyPainter.drawKeys(
                 canvas = canvas,
                 keys = view.geometry.keyRects,
@@ -226,6 +231,8 @@ internal class KeyboardCanvasRenderer(
                 fadeSnappedSlot = view.quickTypeFade.snappedSlot,
                 fadeProgress = view.quickTypeFade.progress,
                 contentAlpha = stripContentAlpha,
+                preEllipsizedLabels = view.candidateLayouts.quickTypeLabels,
+                preEllipsizedPreviousLabels = view.candidateLayouts.previousQuickTypeLabels,
             )
         }
         canvas.restore()

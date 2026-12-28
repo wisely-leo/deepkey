@@ -64,6 +64,7 @@ class RimeControllerTest {
         sessionIdProvider: () -> Long,
         active: () -> Boolean = { true },
         onReady: (RimeChineseEngine) -> Unit = {},
+        onRuntimeRevoked: () -> Unit = {},
     ): RimeController {
         val bridge = RecordingBridge(events)
         return RimeController(
@@ -73,6 +74,7 @@ class RimeControllerTest {
             onAsyncStateUpdated = {},
             onReady = onReady,
             onError = { true },
+            onRuntimeRevoked = onRuntimeRevoked,
             runtime = runtime,
             ensureAssetsAction = {},
             prepareEngineAction = {
@@ -327,7 +329,10 @@ class RimeControllerTest {
                 historyFile = zhHistory,
                 userDbDir = userDb,
                 rimeRuntime = runtime,
-                ioExecute = ioQueue::execute,
+                ioExecute = { runnable ->
+                    ioQueue.execute(runnable)
+                    true
+                },
                 postResult = { action -> uiMain.execute(Runnable { action() }) },
                 onComplete = { clearChineseOk = it },
             )
@@ -363,7 +368,10 @@ class RimeControllerTest {
                 clipboardFile = clipFile,
                 userDbDir = userDb,
                 rimeRuntime = runtime,
-                ioExecute = ioQueue::execute,
+                ioExecute = { runnable ->
+                    ioQueue.execute(runnable)
+                    true
+                },
                 postResult = { action -> uiMain.execute(Runnable { action() }) },
                 onComplete = { clearAllOk = it },
             )
@@ -384,5 +392,234 @@ class RimeControllerTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun crossServiceResetRevokesNewerServiceRuntimeAndAllowsRecovery() {
+        val dir = Files.createTempDirectory("rime-revoke-test").toFile()
+        try {
+            val worker = ManualExecutor()
+            val service1Main = ManualExecutor()
+            val service2Main = ManualExecutor()
+            val uiMain = ManualExecutor()
+            val events = mutableListOf<String>()
+            val runtime = RimeRuntimeExecutor(
+                executor = worker,
+                stopNative = { events += "nativeStop" },
+            )
+            var nextSession = 300L
+            var revokedCount = 0
+
+            val service1 = createController(runtime, service1Main, uiMain, events, { ++nextSession })
+            val service2 = createController(
+                runtime = runtime,
+                serviceMain = service2Main,
+                uiMain = uiMain,
+                events = events,
+                sessionIdProvider = { ++nextSession },
+                onRuntimeRevoked = { revokedCount++ },
+            )
+
+            // Service 1 closes, Service 2 starts live librime.
+            service1.prepare()
+            worker.drain()
+            service1Main.drain()
+            service1.close()
+            worker.drain()
+
+            service2.prepare()
+            worker.drain()
+            service2Main.drain()
+            assertNotNull(service2.engine)
+
+            // Delayed resetUserDb from dying Service 1 stops native -> must notify live Service 2.
+            val userDb = File(dir, "rime_ice.userdb").apply { mkdirs() }
+            var resetOk: Boolean? = null
+            service1.resetUserDb(userDb, restartAfter = false) { resetOk = it }
+            worker.drain()
+            uiMain.drain()
+            service2Main.drain()
+
+            assertEquals(true, resetOk)
+            assertEquals(1, revokedCount)
+            assertNull("Revoked service must clear stale engine reference", service2.engine)
+            assertTrue("nativeStop must have been called", events.last() == "nativeStop")
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cancelPendingFollowedByFailedPrepareStillStopsEarlierNativeRuntime() {
+        val worker = ManualExecutor()
+        val serviceMain = ManualExecutor()
+        val uiMain = ManualExecutor()
+        val events = mutableListOf<String>()
+        val runtime = RimeRuntimeExecutor(
+            executor = worker,
+            stopNative = { events += "nativeStop" },
+        )
+        var attempt = 0
+        val bridge = RecordingBridge(events)
+        val controller = RimeController(
+            postServiceMain = { serviceMain.execute(it) },
+            postUiMain = { action -> uiMain.execute(Runnable { action() }) },
+            isActive = { true },
+            onAsyncStateUpdated = {},
+            onReady = {},
+            onError = { true },
+            runtime = runtime,
+            ensureAssetsAction = {},
+            prepareEngineAction = {
+                    executor,
+                    mainExecutor,
+                    initialSchema,
+                    initialFuzzyPinyin,
+                    initialPinyinCorrection,
+                    initialMixedEnglish,
+                    shouldContinue,
+                    onNativeStarted,
+                    _,
+                    onAsyncUpdated,
+                    readyCallback,
+                    errorCallback,
+                ->
+                val currentAttempt = ++attempt
+                executor.execute {
+                    if (currentAttempt == 2) {
+                        errorCallback(com.copydeep.deepkey.ime.chinese.RimeAssets.Error.EXTRACT_FAILED)
+                        return@execute
+                    }
+                    if (!shouldContinue()) return@execute
+                    val sid = 400L + currentAttempt
+                    events += "nativeStart($sid)"
+                    onNativeStarted()
+                    readyCallback(
+                        RimeChineseEngine(
+                            session = sid,
+                            initialSchema = initialSchema,
+                            initialFuzzyPinyin = initialFuzzyPinyin,
+                            initialPinyinCorrection = initialPinyinCorrection,
+                            initialMixedEnglish = initialMixedEnglish,
+                            queryExecutor = executor,
+                            mainExecutor = mainExecutor,
+                            onAsyncStateUpdated = onAsyncUpdated,
+                            bridge = bridge,
+                        ),
+                    )
+                }
+            },
+            logWarning = {},
+        )
+
+        // Attempt 1 runs nativeStart on worker, posting onReady to serviceMain.
+        controller.prepare()
+        assertTrue(worker.runNext())
+        assertEquals(1, serviceMain.pendingCount)
+
+        // cancelPending() followed immediately by Attempt 2 which fails before nativeStart().
+        controller.cancelPending()
+        controller.prepare()
+        worker.drain()
+        serviceMain.drain()
+        worker.drain()
+
+        assertNull(controller.engine)
+        assertEquals(listOf("nativeStart(401)", "destroySession(401)", "nativeStop"), events)
+    }
+
+    @Test
+    fun overlappingPrepareRevokesPreviousServiceRuntimeOnSuccessAndFailedStart() {
+        val worker = ManualExecutor()
+        val service1Main = ManualExecutor()
+        val service2Main = ManualExecutor()
+        val service3Main = ManualExecutor()
+        val uiMain = ManualExecutor()
+        val events = mutableListOf<String>()
+        val runtime = RimeRuntimeExecutor(
+            executor = worker,
+            stopNative = { events += "nativeStop" },
+        )
+        var nextSession = 500L
+        var service1Revoked = 0
+        var service2Revoked = 0
+        var service3Errors = 0
+
+        val service1 = createController(
+            runtime = runtime,
+            serviceMain = service1Main,
+            uiMain = uiMain,
+            events = events,
+            sessionIdProvider = { ++nextSession },
+            onRuntimeRevoked = { service1Revoked++ },
+        )
+        val service2 = createController(
+            runtime = runtime,
+            serviceMain = service2Main,
+            uiMain = uiMain,
+            events = events,
+            sessionIdProvider = { ++nextSession },
+            onRuntimeRevoked = { service2Revoked++ },
+        )
+
+        // Service 1 starts normally.
+        service1.prepare()
+        worker.drain()
+        service1Main.drain()
+        assertNotNull(service1.engine)
+
+        // Overlapping Service 2 nativeStart() supersedes Service 1 -> Service 1 must be revoked.
+        service2.prepare()
+        worker.drain()
+        service1Main.drain()
+        service2Main.drain()
+        assertEquals(1, service1Revoked)
+        assertNull(service1.engine)
+        assertNotNull(service2.engine)
+
+        // Service 3 nativeStart() fails after tearing down Service 2 -> Service 2 must be revoked,
+        // while Service 3 itself still receives onError (not self-revoked).
+        val service3 = RimeController(
+            postServiceMain = { service3Main.execute(it) },
+            postUiMain = { action -> uiMain.execute(Runnable { action() }) },
+            isActive = { true },
+            onAsyncStateUpdated = {},
+            onReady = {},
+            onError = {
+                service3Errors++
+                true
+            },
+            runtime = runtime,
+            ensureAssetsAction = {},
+            prepareEngineAction = {
+                    executor,
+                    _,
+                    _,
+                    _,
+                    _,
+                    _,
+                    shouldContinue,
+                    _,
+                    onNativeStopped,
+                    _,
+                    _,
+                    errorCallback,
+                ->
+                executor.execute {
+                    if (!shouldContinue()) return@execute
+                    onNativeStopped()
+                    errorCallback(com.copydeep.deepkey.ime.chinese.RimeAssets.Error.EXTRACT_FAILED)
+                }
+            },
+            logWarning = {},
+        )
+        service3.prepare()
+        worker.drain()
+        service2Main.drain()
+        service3Main.drain()
+
+        assertEquals(1, service2Revoked)
+        assertNull(service2.engine)
+        assertEquals(1, service3Errors)
     }
 }

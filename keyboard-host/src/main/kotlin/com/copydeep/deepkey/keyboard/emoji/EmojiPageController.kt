@@ -213,7 +213,9 @@ class EmojiPageController(private val host: Host) {
     }
 
     private fun handleDown(event: MotionEvent) {
-        if (pointerId >= 0) return
+        if (pointerId >= 0) {
+            cancel(notifyDeleteEnded = true)
+        }
         fling.stop()
         val index = event.actionIndex
         val id = event.getPointerId(index)

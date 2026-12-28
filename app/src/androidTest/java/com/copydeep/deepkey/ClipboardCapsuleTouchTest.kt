@@ -1,11 +1,14 @@
 package com.copydeep.deepkey
 
 import android.content.Context
+import android.graphics.Insets
 import android.graphics.Rect
+import android.os.Build
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.copydeep.deepkey.keyboard.KeyboardView
@@ -140,6 +143,73 @@ class ClipboardCapsuleTouchTest {
                 "Narrow pill right must stay <= $narrowWidth (was ${bounds.right})",
                 bounds.right <= narrowWidth,
             )
+        }
+    }
+
+    @Test
+    fun bottomSystemBarWindowInsetsRefreshMetricsAndNotifyOverlays() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            var metricsUpdatedCount = 0
+            keyboardView.onMetricsUpdated = { metricsUpdatedCount++ }
+
+            val baseHeight = keyboardView.metrics.totalHeightPx
+            val baseBottom = keyboardView.metrics.bottomAreaHeightPx
+            val isButtonNav = keyboardView.metrics.environment.isButtonNavigation
+            val isLandscape = keyboardView.metrics.isLandscape
+
+            // Choose screen-size-independent insets so this test passes across
+            // 720p, 1080p, 1272p, 1440p, and both portrait/landscape screens:
+            // smallNavInset < absorbedInset < baseBottom < tallerInset.
+            val smallNavInset = maxOf(1, (baseBottom * 0.25f).toInt())
+            val absorbedInset = maxOf(smallNavInset + 1, (baseBottom * 0.60f).toInt())
+            val tallerInset = baseBottom.toInt() + 48
+
+            // Deliver combined navigationBars and captionBar insets; API 30+
+            // deduplicates both sources via component-wise max (= absorbedInset).
+            val firstInsets = WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, smallNavInset))
+                .setInsets(WindowInsets.Type.captionBar(), Insets.of(0, 0, 0, absorbedInset))
+                .build()
+            keyboardView.dispatchApplyWindowInsets(firstInsets)
+            layoutContainer()
+
+            assertEquals(absorbedInset, keyboardView.metrics.environment.navigationBarBottomInsetPx)
+            assertEquals(1, metricsUpdatedCount)
+            if (isButtonNav) {
+                assertEquals(absorbedInset, keyboardView.metrics.bottomExtensionPx)
+                if (!isLandscape) {
+                    assertEquals(baseHeight + absorbedInset, keyboardView.metrics.totalHeightPx)
+                }
+            } else {
+                assertEquals(0, keyboardView.metrics.bottomExtensionPx)
+                assertEquals(baseHeight, keyboardView.metrics.totalHeightPx)
+            }
+
+            // Re-dispatching the exact same inset is a no-op (no layout churn).
+            keyboardView.dispatchApplyWindowInsets(firstInsets)
+            assertEquals(1, metricsUpdatedCount)
+
+            // Updating to a larger inset refreshes metrics and notifies overlays immediately.
+            val tallerInsets = WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, tallerInset))
+                .build()
+            keyboardView.dispatchApplyWindowInsets(tallerInsets)
+            assertEquals(tallerInset, keyboardView.metrics.environment.navigationBarBottomInsetPx)
+            assertEquals(2, metricsUpdatedCount)
+            layoutContainer()
+            if (isButtonNav) {
+                assertEquals(tallerInset, keyboardView.metrics.bottomExtensionPx)
+                if (!isLandscape) {
+                    assertEquals(baseHeight + tallerInset, keyboardView.metrics.totalHeightPx)
+                }
+            } else {
+                assertEquals(0, keyboardView.metrics.bottomExtensionPx)
+                assertEquals(tallerInset.toFloat(), keyboardView.metrics.bottomAreaHeightPx, 0.5f)
+                if (!isLandscape) {
+                    assertTrue(keyboardView.metrics.totalHeightPx > baseHeight)
+                }
+            }
         }
     }
 

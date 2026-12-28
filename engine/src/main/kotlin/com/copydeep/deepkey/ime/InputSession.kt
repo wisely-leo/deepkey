@@ -23,6 +23,7 @@ class InputSession(
 
     private var eligible = false
     private var englishLearningAllowed = false
+    private var englishAllCapsField = false
     private var chineseLearningAllowed = false
 
     init {
@@ -54,6 +55,7 @@ class InputSession(
         eligible = profile.showsEnglishSuggestions
         if (!eligible) suggestions = emptyList()
         englishLearningAllowed = profile.allowsEnglishLearning
+        englishAllCapsField = profile.isAllCaps
         chineseLearningAllowed = profile.allowsPersonalizedLearning
         chinese.setLearningEnabled(chineseLearningAllowed)
     }
@@ -72,14 +74,19 @@ class InputSession(
 
     fun takeSuggestion(index: Int): Suggestion? = suggestions.getOrNull(index)
 
-    fun recordCommitted(text: String, previousWord: String?) {
+    fun recordCommitted(text: String, previousWord: String?, displayText: String? = null) {
         if (!englishLearningAllowed) return
-        predictor?.recordCommitted(text, previousWord)
+        predictor?.recordCommitted(
+            text = text,
+            previousWord = previousWord,
+            allowAllCapsDisplay = !englishAllCapsField,
+            displayText = displayText,
+        )
     }
 
     fun recordWordBefore(before: CharSequence?) {
         if (!englishLearningAllowed) return
-        predictor?.recordWordBefore(before)
+        predictor?.recordWordBefore(before, allowAllCapsDisplay = !englishAllCapsField)
     }
 
     val chineseSchema: ChineseSchema
@@ -105,6 +112,8 @@ class InputSession(
     fun selectChinesePinyin(index: Int): ComposingState? = chinese.selectPinyin(index)
 
     fun cycleChinesePinyin(): ComposingState? = chinese.cyclePinyin()
+
+    fun expandChineseCandidates(): ComposingState? = chinese.expandCandidates()
 
     fun selectChineseCandidate(index: Int): CandidateSelection? = chinese.select(index)
 

@@ -1,10 +1,10 @@
 package com.copydeep.deepkey.keyboard.candidate
 
-import com.copydeep.deepkey.core.text.GraphemeText
 import com.copydeep.deepkey.keyboard.core.HorizontalStripHitTest
 import com.copydeep.deepkey.keyboard.style.PanelMetrics
 import com.copydeep.deepkey.keyboard.theme.CellBounds
 import com.copydeep.deepkey.keyboard.theme.TextMeasurer
+import com.copydeep.deepkey.keyboard.theme.ellipsizeText
 import kotlin.math.max
 
 /** One candidate cell in the expanded panel's flexible grid. */
@@ -115,23 +115,15 @@ class ChinesePanelLayout(
                 val maxWidth = max(0f, cell.width - 2f * panel.textInsetPx)
                 val label = labels[cell.index]
                 val measured = measuredWidths[cell.index]
-                val display: String
-                val width: Float
-                if (maxWidth <= 0f || measured <= maxWidth) {
-                    display = label
-                    width = measured
-                } else {
-                    val ellipsis = "…"
-                    val available = maxWidth - measurer.measure(ellipsis)
-                    display = if (available <= 0f) {
-                        ellipsis
-                    } else {
-                        var end = measurer.breakText(label, available)
-                        end = GraphemeText.floorClusterBoundary(label, end)
-                        if (end <= 0) ellipsis else label.substring(0, end) + ellipsis
-                    }
-                    width = measurer.measure(display)
-                }
+                val display = ellipsizeText(
+                    text = label,
+                    maxWidth = maxWidth,
+                    measuredWidth = measured,
+                    trimEnd = false,
+                    measure = measurer::measure,
+                    breakText = measurer::breakText,
+                )
+                val width = if (display === label) measured else measurer.measure(display)
                 texts.add(display)
                 widths[cell.index] = width
                 inkOffsets[cell.index] = measurer.inkCenterOffsetX(display, width)

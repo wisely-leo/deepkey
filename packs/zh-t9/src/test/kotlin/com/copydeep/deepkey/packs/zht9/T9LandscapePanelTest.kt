@@ -105,5 +105,10 @@ class T9LandscapePanelTest {
             currentScrollPx = scrolled,
         )
         assertEquals(0f, wrapped, 0.01f)
+
+        // Points above topPx or at/below bottomPx must never hit off-screen rows.
+        assertEquals(-1, T9LandscapePanelController.pinyinIndexAt(panel.topPx - 1f, panel, 7, scrolled))
+        assertEquals(-1, T9LandscapePanelController.pinyinIndexAt(panel.bottomPx, panel, 7, 0f))
+        assertEquals(-1, T9LandscapePanelController.pinyinIndexAt(panel.bottomPx + rowH * 0.5f, panel, 7, 0f))
     }
 }

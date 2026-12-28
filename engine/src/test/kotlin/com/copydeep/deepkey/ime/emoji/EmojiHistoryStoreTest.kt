@@ -115,4 +115,51 @@ class EmojiHistoryStoreTest {
             file.delete()
         }
     }
+
+    @Test
+    fun fullCapacityRetainsNewEmojiAcrossFlushDecaysStaleEntriesAndHandlesBomDuplicates() {
+        val file = File.createTempFile("emoji-history-decay", ".tsv").apply { delete() }
+        try {
+            val dayMs = 86_400_000L
+            var now = 1_700_000_000_000L
+            val store = EmojiHistoryStore.load(file) { now }
+
+            for (i in 0 until EmojiHistoryStore.MAX_ENTRIES) {
+                repeat(4) {
+                    now += 10L
+                    store.record("e$i")
+                }
+            }
+            // High-count emoji from 180 days ago.
+            repeat(20) {
+                now += 10L
+                store.record("stale")
+            }
+            store.close()
+
+            // Advance 180 days: tap a brand-new emoji (count=1) and an active emoji (count=3).
+            now += 180L * dayMs
+            val aged = EmojiHistoryStore.load(file) { now }
+            aged.record("brand_new")
+            repeat(3) {
+                now += 10L
+                aged.record("fresh")
+            }
+            aged.close()
+
+            val reloaded = EmojiHistoryStore.load(file) { now }
+            val sorted = reloaded.sorted()
+            assertEquals(EmojiHistoryStore.MAX_ENTRIES, sorted.size)
+            assertTrue("new count=1 emoji must survive close() prune", "brand_new" in sorted)
+            assertEquals("fresh", sorted.first())
+            reloaded.close()
+
+            // UTF-8 BOM + duplicate keys accumulate counts instead of overwriting.
+            file.writeText("\uFEFFv1\n😀\t2\t1000\n😀\t5\t2000\n", Charsets.UTF_8)
+            val snap = EmojiHistoryStore.readSnapshot(file)
+            assertEquals(listOf("😀" to 7), snap)
+        } finally {
+            file.delete()
+        }
+    }
 }

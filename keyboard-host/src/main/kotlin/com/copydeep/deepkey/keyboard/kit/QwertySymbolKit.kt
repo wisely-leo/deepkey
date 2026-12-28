@@ -9,8 +9,8 @@ import com.copydeep.deepkey.keyboard.style.LayoutSpec
 
 /**
  * Reusable QWERTY number & symbol page builders shared by English QWERTY,
- * Chinese QWERTY, and Chinese T9 symbol pages (including ASCII numeric-field
- * symbol fallback without any cross-pack dependency).
+ * Chinese QWERTY, and Chinese T9 symbol pages without any cross-pack
+ * dependency.
  */
 object QwertySymbolKit {
 

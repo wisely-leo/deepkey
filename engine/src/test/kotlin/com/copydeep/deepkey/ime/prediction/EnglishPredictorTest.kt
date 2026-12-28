@@ -1,5 +1,6 @@
 package com.copydeep.deepkey.ime.prediction
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -509,5 +510,161 @@ class EnglishPredictorTest {
 
         predictor.recordCommitted(exact32, "hello")
         assertEquals(listOf("hello" to exact32), recorded)
+    }
+
+    @Test
+    fun learnedOovWordsAndBigramsRecallAtCountTwoWithSchemeBCasingAndSlotGuardrails() {
+        val file = File.createTempFile("en-predictor-oov", ".tsv").apply { delete() }
+        try {
+            var now = 1_700_000_000L
+            val lexicon = AssetLexicon.fromEntries(
+                words = listOf(
+                    WordEntry("the", 50_000L),
+                    WordEntry("that", 40_000L),
+                    WordEntry("deep", 20_000L),
+                    WordEntry("deeper", 10_000L),
+                    WordEntry("deeply", 8_000L),
+                    WordEntry("note", 30_000L),
+                    WordEntry("using", 15_000L),
+                    WordEntry("good", 12_000L),
+                    WordEntry("morning", 9_000L),
+                    WordEntry("i", 50_000L, "I"),
+                ),
+                bigrams = mapOf(
+                    "good" to listOf(WordEntry("morning", 9_000L)),
+                ),
+            )
+            val history = FileUserHistory.load(file, clockSeconds = { now })
+            val predictor = EnglishPredictor(lexicon, history, prior = { 1.0 })
+
+            // Single occurrence (count = 1) must NOT surface as OOV completion or new bigram.
+            predictor.recordWordBefore("using DeepKey")
+            predictor.recordWordBefore("typo tehx")
+            assertFalse(predictor.suggest("deepk").any { it.label == "DeepKey" })
+            assertEquals(listOf("“tehx”"), predictor.suggest("tehx").map { it.label })
+            assertFalse(predictor.suggest("using ").any { it.label == "DeepKey" })
+
+            // Second occurrence (count = 2) unlocks OOV completion + Scheme-B camelCase display
+            // ahead of 1-edit fallback corrections ("deep"), and fills empty static bigram slots.
+            now += 60
+            predictor.recordWordBefore("using DeepKey")
+            assertEquals(listOf("“deepk”", "DeepKey", "deep"), predictor.suggest("deepk").map { it.label })
+            assertEquals(listOf("“deepkey”", "DeepKey"), predictor.suggest("deepkey").map { it.label })
+            assertEquals(listOf("“DeepKey”"), predictor.suggest("DeepKey").map { it.label })
+            assertEquals("DeepKey", predictor.suggest("using ").first().label)
+
+            // 3-char prefix keeps static Slot 1 ("deep") and surfaces OOV "DeepKey" at Slot 2.
+            val dee = predictor.suggest("dee")
+            assertEquals(listOf("“dee”", "deep", "DeepKey"), dee.map { it.label })
+
+            // 2-char prefix protects rich static completions ("the", "that"), while sparse 2-char backfills OOV.
+            repeat(2) {
+                now += 10
+                predictor.recordWordBefore("check thxyz")
+                predictor.recordWordBefore("build zkSync")
+            }
+            assertEquals(listOf("“th”", "the", "that"), predictor.suggest("th").map { it.label })
+            assertEquals(listOf("“zk”", "zkSync"), predictor.suggest("zk").map { it.label })
+
+            // Learned OOV word (count >= 2) suppresses noisy 1-edit fallback correction ("kote" -> "note").
+            assertEquals(listOf("“kote”", "note"), predictor.suggest("kote").map { it.label })
+            repeat(2) {
+                now += 10
+                predictor.recordWordBefore("hello kote")
+            }
+            assertEquals(listOf("“kote”"), predictor.suggest("kote").map { it.label })
+
+            // Scheme-B casing rules:
+            // - TitleCase ("Coroutine") is ignored (immune to sentence-start AutoCaps pollution).
+            // - Short ALL-CAPS ("LGTM") is preserved only when allowAllCapsDisplay = true,
+            //   and self-heals back to lowercase if user explicitly types "lgtm".
+            // - CamelCase ("DeepKey") is NOT erased when user lazily types "deepkey".
+            repeat(2) {
+                now += 10
+                predictor.recordWordBefore("Coroutine")
+                predictor.recordWordBefore("ship LGTM", allowAllCapsDisplay = true)
+                predictor.recordWordBefore("code ABCD", allowAllCapsDisplay = false)
+            }
+            assertEquals(listOf("“corou”", "coroutine"), predictor.suggest("corou").map { it.label })
+            assertEquals(listOf("“lgt”", "LGTM"), predictor.suggest("lgt").map { it.label })
+            assertEquals(listOf("“abc”", "abcd"), predictor.suggest("abc").map { it.label })
+
+            // Typing lowercase heals ALL-CAPS LGTM -> lgtm, but preserves camelCase DeepKey.
+            now += 10
+            predictor.recordWordBefore("ship lgtm")
+            predictor.recordWordBefore("using deepkey")
+            assertEquals(listOf("“lgt”", "lgtm"), predictor.suggest("lgt").map { it.label })
+            assertEquals(listOf("“deepk”", "DeepKey", "deep"), predictor.suggest("deepk").map { it.label })
+
+            // Bigram promotion reserves at least one slot for static continuations ("good morning").
+            repeat(2) {
+                now += 10
+                predictor.recordWordBefore("good DeepKey")
+                predictor.recordWordBefore("good zkSync")
+                predictor.recordWordBefore("good kote")
+            }
+            val afterGood = predictor.suggest("good ").map { it.label }
+            assertEquals(3, afterGood.size)
+            assertTrue("static continuation 'morning' must keep at least 1 slot: $afterGood", "morning" in afterGood)
+            history.close()
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun leadingSpaceSuppressedAfterOpeningBracketsPrefixesAndOpeningQuotes() {
+        val predictor = predictor()
+
+        // Unambiguous opening / attaching punctuation never inserts a leading space.
+        for (input in listOf("(", "Hello (", "[", "{", "“", "‘", "well-", "http://", "#", "@", "$")) {
+            val suggestions = predictor.suggest(input)
+            assertTrue("expected suggestions for '$input'", suggestions.isNotEmpty())
+            assertFalse("'$input' must not insert leading space", suggestions.first().leadingSpace)
+        }
+
+        // Opening ambiguous quotes suppress leading space; closing quotes preserve leading space.
+        for (opening in listOf("\"", "Hello \"", "I said '", "(\"", "(\"\"")) {
+            assertFalse("opening quote '$opening' must not insert leading space", predictor.suggest(opening).first().leadingSpace)
+        }
+        for (closing in listOf("\"Hello\"", "Hello.'", "(hello)", "Hello.", "Hello,")) {
+            assertTrue("closing/terminal '$closing' must keep leading space", predictor.suggest(closing).first().leadingSpace)
+        }
+    }
+
+    @Test
+    fun accentedLatinTokensStayIntactAndFollowSchemeBOovCasing() {
+        val file = File.createTempFile("en-predictor-accent", ".tsv").apply { delete() }
+        try {
+            var now = 1_700_000_000L
+            val lexicon = AssetLexicon.fromEntries(
+                words = listOf(
+                    WordEntry("very", 50_000L),
+                    WordEntry("the", 80_000L),
+                ),
+            )
+            val history = FileUserHistory.load(file) { now }
+            val predictor = EnglishPredictor(lexicon, history, prior = { 1.0 })
+
+            // Accented prefix "naïv" must NOT split into ASCII token "v" -> "very".
+            val naiv = predictor.suggest("naïv")
+            assertEquals(listOf("“naïv”"), naiv.map { it.label })
+
+            // Accented OOV word learns cleanly without misclassifying Éclair / CAFé / deÉp.
+            repeat(2) {
+                now += 10
+                predictor.recordWordBefore("Éclair", allowAllCapsDisplay = true)
+                predictor.recordWordBefore("CAFé", allowAllCapsDisplay = true)
+                predictor.recordWordBefore("deÉp", allowAllCapsDisplay = true)
+            }
+            assertEquals(listOf("“écl”", "éclair"), predictor.suggest("écl").map { it.label })
+            assertEquals(listOf("“deé”", "deÉp"), predictor.suggest("deé").map { it.label })
+            assertFalse(isShortAllCapsDisplay("CAFé"))
+            assertFalse(isAllLowerLetters("Éclair"))
+            assertTrue(isCamelCaseDisplay("deÉp"))
+            history.close()
+        } finally {
+            file.delete()
+        }
     }
 }

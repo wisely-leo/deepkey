@@ -1575,10 +1575,9 @@ object MixedEnglishCatalog {
             val cand = keys[i]
             if (!cand.startsWith(prefix)) break
             if (cand.length > prefix.length) {
-                if (bestKey == null ||
-                    cand.length < bestKey.length ||
-                    (cand.length == bestKey.length && cand < bestKey)
-                ) {
+                // SORTED_KEYS is strictly sorted ascending, so the first match
+                // of a given length is already lexicographically smallest.
+                if (bestKey == null || cand.length < bestKey.length) {
                     bestKey = cand
                 }
             }

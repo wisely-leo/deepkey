@@ -34,6 +34,11 @@ class ImeContainerLayout(
     var headerHeightPx: Int = 0
         private set
 
+    private var hasMeasured: Boolean = false
+
+    internal val resolvedHeaderHeightPx: Int
+        get() = if (hasMeasured) headerHeightPx else ClipboardCapsuleView.HEADER_HEIGHT_UNSET
+
     private var bottomOverlapPx: Int = 0
 
     init {
@@ -65,6 +70,7 @@ class ImeContainerLayout(
             heightSpecSize = heightSpecSize,
         )
         headerHeightPx = resolved.headerHeightPx
+        hasMeasured = true
         val effectiveKbHeight = resolved.keyboardHeightPx
         val resolvedTotal = resolved.totalHeightPx
         if (effectiveKbHeight != kbHeight) {

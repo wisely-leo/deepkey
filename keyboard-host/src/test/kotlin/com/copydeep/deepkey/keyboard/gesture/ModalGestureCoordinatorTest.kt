@@ -88,6 +88,24 @@ class ModalGestureCoordinatorTest {
     }
 
     @Test
+    fun hasAnyActivePointerDetectsStrandedPointersOnFreshDown() {
+        val host = FakeModalHost()
+        val coordinator = ModalGestureCoordinator(host)
+
+        host.activePointers = emptyList()
+        assertFalse(coordinator.hasAnyActivePointer())
+
+        host.activePointers = listOf(-1, -1)
+        assertFalse(coordinator.hasAnyActivePointer())
+
+        host.activePointers = listOf(-1, 0)
+        assertTrue(coordinator.hasAnyActivePointer())
+
+        host.activePointers = listOf(4)
+        assertTrue(coordinator.hasAnyActivePointer())
+    }
+
+    @Test
     fun cancelCompetingGesturesPreservesAccentOwnerAndShiftChordHold() {
         val host = FakeModalHost().apply {
             shiftHoldPointerId = 1

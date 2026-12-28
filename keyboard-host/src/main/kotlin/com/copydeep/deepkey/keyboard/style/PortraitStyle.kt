@@ -2,7 +2,6 @@ package com.copydeep.deepkey.keyboard.style
 
 import com.copydeep.deepkey.keyboard.theme.KeyAppearanceSpec
 import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Portrait rules measured from iPhone 16 Pro Max (440 x 956 pt @3x).
@@ -124,46 +123,34 @@ object PortraitStyle : KeyboardStyle {
             KeyboardReference.BOTTOM_AREA_HEIGHT_PT
         }
 
-    private fun portraitBaseKeyHeightPx(environment: KeyboardEnvironment): Float {
-        val widthPx = max(environment.windowWidthPx, 1).toFloat()
-        val widthBasedKeyHeightPx =
-            KeyboardReference.KEY_HEIGHT_PT * widthPx / KeyboardReference.WIDTH_PT
-        // Compute in physical pixels so portrait stays DPI-immune across system
-        // Display Size changes and strictly honors the 38% display-height cap.
-        val maxKeyHeightPx = AdaptivePolicy.maxPortraitKeyHeightPx(
-            max(environment.displayHeightPx, 1).toFloat(),
+    private fun solvePortrait(environment: KeyboardEnvironment): AdaptivePolicy.PortraitVerticalSolution =
+        AdaptivePolicy.solvePortraitVertical(
+            environment = environment,
+            referenceWidthPt = KeyboardReference.WIDTH_PT,
+            keyHeightPt = KeyboardReference.KEY_HEIGHT_PT,
+            totalRefHeightPt = KeyboardReference.SUGGESTION_BAR_HEIGHT_PT +
+                KeyboardReference.KEY_AREA_HEIGHT_PT +
+                KeyboardReference.BOTTOM_AREA_HEIGHT_PT,
+            maxHeightRatio = AdaptivePolicy.MAX_PORTRAIT_KEYBOARD_HEIGHT_RATIO,
+            defaultGestureBottomPt = KeyboardReference.BOTTOM_AREA_HEIGHT_PT,
         )
-        return max(1f, min(widthBasedKeyHeightPx, maxKeyHeightPx))
-    }
 
     /** Base DPI-immune visual pt scale kept independent of user key-height scaling. */
     fun baseVisualPtPx(environment: KeyboardEnvironment): Float =
-        portraitBaseKeyHeightPx(environment) / KeyboardReference.KEY_HEIGHT_PT
+        solvePortrait(environment).visualPtPx
 
     /** Vertical key scale factor (`keyHeightPx / KEY_HEIGHT_PT`), decoupled from [baseVisualPtPx]. */
     fun keyScaleY(environment: KeyboardEnvironment): Float =
-        baseVisualPtPx(environment) *
-            AdaptivePolicy.resolvePortraitKeyHeightScale(environment.portraitKeyHeightScale)
+        solvePortrait(environment).scaleY
 
     override fun verticalMetrics(
         environment: KeyboardEnvironment,
         scaleX: Float,
         barVisible: Boolean,
     ): VerticalMetrics {
-        val widthPx = max(environment.windowWidthPx, 1).toFloat()
-        val widthBasedKeyHeightPx =
-            KeyboardReference.KEY_HEIGHT_PT * widthPx / KeyboardReference.WIDTH_PT
-        val baseKeyHeightPx = portraitBaseKeyHeightPx(environment)
-        val capFactor = if (widthBasedKeyHeightPx > 0f) {
-            (baseKeyHeightPx / widthBasedKeyHeightPx).coerceIn(0f, 1f)
-        } else {
-            1f
-        }
-        val visualPt = baseKeyHeightPx / KeyboardReference.KEY_HEIGHT_PT
-        val keyHeightMultiplier =
-            AdaptivePolicy.resolvePortraitKeyHeightScale(environment.portraitKeyHeightScale)
-        val keyScaleY = visualPt * keyHeightMultiplier
-        val keyHeightPx = baseKeyHeightPx * keyHeightMultiplier
+        val solved = solvePortrait(environment)
+        val visualPt = solved.visualPtPx
+        val keyScaleY = solved.scaleY
 
         val topPadding = KeyboardReference.TOP_PADDING_PT * visualPt
         val barHeight = if (barVisible) {
@@ -176,49 +163,40 @@ object PortraitStyle : KeyboardStyle {
         // extra background gap.
         val keyAreaTop = if (barVisible) barHeight else topPadding
         val keyArea = KeyboardReference.KEY_AREA_HEIGHT_PT * keyScaleY
-        val autoBottom = autoBottomAreaPt(environment.isButtonNavigation) * visualPt
-        val resolvedBottom = AdaptivePolicy.resolveBottomAreaPx(
-            overridePt = environment.portraitBottomAreaPt,
-            defaultBottomPx = autoBottom,
-            visualPtPx = visualPt,
-            maxPt = AdaptivePolicy.MAX_PORTRAIT_BOTTOM_AREA_PT,
-        )
         // The fullscreen 26-key layout puts bare globe / dismiss icons in the
         // bottom area, so keep a minimum band available even with button nav
         // or a zero bottom-spacing override.
-        val bottom = if (environment.settings.keyboardLayoutMode == KeyboardLayoutMode.FULLSCREEN) {
-            max(resolvedBottom, KeyboardReference.FULLSCREEN_BOTTOM_STRIP_MIN_PT * visualPt)
+        val bottomAreaHeight = if (environment.settings.keyboardLayoutMode == KeyboardLayoutMode.FULLSCREEN) {
+            val autoBottom = autoBottomAreaPt(environment.isButtonNavigation) * visualPt
+            val resolvedBottom = AdaptivePolicy.resolveBottomAreaPx(
+                overridePt = environment.portraitBottomAreaPt,
+                defaultBottomPx = autoBottom,
+                visualPtPx = visualPt,
+                maxPt = AdaptivePolicy.MAX_PORTRAIT_BOTTOM_AREA_PT,
+            )
+            AdaptivePolicy.resolvedBottomAreaHeightPx(
+                bottomAreaHeightPx = max(resolvedBottom, KeyboardReference.FULLSCREEN_BOTTOM_STRIP_MIN_PT * visualPt),
+                insetPx = environment.navigationBarBottomInsetPx,
+                isButtonNavigation = environment.isButtonNavigation,
+            )
         } else {
-            resolvedBottom
+            solved.bottomAreaHeightPx
         }
-        // Gesture navigation absorbs the edge-to-edge navigation bar inset
-        // into its 80pt bottom blank area; only 3-button navigation (12pt net
-        // gap above the bar) appends the bar as a background-only strip.
-        val insetPx = environment.navigationBarBottomInsetPx
-        val resolvedBottomHeight = AdaptivePolicy.resolvedBottomAreaHeightPx(
-            bottomAreaHeightPx = bottom,
-            insetPx = insetPx,
-            isButtonNavigation = environment.isButtonNavigation,
-        )
-        val bottomExtensionPx = AdaptivePolicy.navigationBarExtensionPx(
-            insetPx = insetPx,
-            isButtonNavigation = environment.isButtonNavigation,
-        )
         val rowPitch = KeyboardReference.ROW_PITCH_PT * keyScaleY
         return VerticalMetrics(
-            keyHeightPx = keyHeightPx,
+            keyHeightPx = solved.keyHeightPx,
             scaleY = keyScaleY,
             topPaddingPx = topPadding,
             suggestionBarHeightPx = barHeight,
             keyAreaTopPx = keyAreaTop,
             keyAreaHeightPx = keyArea,
-            bottomAreaHeightPx = resolvedBottomHeight,
-            defaultBottomAreaHeightPx = autoBottom,
+            bottomAreaHeightPx = bottomAreaHeight,
+            defaultBottomAreaHeightPx = solved.defaultBottomAreaPx,
             rowPitchPx = rowPitch,
-            totalHeightPx = (keyAreaTop + keyArea + resolvedBottomHeight).toInt(),
+            totalHeightPx = (keyAreaTop + keyArea + bottomAreaHeight).toInt(),
             visualPtPx = visualPt,
-            heightCapFactor = capFactor,
-            bottomExtensionPx = bottomExtensionPx,
+            heightCapFactor = solved.capFactor,
+            bottomExtensionPx = solved.bottomExtensionPx,
         )
     }
 
@@ -237,6 +215,10 @@ object PortraitStyle : KeyboardStyle {
         )
     }
 
+    @Deprecated(
+        message = "Use VerticalMetrics.visualPtPx or iosPtToPx(contentWidthPx) instead.",
+        replaceWith = ReplaceWith("iosPtToPx(contentWidthPx)"),
+    )
     override fun visualPtPx(scaleX: Float, scaleY: Float, contentWidthPx: Float): Float = scaleY
 
     override fun iosPtToPx(contentWidthPx: Float): Float =

@@ -44,6 +44,10 @@ class SuggestionCoordinatorTest {
         var englishSuggestions: List<String> = emptyList()
             private set
 
+        var setSuggestionsCalls = 0
+        var setChineseCandidatesCalls = 0
+        var setChinesePredictionsCalls = 0
+
         override fun isChineseInputState(): Boolean = chineseInputState
         override fun showsChinesePredictions(): Boolean = showsChinesePredictionsFlag
         override fun setSuggestionBarVisible(visible: Boolean) {
@@ -64,14 +68,17 @@ class SuggestionCoordinatorTest {
         }
 
         override fun setChineseCandidates(list: List<String>) {
+            setChineseCandidatesCalls++
             chineseCandidates = list
         }
 
         override fun setChinesePredictions(list: List<String>) {
+            setChinesePredictionsCalls++
             chinesePredictions = list
         }
 
         override fun setSuggestions(list: List<String>) {
+            setSuggestionsCalls++
             englishSuggestions = list
         }
     }
@@ -319,5 +326,62 @@ class SuggestionCoordinatorTest {
         currentContext = EditorContext.from(textInfo)
         coordinator.refresh()
         assertTrue(synced.isEmpty())
+    }
+
+    @Test
+    fun nullBeforeCursorClearsStaleAutoCapsInsteadOfLeavingShiftStuck() {
+        val target = FakeTarget()
+        val session = InputSession(chinese = PendingChineseEngine())
+        val info = textEditorInfo(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        session.updateEditorPolicy(info)
+        val coordinator = SuggestionCoordinator.forTarget(
+            targetProvider = { target },
+            sessionProvider = { session },
+            editorContextProvider = { EditorContext.from(info) },
+            capabilitiesProvider = { EnQwertyPack.capabilities },
+            connectionProvider = { null },
+        )
+
+        coordinator.refresh(refreshAutoCaps = true)
+        assertEquals(false, target.autoCaps)
+    }
+
+    @Test
+    fun selectionUpdateRefreshSkipsRedundantPredictionWhenBeforeTextUnchangedButUpdatesOnCursorMove() {
+        val target = FakeTarget()
+        val lexicon = AssetLexicon.fromData(words = mapOf("hello" to 500L, "world" to 400L))
+        val session = InputSession(
+            predictor = EnglishPredictor(lexicon),
+            chinese = PendingChineseEngine(),
+        )
+        val info = textEditorInfo()
+        val ctx = EditorContext.from(info)
+        session.updateEditorPolicy(ctx.profile)
+        var liveBefore = "hel"
+        var fullRefreshCallbacks = 0
+        val coordinator = SuggestionCoordinator.forTarget(
+            targetProvider = { target },
+            sessionProvider = { session },
+            editorContextProvider = { ctx },
+            capabilitiesProvider = { EnQwertyPack.capabilities },
+            connectionProvider = { fakeConnection(liveBefore) {} },
+            onFullRefreshCompleted = { fullRefreshCallbacks++ },
+        )
+
+        coordinator.refresh(refreshAutoCaps = true)
+        assertEquals(1, target.setSuggestionsCalls)
+        assertEquals(1, fullRefreshCallbacks)
+        assertTrue(target.englishSuggestions.contains("hello"))
+
+        // Selection echo with identical beforeText skips redundant prediction & setSuggestions().
+        coordinator.refresh(fromSelectionUpdate = true)
+        assertEquals(1, target.setSuggestionsCalls)
+        assertEquals(1, fullRefreshCallbacks)
+
+        // External cursor move or InputFilter changing live text refreshes immediately.
+        liveBefore = "wor"
+        coordinator.refresh(fromSelectionUpdate = true)
+        assertEquals(2, target.setSuggestionsCalls)
+        assertTrue(target.englishSuggestions.contains("world"))
     }
 }

@@ -2,10 +2,14 @@ package com.copydeep.deepkey.ime.clipboard
 
 import com.copydeep.deepkey.core.model.ClipboardEntry
 import com.copydeep.deepkey.core.model.FavoriteAddResult
-import com.copydeep.deepkey.ime.DebouncedSaveController
+import com.copydeep.deepkey.ime.FileHistoryPersistence
 import com.copydeep.deepkey.ime.StoragePaths
 import java.io.File
-import java.io.IOException
+import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CharsetEncoder
+import java.nio.charset.CodingErrorAction
 import java.util.Base64
 import java.util.concurrent.Executor
 
@@ -24,6 +28,12 @@ class ClipboardHistoryStore private constructor(
     initiallyHydrated: Boolean = true,
 ) {
 
+    private data class LoadedData(
+        val recent: List<ClipboardEntry>,
+        val favorites: List<ClipboardEntry>,
+        val migratedFromLegacy: Boolean,
+    )
+
     private data class DiskSnapshot(
         val favorites: List<ClipboardEntry>,
         val recent: List<ClipboardEntry>,
@@ -31,84 +41,107 @@ class ClipboardHistoryStore private constructor(
 
     private val recent = ArrayList<ClipboardEntry>()
     private val favorites = ArrayList<ClipboardEntry>()
-    private var clearedBeforeHydrate = false
     private var clearedRecentBeforeHydrate = false
     private var clearedFavoritesBeforeHydrate = false
     private val deletedRecentBeforeHydrate = HashSet<String>()
     private val deletedFavoritesBeforeHydrate = HashSet<String>()
-    private val saveController = DebouncedSaveController(
+    private val persistence = FileHistoryPersistence<LoadedData, DiskSnapshot>(
         lock = this,
+        file = file,
         delaySeconds = SAVE_DELAY_SECONDS,
+        initiallyHydrated = initiallyHydrated,
+        logTag = TAG,
+        clearInMemoryLocked = {
+            recent.clear()
+            favorites.clear()
+        },
+        readLoadedFromDisk = {
+            val loadedRecent = ArrayList<ClipboardEntry>(MAX_ENTRIES)
+            val loadedFavorites = ArrayList<ClipboardEntry>(MAX_FAVORITES)
+            val migrated = readInto(file, loadedRecent, loadedFavorites)
+            if (loadedRecent.isEmpty() && loadedFavorites.isEmpty() && !migrated) {
+                null
+            } else {
+                LoadedData(loadedRecent, loadedFavorites, migrated)
+            }
+        },
+        mergeLoadedLocked = ::mergeLoadedLocked,
+        onHydrationCompleteLocked = {
+            trimToCharBudgetLocked()
+            clearedRecentBeforeHydrate = false
+            clearedFavoritesBeforeHydrate = false
+            deletedRecentBeforeHydrate.clear()
+            deletedFavoritesBeforeHydrate.clear()
+        },
         snapshotLocked = ::snapshotForDiskLocked,
         writeSnapshot = ::writeDiskSnapshot,
-        initiallyHydrated = initiallyHydrated,
     )
 
     @Synchronized
     fun record(text: String, now: Long = System.currentTimeMillis()) {
-        if (saveController.isClosed || text.isBlank() || text.length > MAX_TEXT_LENGTH) return
-        if (!saveController.isHydrated) deletedRecentBeforeHydrate.remove(text)
+        if (persistence.isClosed || text.isBlank() || text.length > MAX_TEXT_LENGTH) return
+        if (!persistence.isHydrated) deletedRecentBeforeHydrate.remove(text)
         recent.removeAll { it.text == text }
         recent.add(0, ClipboardEntry(text, now, favorite = false))
         while (recent.size > MAX_ENTRIES) {
             recent.removeAt(recent.size - 1)
         }
         trimToCharBudgetLocked()
-        saveController.markDirtyLocked()
+        persistence.markDirtyLocked()
     }
 
     @Synchronized
     fun deleteRecent(text: String): Boolean {
-        if (saveController.isClosed) return false
+        if (persistence.isClosed) return false
         val removed = recent.removeAll { it.text == text }
-        if (!saveController.isHydrated) {
+        if (!persistence.isHydrated) {
             deletedRecentBeforeHydrate.add(text)
-            saveController.markDirtyLocked()
+            persistence.markDirtyLocked()
         } else if (removed) {
-            saveController.markDirtyLocked()
+            persistence.markDirtyLocked()
         }
         return removed
     }
 
     @Synchronized
     fun clearRecent(): Int {
-        if (saveController.isClosed) return 0
+        if (persistence.isClosed) return 0
         val removed = recent.size
-        if (!saveController.isHydrated) {
+        if (!persistence.isHydrated) {
             clearedRecentBeforeHydrate = true
             deletedRecentBeforeHydrate.clear()
             recent.clear()
-            saveController.markDirtyLocked()
+            persistence.markDirtyLocked()
             return removed
         }
         if (removed == 0) return 0
         recent.clear()
-        saveController.markDirtyLocked()
+        persistence.markDirtyLocked()
         return removed
     }
 
     @Synchronized
     fun addFavorite(text: String, now: Long = System.currentTimeMillis()): FavoriteAddResult {
-        if (saveController.isClosed || text.isBlank() || text.length > MAX_TEXT_LENGTH) {
+        if (persistence.isClosed || text.isBlank() || text.length > MAX_TEXT_LENGTH) {
             return FavoriteAddResult.IGNORED
         }
         if (favorites.any { it.text == text }) return FavoriteAddResult.ALREADY_EXISTS
         if (favorites.size >= MAX_FAVORITES) return FavoriteAddResult.LIMIT_REACHED
-        if (!saveController.isHydrated) deletedFavoritesBeforeHydrate.remove(text)
+        if (!persistence.isHydrated) deletedFavoritesBeforeHydrate.remove(text)
         favorites.add(ClipboardEntry(text, now, favorite = true))
-        saveController.markDirtyLocked()
+        persistence.markDirtyLocked()
         return FavoriteAddResult.ADDED
     }
 
     @Synchronized
     fun deleteFavorite(text: String): Boolean {
-        if (saveController.isClosed) return false
+        if (persistence.isClosed) return false
         val removed = favorites.removeAll { it.text == text }
-        if (!saveController.isHydrated) {
+        if (!persistence.isHydrated) {
             deletedFavoritesBeforeHydrate.add(text)
-            saveController.markDirtyLocked()
+            persistence.markDirtyLocked()
         } else if (removed) {
-            saveController.markDirtyLocked()
+            persistence.markDirtyLocked()
         }
         return removed
     }
@@ -116,7 +149,7 @@ class ClipboardHistoryStore private constructor(
     /** Moves one favorite earlier (`delta < 0`) or later (`delta > 0`) by one slot. */
     @Synchronized
     fun moveFavorite(text: String, delta: Int): Boolean {
-        if (saveController.isClosed || delta == 0) return false
+        if (persistence.isClosed || delta == 0) return false
         val index = favorites.indexOfFirst { it.text == text }
         if (index < 0) return false
         val target = index + if (delta < 0) -1 else 1
@@ -124,37 +157,29 @@ class ClipboardHistoryStore private constructor(
         val item = favorites[index]
         favorites[index] = favorites[target]
         favorites[target] = item
-        saveController.markDirtyLocked()
+        persistence.markDirtyLocked()
         return true
     }
 
     @Synchronized
     fun clearFavorites(): Int {
-        if (saveController.isClosed) return 0
+        if (persistence.isClosed) return 0
         val removed = favorites.size
-        if (!saveController.isHydrated) {
+        if (!persistence.isHydrated) {
             clearedFavoritesBeforeHydrate = true
             deletedFavoritesBeforeHydrate.clear()
             favorites.clear()
-            saveController.markDirtyLocked()
+            persistence.markDirtyLocked()
             return removed
         }
         if (removed == 0) return 0
         favorites.clear()
-        saveController.markDirtyLocked()
+        persistence.markDirtyLocked()
         return removed
     }
 
     /** Removes every recent and favorite record, deletes the disk file, and returns whether cleanup succeeded. */
-    fun clearAll(): Boolean {
-        val prepared = synchronized(this) {
-            recent.clear()
-            favorites.clear()
-            clearedBeforeHydrate = true
-            saveController.prepareClearLocked()
-        }
-        return saveController.commitPrepared(prepared)
-    }
+    fun clearAll(): Boolean = persistence.clearAndConfirm()
 
     @Synchronized
     fun recentEntries(): List<ClipboardEntry> = recent.toList()
@@ -197,87 +222,109 @@ class ClipboardHistoryStore private constructor(
         if (snapshot.recent.isEmpty() && snapshot.favorites.isEmpty()) {
             return StoragePaths.deleteFileAndTemp(file)
         }
-        return StoragePaths.writeAtomically(file) { writer ->
-            writer.appendLine("v$SAVE_VERSION")
+        return StoragePaths.writeAtomicallyStream(file) { out ->
+            out.write(VERSION_HEADER_BYTES)
             val encoder = Base64.getEncoder()
+            val utf8Encoder = Charsets.UTF_8.newEncoder()
+                .onMalformedInput(CodingErrorAction.REPLACE)
+                .onUnmappableCharacter(CodingErrorAction.REPLACE)
+            val chunk = ByteBuffer.allocate(STREAM_ENCODE_BUFFER_BYTES)
+            val nonClosing = NonClosingOutputStream(out)
             for (entry in snapshot.favorites) {
-                val encoded = encoder.encodeToString(entry.text.toByteArray(Charsets.UTF_8))
-                writer.appendLine("F\t$encoded\t${entry.timestamp}")
+                writeStreamingEntry(out, nonClosing, encoder, utf8Encoder, chunk, 'F'.code, entry)
             }
             for (entry in snapshot.recent) {
-                val encoded = encoder.encodeToString(entry.text.toByteArray(Charsets.UTF_8))
-                writer.appendLine("R\t$encoded\t${entry.timestamp}")
+                writeStreamingEntry(out, nonClosing, encoder, utf8Encoder, chunk, 'R'.code, entry)
             }
         }
+    }
+
+    private fun writeStreamingEntry(
+        out: OutputStream,
+        nonClosing: OutputStream,
+        base64: Base64.Encoder,
+        utf8Encoder: CharsetEncoder,
+        chunk: ByteBuffer,
+        kindByte: Int,
+        entry: ClipboardEntry,
+    ) {
+        out.write(kindByte)
+        out.write('\t'.code)
+        utf8Encoder.reset()
+        val chars = CharBuffer.wrap(entry.text)
+        base64.wrap(nonClosing).use { b64Out ->
+            while (true) {
+                chunk.clear()
+                val result = utf8Encoder.encode(chars, chunk, true)
+                val produced = chunk.position()
+                if (produced > 0) {
+                    b64Out.write(chunk.array(), 0, produced)
+                }
+                if (!result.isOverflow) break
+            }
+            while (true) {
+                chunk.clear()
+                val result = utf8Encoder.flush(chunk)
+                val produced = chunk.position()
+                if (produced > 0) {
+                    b64Out.write(chunk.array(), 0, produced)
+                }
+                if (!result.isOverflow) break
+            }
+        }
+        out.write('\t'.code)
+        writeAsciiLong(out, entry.timestamp)
+        out.write('\n'.code)
+    }
+
+    private fun writeAsciiLong(out: OutputStream, value: Long) {
+        val text = value.toString()
+        for (i in 0 until text.length) {
+            out.write(text[i].code)
+        }
+    }
+
+    private class NonClosingOutputStream(private val out: OutputStream) : OutputStream() {
+        override fun write(b: Int) = out.write(b)
+        override fun write(b: ByteArray, off: Int, len: Int) = out.write(b, off, len)
+        override fun flush() = out.flush()
+        override fun close() = out.flush()
     }
 
     /** Cancels any pending debounce timer and flushes once if dirty. */
-    fun close(async: Boolean = false) {
-        val prepared = synchronized(this) { saveController.prepareCloseLocked() }
-        saveController.flushPrepared(prepared, async = async)
-    }
+    fun close(async: Boolean = false) = persistence.close(async = async)
 
-    private fun read() {
-        if (!file.isFile) return
-        val migratedFromLegacy = try {
-            readInto(file, recent, favorites)
-        } catch (_: IOException) {
-            recent.clear()
+    private fun mergeLoadedLocked(loaded: LoadedData) {
+        if (!clearedRecentBeforeHydrate) {
+            for (disk in loaded.recent) {
+                if (recent.size >= MAX_ENTRIES) break
+                if (disk.text in deletedRecentBeforeHydrate) continue
+                if (recent.any { it.text == disk.text }) continue
+                recent += disk.copy(favorite = false)
+            }
+        }
+        if (!clearedFavoritesBeforeHydrate) {
+            val preHydrationFavorites = favorites.toList()
             favorites.clear()
-            false
-        }
-        if (migratedFromLegacy) {
-            synchronized(this) {
-                saveController.markDirtyLocked()
+            for (disk in loaded.favorites) {
+                if (favorites.size >= MAX_FAVORITES) break
+                if (disk.text in deletedFavoritesBeforeHydrate) continue
+                if (favorites.any { it.text == disk.text }) continue
+                favorites += disk.copy(favorite = true)
+            }
+            for (added in preHydrationFavorites) {
+                if (favorites.size >= MAX_FAVORITES) break
+                if (favorites.any { it.text == added.text }) continue
+                favorites += added
             }
         }
-    }
-
-    private fun mergeLoaded(
-        loadedRecent: List<ClipboardEntry>,
-        loadedFavorites: List<ClipboardEntry>,
-        migratedFromLegacy: Boolean,
-    ) {
-        val prepared = synchronized(this) {
-            if (!clearedBeforeHydrate) {
-                if (!clearedRecentBeforeHydrate) {
-                    for (disk in loadedRecent) {
-                        if (recent.size >= MAX_ENTRIES) break
-                        if (disk.text in deletedRecentBeforeHydrate) continue
-                        if (recent.any { it.text == disk.text }) continue
-                        recent += disk.copy(favorite = false)
-                    }
-                }
-                if (!clearedFavoritesBeforeHydrate) {
-                    val preHydrationFavorites = favorites.toList()
-                    favorites.clear()
-                    for (disk in loadedFavorites) {
-                        if (favorites.size >= MAX_FAVORITES) break
-                        if (disk.text in deletedFavoritesBeforeHydrate) continue
-                        if (favorites.any { it.text == disk.text }) continue
-                        favorites += disk.copy(favorite = true)
-                    }
-                    for (added in preHydrationFavorites) {
-                        if (favorites.size >= MAX_FAVORITES) break
-                        if (favorites.any { it.text == added.text }) continue
-                        favorites += added
-                    }
-                }
-                if (migratedFromLegacy) {
-                    saveController.markDirtyLocked()
-                }
-            }
-            trimToCharBudgetLocked()
-            clearedRecentBeforeHydrate = false
-            clearedFavoritesBeforeHydrate = false
-            deletedRecentBeforeHydrate.clear()
-            deletedFavoritesBeforeHydrate.clear()
-            saveController.markHydratedLocked()
+        if (loaded.migratedFromLegacy) {
+            persistence.markDirtyLocked()
         }
-        saveController.commitPrepared(prepared)
     }
 
     companion object {
+        private const val TAG = "ClipboardHistoryStore"
         const val MAX_ENTRIES = StoragePaths.CLIPBOARD_MAX_ENTRIES
         const val MAX_FAVORITES = StoragePaths.CLIPBOARD_MAX_FAVORITES
 
@@ -289,13 +336,15 @@ class ClipboardHistoryStore private constructor(
         const val MAX_TOTAL_CHARS = StoragePaths.CLIPBOARD_MAX_TOTAL_CHARS
         private const val SAVE_DELAY_SECONDS = 1L
         private const val SAVE_VERSION = 2
+        private const val STREAM_ENCODE_BUFFER_BYTES = 12 * 1024
+        private val VERSION_HEADER_BYTES = "v$SAVE_VERSION\n".toByteArray(Charsets.US_ASCII)
         // Each UTF-16 code unit encodes to at most 3 UTF-8 bytes (4-byte UTF-8 takes 2 UTF-16 units),
         // so Base64 of MAX_TEXT_LENGTH chars can never exceed MAX_TEXT_LENGTH * 4 characters.
         private const val MAX_ENCODED_TEXT_LENGTH = MAX_TEXT_LENGTH * 4
 
         fun load(file: File): ClipboardHistoryStore {
             val store = ClipboardHistoryStore(file)
-            store.read()
+            store.persistence.readSync()
             return store
         }
 
@@ -309,21 +358,7 @@ class ClipboardHistoryStore private constructor(
             onLoaded: () -> Unit = {},
         ): ClipboardHistoryStore {
             val store = ClipboardHistoryStore(file, initiallyHydrated = false)
-            executor.execute {
-                val loadedRecent = ArrayList<ClipboardEntry>(MAX_ENTRIES)
-                val loadedFavorites = ArrayList<ClipboardEntry>(MAX_FAVORITES)
-                var migratedFromLegacy = false
-                if (file.isFile) {
-                    try {
-                        migratedFromLegacy = readInto(file, loadedRecent, loadedFavorites)
-                    } catch (_: IOException) {
-                        loadedRecent.clear()
-                        loadedFavorites.clear()
-                    }
-                }
-                store.mergeLoaded(loadedRecent, loadedFavorites, migratedFromLegacy)
-                onLoaded()
-            }
+            store.persistence.hydrateAsync(executor, onLoaded)
             return store
         }
 
@@ -334,7 +369,8 @@ class ClipboardHistoryStore private constructor(
             val loadedFavorites = ArrayList<ClipboardEntry>(MAX_FAVORITES)
             try {
                 readInto(file, loadedRecent, loadedFavorites)
-            } catch (_: IOException) {
+            } catch (error: Throwable) {
+                runCatching { android.util.Log.w(TAG, "failed reading entries ${file.name}", error) }
                 return emptyList()
             }
             return ArrayList<ClipboardEntry>(loadedFavorites.size + loadedRecent.size).apply {

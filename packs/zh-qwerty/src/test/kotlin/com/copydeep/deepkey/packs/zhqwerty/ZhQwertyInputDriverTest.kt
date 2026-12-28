@@ -113,6 +113,7 @@ class ZhQwertyInputDriverTest {
         val engine = FakeChineseEngine()
         val editor = FakeEditor()
         val session = InputSession(predictor = null, chinese = engine)
+        var composingSpanEndedCount = 0
         override val chineseInput = ChineseInputController(
             editor = editor,
             onClearCandidates = {},
@@ -121,6 +122,7 @@ class ZhQwertyInputDriverTest {
             settleMs = 50L,
             isChineseMode = { true },
             canCompose = { true },
+            onComposingSpanEnded = { composingSpanEndedCount++ },
         )
         var returns = 0
         var learningResets = 0
@@ -223,5 +225,25 @@ class ZhQwertyInputDriverTest {
         assertTrue(fallback.onEvent(PackKeyEvent.MoveCursor(-1)))
         assertFalse(fallback.isComposing)
         assertEquals(listOf("ni"), rejecting.editor.committed)
+    }
+    @Test
+    fun failedCandidateSelectPreservesComposingSpanUntilSelectionSucceeds() {
+        val host = FakeHost()
+        val driver = ZhQwertyInputDriver(host)
+
+        driver.onEvent(PackKeyEvent.CharTap("n"))
+        assertTrue(driver.isComposing)
+        assertEquals(0, host.composingSpanEndedCount)
+
+        // Out-of-bounds candidate index fails without resetting ComposingSpanTracker.
+        assertFalse(driver.onEvent(PackKeyEvent.CandidateSelected(index = 99)))
+        assertTrue(driver.isComposing)
+        assertEquals(0, host.composingSpanEndedCount)
+
+        // Valid candidate selection commits and ends composing span once.
+        assertTrue(driver.onEvent(PackKeyEvent.CandidateSelected(index = 0)))
+        assertFalse(driver.isComposing)
+        assertEquals(1, host.composingSpanEndedCount)
+        assertEquals(listOf("你好"), host.editor.committed)
     }
 }

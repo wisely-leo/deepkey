@@ -31,6 +31,7 @@ class RimeController internal constructor(
     private val onAsyncStateUpdated: (ComposingState) -> Unit,
     private val onReady: (RimeChineseEngine) -> Unit,
     private val onError: (RimeAssets.Error) -> Boolean,
+    private val onRuntimeRevoked: () -> Unit = {},
     private val runtime: RimeRuntimeExecutor,
     private val ensureAssetsAction: () -> Unit,
     private val prepareEngineAction: (
@@ -59,6 +60,8 @@ class RimeController internal constructor(
         onReady: (RimeChineseEngine) -> Unit,
         /** Displays an initialization error; returns true when shown so retries can notify once visible. */
         onError: (RimeAssets.Error) -> Boolean,
+        /** Invoked on service main thread when another service or offline clear tears down our live runtime. */
+        onRuntimeRevoked: () -> Unit = {},
     ) : this(
         postServiceMain = handler::post,
         postUiMain = UserDataManager::postMain,
@@ -66,6 +69,7 @@ class RimeController internal constructor(
         onAsyncStateUpdated = onAsyncStateUpdated,
         onReady = onReady,
         onError = onError,
+        onRuntimeRevoked = onRuntimeRevoked,
         runtime = RimeRuntimeExecutor.shared,
         ensureAssetsAction = context.applicationContext.let { appContext ->
             {
@@ -145,8 +149,26 @@ class RimeController internal constructor(
             initialPinyinCorrection,
             initialMixedEnglish,
             { token == generation.get() && isActive() },
-            { runtime.markStartedOnWorker(epoch) },
-            { runtime.markStoppedOnWorker() },
+            {
+                runtime.markStartedOnWorker(epoch) {
+                    postServiceMain(
+                        Runnable {
+                            if (ownedEpoch == epoch) {
+                                generation.incrementAndGet()
+                                preparing = false
+                                val revoked = engine
+                                engine = null
+                                ownedEpoch = 0L
+                                revoked?.markClosedLocally()
+                                if (isActive()) {
+                                    onRuntimeRevoked()
+                                }
+                            }
+                        },
+                    )
+                }
+            },
+            { runtime.markStoppedOnWorker(epoch) },
             { state ->
                 if (token == generation.get() && isActive()) {
                     onAsyncStateUpdated(state)
@@ -157,16 +179,19 @@ class RimeController internal constructor(
                     Runnable {
                         if (token != generation.get()) {
                             // A newer generation already scheduled reset/close or
-                            // cancelPending. Destroy this session only if our epoch
-                            // still owns the live runtime; otherwise mark closed locally.
+                            // cancelPending. Stop the runtime if our epoch still
+                            // owns it so a failed follow-up prepare() cannot leak
+                            // LevelDB handles; otherwise mark closed locally.
                             ready.markClosing()
-                            runtime.destroySessionIfOwned(epoch, ready)
+                            if (ownedEpoch == epoch) ownedEpoch = 0L
+                            runtime.stopIfOwned(epoch, ready)
                             return@Runnable
                         }
                         if (!isActive()) {
                             preparing = false
                             ready.markClosing()
-                            runtime.destroySessionIfOwned(epoch, ready)
+                            if (ownedEpoch == epoch) ownedEpoch = 0L
+                            runtime.stopIfOwned(epoch, ready)
                             return@Runnable
                         }
                         preparing = false

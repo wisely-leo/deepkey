@@ -520,25 +520,27 @@ class ReturnKeyIntegrationTest {
             assertEquals("空格", findKeyByType(KeyType.SPACE).key.label)
             assertEquals(KeyboardTheme.Light.returnActive, sampleActiveReturnCapColor())
 
-            // 3. Numeric field on T9 stays on T9Page.NUMBERS with field action (完成) and plain return (换行).
-            val numericDone = EditorInfo().apply {
-                inputType = InputType.TYPE_CLASS_NUMBER
+            // 3. T9Page.NUMBERS reflects field action (完成) and plain return (换行) cleanly.
+            val textDone = EditorInfo().apply {
+                inputType = InputType.TYPE_CLASS_TEXT
                 imeOptions = EditorInfo.IME_ACTION_DONE
             }
-            editorInfo = numericDone
-            view.onEditorInfo(numericDone)
+            editorInfo = textDone
+            view.onEditorInfo(textDone)
+            view.switchT9Page(T9Page.NUMBERS)
             coordinator.refresh()
             assertEquals(T9Page.NUMBERS, view.t9Page)
             assertEquals("完成", view.returnLabelForTest())
             assertTrue(view.returnActiveForTest())
             assertEquals(KeyboardTheme.Light.returnActive, sampleActiveReturnCapColor())
 
-            val numericPlain = EditorInfo().apply {
-                inputType = InputType.TYPE_CLASS_NUMBER
+            val textPlain = EditorInfo().apply {
+                inputType = InputType.TYPE_CLASS_TEXT
                 imeOptions = EditorInfo.IME_ACTION_NONE
             }
-            editorInfo = numericPlain
-            view.onEditorInfo(numericPlain)
+            editorInfo = textPlain
+            view.onEditorInfo(textPlain)
+            view.switchT9Page(T9Page.NUMBERS)
             coordinator.refresh()
             assertEquals(T9Page.NUMBERS, view.t9Page)
             assertEquals("换行", view.returnLabelForTest())

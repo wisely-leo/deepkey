@@ -1,19 +1,31 @@
 package com.copydeep.deepkey.packs.zht9
 
+import android.os.Handler
 import android.view.MotionEvent
+import android.view.View
+import com.copydeep.deepkey.keyboard.core.FlingScroller
+import com.copydeep.deepkey.keyboard.core.ScrollableStripTouchHelper
 import com.copydeep.deepkey.keyboard.theme.KeyboardPaints
-import kotlin.math.abs
-import kotlin.math.sign
+import com.copydeep.deepkey.keyboard.tuning.KeyboardTuning
 
 /**
- * Owns state, layout caching, tap selection, and horizontal scroll for the
- * portrait T9 top pinyin bar. Kept outside [com.copydeep.deepkey.keyboard.KeyboardView]
- * so T9 pinyin-bar touch logic stays self-contained.
+ * Owns state, layout caching, tap selection, and inertial horizontal scroll
+ * for the portrait T9 top pinyin bar via [ScrollableStripTouchHelper].
  */
 internal class T9PinyinBarController(
+    view: View,
+    handler: Handler,
+    tuning: KeyboardTuning,
     private val paints: KeyboardPaints,
     private val invalidate: () -> Unit,
 ) {
+    private val stripTouch = ScrollableStripTouchHelper(
+        view = view,
+        handler = handler,
+        axis = FlingScroller.Axis.HORIZONTAL,
+        tuning = tuning,
+        onScrollChanged = { invalidate() },
+    )
 
     var options: List<String> = emptyList()
         private set
@@ -21,23 +33,16 @@ internal class T9PinyinBarController(
     var selectedIndex: Int = -1
         private set
 
-    var pressedIndex: Int = -1
-        private set
+    val pressedIndex: Int get() = stripTouch.pressedIndex
 
-    var scrollPx: Float = 0f
-        private set
+    val scrollPx: Float get() = stripTouch.scrollPx
 
     var cachedLayout: T9PinyinBarLayout? = null
         private set
-    private var pointerId = -1
-    val activePointerId: Int
-        get() = pointerId
-    private var downX = 0f
-    private var downY = 0f
-    private var dragOriginX = 0f
-    private var downScrollPx = 0f
-    private var scrolled = false
-    private var cancelledByVerticalLeave = false
+
+    val activePointerId: Int get() = stripTouch.pointerId
+
+    private var lastViewportWidthPx: Float = 0f
 
     fun setOptions(newOptions: List<String>, newSelectedIndex: Int, t9Metrics: T9Metrics?) {
         val optionsChanged = options != newOptions
@@ -47,16 +52,16 @@ internal class T9PinyinBarController(
         selectedIndex = newSelectedIndex
         if (optionsChanged) {
             cachedLayout = null
-            scrollPx = 0f
-            pointerId = -1
-            pressedIndex = -1
-            scrolled = false
-            cancelledByVerticalLeave = false
+            stripTouch.resetFling()
+            stripTouch.setScrollPx(0f)
+            stripTouch.resetTouch()
         }
         if (t9Metrics != null && newOptions.isNotEmpty()) {
             val layout = layoutFor(t9Metrics)
+            lastViewportWidthPx = t9Metrics.contentWidthPx
             if (newSelectedIndex in newOptions.indices) {
-                scrollPx = layout.scrollToEnsureVisible(newSelectedIndex, scrollPx)
+                stripTouch.stopFling()
+                stripTouch.setScrollPx(layout.scrollToEnsureVisible(newSelectedIndex, scrollPx))
             }
         }
         invalidate()
@@ -64,32 +69,36 @@ internal class T9PinyinBarController(
 
     fun onMetricsChanged(t9Metrics: T9Metrics?, resetScroll: Boolean = false) {
         cachedLayout = null
+        stripTouch.resetFling()
         if (resetScroll) {
-            scrollPx = 0f
-            pointerId = -1
-            pressedIndex = -1
-            scrolled = false
-            cancelledByVerticalLeave = false
+            stripTouch.setScrollPx(0f)
+            stripTouch.resetTouch()
         }
         if (t9Metrics == null || options.isEmpty()) {
-            scrollPx = 0f
+            stripTouch.setScrollPx(0f)
             return
         }
+        lastViewportWidthPx = t9Metrics.contentWidthPx
         val layout = layoutFor(t9Metrics)
-        scrollPx = if (resetScroll && selectedIndex in options.indices) {
-            layout.scrollToEnsureVisible(selectedIndex, 0f)
+        if (resetScroll && selectedIndex in options.indices) {
+            stripTouch.setScrollPx(layout.scrollToEnsureVisible(selectedIndex, 0f))
         } else {
-            scrollPx.coerceIn(0f, layout.maxScrollPx)
+            stripTouch.clampScroll(layout.maxScrollPx)
         }
     }
 
     fun cancel() {
-        val dirty = pressedIndex != -1 || pointerId != -1
-        pointerId = -1
-        pressedIndex = -1
-        scrolled = false
-        cancelledByVerticalLeave = false
+        stripTouch.resetFling()
+        val scrollClamped = stripTouch.clampScroll(cachedLayout?.maxScrollPx ?: 0f)
+        val dirty = scrollClamped || pressedIndex != -1 || activePointerId != -1
+        stripTouch.resetTouch()
         if (dirty) invalidate()
+    }
+
+    fun onDetached() {
+        stripTouch.resetFling()
+        stripTouch.clampScroll(cachedLayout?.maxScrollPx ?: 0f)
+        stripTouch.resetTouch()
     }
 
     fun layoutFor(t9Metrics: T9Metrics): T9PinyinBarLayout {
@@ -120,17 +129,15 @@ internal class T9PinyinBarController(
         val idx = event.actionIndex
         val y = event.getY(idx)
         if (y < 0f || y >= barHeight) return false
-        if (options.isEmpty() || pointerId >= 0) return true
         val x = event.getX(idx)
+        if (x < t9Metrics.contentLeftPx || x > t9Metrics.contentLeftPx + t9Metrics.contentWidthPx) {
+            return false
+        }
+        if (options.isEmpty() || stripTouch.isActive) return true
+        lastViewportWidthPx = t9Metrics.contentWidthPx
         val layout = layoutFor(t9Metrics)
         val hit = layout.indexAt(x, scrollPx)
-        pointerId = event.getPointerId(idx)
-        downX = x
-        downY = y
-        downScrollPx = scrollPx
-        scrolled = false
-        cancelledByVerticalLeave = false
-        pressedIndex = hit
+        stripTouch.beginPress(event, event.getPointerId(idx), x, y, hit)
         invalidate()
         return true
     }
@@ -140,49 +147,27 @@ internal class T9PinyinBarController(
      * pinyin bar without swallowing concurrent moves from other fingers.
      */
     fun onMove(event: MotionEvent, t9Metrics: T9Metrics, moveSlopPx: Float) {
-        if (pointerId < 0) return
+        if (!stripTouch.isActive) return
         val barHeight = t9Metrics.pinyinBarHeightPx
         if (barHeight <= 0f) return
-        val idx = event.findPointerIndex(pointerId)
+        val idx = event.findPointerIndex(stripTouch.pointerId)
         if (idx < 0) return
         val x = event.getX(idx)
         val y = event.getY(idx)
+        lastViewportWidthPx = t9Metrics.contentWidthPx
         val layout = layoutFor(t9Metrics)
-        var dirty = false
-        if (!scrolled) {
-            if (cancelledByVerticalLeave) return
-            val dx = x - downX
-            val dy = y - downY
-            val outsideVertical = y < 0f || y >= barHeight
-            val verticalDrag = abs(dy) >= moveSlopPx && abs(dy) > abs(dx)
-            if (outsideVertical || verticalDrag) {
-                cancelledByVerticalLeave = true
-                if (pressedIndex != -1) {
-                    pressedIndex = -1
-                    dirty = true
-                }
-            } else if (abs(dx) >= moveSlopPx && layout.maxScrollPx > 0f) {
-                scrolled = true
-                dragOriginX = downX + sign(dx) * moveSlopPx
-                if (pressedIndex != -1) {
-                    pressedIndex = -1
-                    dirty = true
-                }
-            }
-        }
-        if (scrolled) {
-            val next = (downScrollPx - (x - dragOriginX)).coerceIn(0f, layout.maxScrollPx)
-            if (next != scrollPx) {
-                scrollPx = next
-                dirty = true
-            }
-        } else if (!cancelledByVerticalLeave) {
-            val hit = if (y >= 0f && y < barHeight) layout.indexAt(x, scrollPx) else -1
-            if (hit != pressedIndex) {
-                pressedIndex = hit
-                dirty = true
-            }
-        }
+        val inVerticalBounds = y >= 0f && y < barHeight
+        val dirty = stripTouch.onMove(
+            event = event,
+            x = x,
+            y = y,
+            moveSlopPx = moveSlopPx,
+            maxScrollPx = { layout.maxScrollPx },
+            viewportSpanPx = { t9Metrics.contentWidthPx },
+            inBounds = inVerticalBounds,
+            cancelOnLeaveBounds = true,
+            hitAt = { layout.indexAt(x, scrollPx) },
+        )
         if (dirty) invalidate()
     }
 
@@ -191,17 +176,23 @@ internal class T9PinyinBarController(
      * bar. Returns true when this controller consumed the release.
      */
     fun onUp(event: MotionEvent, onSelected: (Int) -> Unit): Boolean {
-        if (pointerId < 0) return false
+        if (!stripTouch.isActive) return false
         val upId = event.getPointerId(event.actionIndex)
-        if (upId != pointerId) return false
-        val selected = if (!scrolled && !cancelledByVerticalLeave) pressedIndex else -1
-        pointerId = -1
-        pressedIndex = -1
-        scrolled = false
-        cancelledByVerticalLeave = false
+        if (upId != stripTouch.pointerId) return false
+        val maxScroll = cachedLayout?.maxScrollPx ?: 0f
+        val release = stripTouch.finishPress(event, upId)
         invalidate()
-        if (selected in options.indices) {
-            onSelected(selected)
+        if (release.tappedIndex in options.indices) {
+            stripTouch.springBackIfOverscrolled(maxScroll)
+            onSelected(release.tappedIndex)
+        } else if (release.wasScrolled) {
+            stripTouch.endDrag(
+                velocityPxPerSec = release.velocityPxPerSec,
+                maxScrollPx = maxScroll,
+                viewportSpanPx = lastViewportWidthPx,
+            )
+        } else {
+            stripTouch.springBackIfOverscrolled(maxScroll)
         }
         return true
     }

@@ -6,14 +6,13 @@ import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.text.InputType
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.copydeep.deepkey.ime.chinese.T9PunctSet
-import com.copydeep.deepkey.ime.chinese.T9PunctuationCycler
+import com.copydeep.deepkey.packs.zht9.T9PunctSet
+import com.copydeep.deepkey.packs.zht9.T9PunctuationCycler
 import com.copydeep.deepkey.core.model.KeyboardPackId
 import com.copydeep.deepkey.core.spi.GlobalImeEvent
 import com.copydeep.deepkey.core.spi.PackKeyEvent
@@ -801,42 +800,33 @@ class T9PortraitTouchTest {
     }
 
     @Test
-    fun numericAndDateTimeFieldsGuardT9LettersAndUseAsciiSymbols() {
-        onMain {
-            view.onEditorInfo(
-                EditorInfo().apply {
-                    inputType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
-                },
-            )
-            measureAndLayout()
-        }
+    fun t9NumberAndSymbolPagesSwitchAndReturnToLettersCleanly() {
+        // Numeric/datetime fields are HARD-routed to EN_QWERTY by InputModeManager;
+        // inside T9 text fields, 123 / #@¥ / 拼音 switch cleanly across T9 pages and Chinese symbols.
+        tapKeyById("t9:switch_numbers")
         assertEquals(T9Page.NUMBERS, onMain { view.t9Page })
 
-        // Tapping 拼音 in a non-Chinese numeric/datetime field must not enter dead T9 LETTERS.
-        tapKeyById("t9:switch_alpha")
-        assertEquals(T9Page.NUMBERS, onMain { view.t9Page })
-
-        // Tapping #@¥ opens ASCII symbol pages (: and (, not full-width ： / （).
         tapKeyById("t9:switch_symbols")
         assertEquals(T9Page.SYMBOLS_PRIMARY, onMain { view.t9Page })
-        val asciiColon = onMain { findKeyByChar(":") }
         val fullWidthColon = onMain { findKeyByChar("：") }
-        assertNotNull("non-Chinese T9 symbol page must provide ASCII ':'", asciiColon)
-        assertNull("non-Chinese T9 symbol page must not show full-width '：'", fullWidthColon)
+        assertNotNull("T9 symbol page must provide full-width '：'", fullWidthColon)
 
-        // Bottom-left key is labeled "123" (not "ABC"/"拼音") and returns to T9Page.NUMBERS.
         val returnKey = onMain { findKeyById("switch_alpha") }
         assertNotNull(returnKey)
-        assertEquals("123", returnKey!!.key.label)
+        assertEquals("拼音", returnKey!!.key.label)
 
-        // Tapping ASCII ':' commits ':' without jumping to dead LETTERS.
-        tapAt(asciiColon!!.rect.centerX(), asciiColon.rect.centerY())
-        assertEquals(listOf(":"), chars)
+        // `：` stays on SYMBOLS_PRIMARY; tapping bottom-left `拼音` returns to LETTERS.
+        tapAt(fullWidthColon!!.rect.centerX(), fullWidthColon.rect.centerY())
+        assertEquals(listOf("："), chars)
         assertEquals(T9Page.SYMBOLS_PRIMARY, onMain { view.t9Page })
 
-        // Tapping bottom-left "123" returns cleanly to T9Page.NUMBERS.
         tapAt(returnKey.rect.centerX(), returnKey.rect.centerY())
+        assertEquals(T9Page.LETTERS, onMain { view.t9Page })
+
+        tapKeyById("t9:switch_numbers")
         assertEquals(T9Page.NUMBERS, onMain { view.t9Page })
+        tapKeyById("t9:switch_alpha")
+        assertEquals(T9Page.LETTERS, onMain { view.t9Page })
     }
 
     private fun dispatchMotion(downTime: Long, eventTime: Long, action: Int, x: Float, y: Float) {

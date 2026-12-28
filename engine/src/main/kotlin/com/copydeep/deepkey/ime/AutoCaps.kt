@@ -21,9 +21,16 @@ object AutoCaps {
     fun isEligible(inputType: Int): Boolean =
         EditorFieldProfile.from(inputType).allowsAutoCaps
 
-    fun shouldCapitalize(inputType: Int, textBeforeCursor: CharSequence?): Boolean {
-        if (!isEligible(inputType)) return false
-        if (inputType and InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS != 0) return true
+    fun shouldCapitalize(inputType: Int, textBeforeCursor: CharSequence?): Boolean =
+        shouldCapitalize(inputType, textBeforeCursor, EditorFieldProfile.from(inputType))
+
+    fun shouldCapitalize(
+        inputType: Int,
+        textBeforeCursor: CharSequence?,
+        profile: EditorFieldProfile,
+    ): Boolean {
+        if (!profile.allowsAutoCaps) return false
+        if (profile.isAllCaps) return true
 
         val text = textBeforeCursor ?: return false
         val words = inputType and InputType.TYPE_TEXT_FLAG_CAP_WORDS != 0

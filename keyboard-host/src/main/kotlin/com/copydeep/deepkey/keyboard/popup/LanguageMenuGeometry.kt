@@ -75,8 +75,7 @@ object LanguageMenuGeometry {
     ): LanguageMenuPlacement {
         val style = KeyboardStyles.forLandscape(landscape)
         val safeContentWidth = max(contentWidthPx, 1f)
-        val scaleX = safeContentWidth / style.layout.referenceWidth
-        val visualPtPx = style.visualPtPx(scaleX, scaleX, safeContentWidth)
+        val visualPtPx = style.iosPtToPx(safeContentWidth)
         val menu = style.appearance.resolve(visualPtPx).languageMenu
         return compute(keyCenterX, keyTop, contentLeftPx, contentWidthPx, menu, rowCount)
     }

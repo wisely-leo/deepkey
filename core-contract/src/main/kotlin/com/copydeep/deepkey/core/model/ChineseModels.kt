@@ -21,6 +21,7 @@ data class ComposingState(
     val selectedPinyinIndex: Int = -1,
     val rawBuffer: String = text,
     val lockedPinyin: String? = pinyinOptions.getOrNull(selectedPinyinIndex),
+    val hasMoreCandidates: Boolean = false,
 )
 
 /**
@@ -115,6 +116,9 @@ interface ChineseEngine {
     fun selectPinyin(index: Int): ComposingState? = composing
 
     fun cyclePinyin(): ComposingState? = composing
+
+    /** Requests loading remaining candidates when the engine initially served a compact page. */
+    fun expandCandidates(): ComposingState? = composing
 
     fun select(index: Int): CandidateSelection?
 

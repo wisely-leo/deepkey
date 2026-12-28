@@ -8,7 +8,8 @@ import com.copydeep.deepkey.keyboard.style.ChineseLayout
 /**
  * Grouped modal sheet for built-in keyboard options:
  * - English QWERTY is always enabled so passwords, URLs, and Latin input stay available.
- * - Simplified Chinese is 0–1 mutually exclusive between QWERTY and 9-Key (T9).
+ * - Simplified Chinese QWERTY and 9-Key (T9) may be independently enabled (0–2)
+ *   and cycled in fixed order with the Globe key.
  */
 internal object KeyboardLanguagesDialog {
 
@@ -30,31 +31,36 @@ internal object KeyboardLanguagesDialog {
                 isEnabled = { false },
                 onClick = { _, _ -> Unit },
             ),
-            SoftUiOptionSheet.OptionSpec(
-                sectionTitleRes = R.string.keyboards_section_chinese,
+t                sectionTitleRes = R.string.keyboards_section_chinese,
                 titleRes = R.string.chinese_qwerty_keyboard_title,
-                isChecked = { settingsStore.load().chineseLayout == ChineseLayout.QWERTY },
-                onClick = { _, sync ->
-                    val current = settingsStore.load().chineseLayout
-                    settingsStore.saveChineseLayout(
-                        if (current == ChineseLayout.QWERTY) null else ChineseLayout.QWERTY,
-                    )
-                    sync()
-                    onChanged()
-                },
+                layout = ChineseLayout.QWERTY,
+                settingsStore = settingsStore,
+                onChanged = onChanged,
             ),
-            SoftUiOptionSheet.OptionSpec(
-                titleRes = R.string.chinese_t9_keyboard_title,
-                isChecked = { settingsStore.load().chineseLayout == ChineseLayout.T9 },
-                onClick = { _, sync ->
-                    val current = settingsStore.load().chineseLayout
-                    settingsStore.saveChineseLayout(
-                        if (current == ChineseLayout.T9) null else ChineseLayout.T9,
-                    )
-                    sync()
-                    onChanged()
-                },
+t                titleRes = R.string.chinese_t9_keyboard_title,
+                layout = ChineseLayout.T9,
+                settingsStore = settingsStore,
+                onChanged = onChanged,
             ),
         ),
+    )
+
+    private fun chineseLayoutOption(
+        titleRes: Int,
+        layout: ChineseLayout,
+        settingsStore: KeyboardSettingsStore,
+        onChanged: () -> Unit,
+        sectionTitleRes: Int? = null,
+    ): SoftUiOptionSheet.OptionSpec = SoftUiOptionSheet.OptionSpec(
+        sectionTitleRes = sectionTitleRes,
+        titleRes = titleRes,
+        isChecked = { layout in settingsStore.load().chineseLayouts },
+        onClick = { _, sync ->
+            val current = settingsStore.load().chineseLayouts
+            val updated = if (layout in current) current - layout else current + layout
+            settingsStore.saveChineseLayouts(updated)
+            sync()
+            onChanged()
+        },
     )
 }

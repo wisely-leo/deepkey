@@ -66,6 +66,20 @@ interface EditorGateway {
     fun batchEdit(block: () -> Unit)
     fun setComposingText(text: String)
     fun replaceWithComposing(text: String, existingText: String = text)
+
+    /**
+     * Re-enters composition for [text] by replacing [existingText], returning
+     * `false` if the editor text no longer matches or could not be replaced so
+     * callers can reset stale composing state instead of appending duplicates.
+     *
+     * Default implementation preserves source compatibility for existing
+     * [EditorGateway] implementations that only override [replaceWithComposing].
+     */
+    fun tryReplaceWithComposing(text: String, existingText: String = text): Boolean {
+        replaceWithComposing(text, existingText)
+        return true
+    }
+
     fun clearComposing()
     fun finishComposing()
     fun space()
@@ -171,6 +185,8 @@ interface PackInputDriver {
     fun onCommitTransient(commitTypedLetters: Boolean)
     /** Confirms pack-owned auxiliary transient state (e.g. T9 punctuation cycling) without ending primary composition. */
     fun onConfirmAuxiliaryTransient(): Boolean = false
+    /** Resets pack-owned auxiliary transient state without touching the active editor InputConnection. */
+    fun onResetAuxiliaryTransient() {}
     /** Synchronizes pack-owned auxiliary surface state whenever the host refreshes composing candidates. */
     fun onComposingStateChanged(state: ComposingState?) {}
     fun onReset()

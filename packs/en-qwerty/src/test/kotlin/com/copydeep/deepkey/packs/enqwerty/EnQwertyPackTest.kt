@@ -5,6 +5,7 @@ import com.copydeep.deepkey.core.model.KeyboardPackId
 import com.copydeep.deepkey.core.model.Plane
 import com.copydeep.deepkey.core.spi.KeyboardFieldConfig
 import com.copydeep.deepkey.core.spi.PageSwitchRequest
+import com.copydeep.deepkey.core.tuning.KeyboardStrings
 import com.copydeep.deepkey.keyboard.style.KeyboardStyles
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,6 +32,11 @@ class EnQwertyPackTest {
         assertEquals(KeyPageId.SYMBOLS, EnQwertyPack.resolvePageSwitch(KeyPageId.NUMBERS, PageSwitchRequest.ToSymbols))
         assertEquals(KeyPageId.LETTERS, EnQwertyPack.resolvePageSwitch(KeyPageId.SYMBOLS, PageSwitchRequest.ToLetters))
         assertNull(EnQwertyPack.resolvePageSwitch(KeyPageId.NUMBERS, PageSwitchRequest.ToggleMore))
+
+        assertEquals(KeyboardStrings.SPACE_HINT_EN_US, EnQwertyPack.spaceHintLabel(KeyPageId.LETTERS))
+        assertNull(EnQwertyPack.spaceHintLabel(KeyPageId.NUMBERS))
+        assertNull(EnQwertyPack.spaceHintLabel(KeyPageId.SYMBOLS))
+        assertNull(EnQwertyPack.spaceHintSpanKeyId(KeyPageId.LETTERS))
     }
 
     @Test

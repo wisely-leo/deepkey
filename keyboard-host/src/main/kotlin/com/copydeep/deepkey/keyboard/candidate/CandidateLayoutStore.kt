@@ -4,6 +4,7 @@ import android.graphics.RectF
 import com.copydeep.deepkey.keyboard.KeyboardMetrics
 import com.copydeep.deepkey.keyboard.theme.CellBounds
 import com.copydeep.deepkey.keyboard.theme.KeyboardPaints
+import com.copydeep.deepkey.keyboard.theme.KeyboardText
 import kotlin.math.max
 
 /**
@@ -23,12 +24,56 @@ internal class CandidateLayoutStore(private val paints: KeyboardPaints) {
     private var cachedStripMode: StripMode? = null
     private var cachedStripSuggestions: List<String>? = null
 
+    /** Pre-ellipsized 3-slot QuickType labels prepared outside `onDraw()`. */
+    val quickTypeLabels: Array<String> = arrayOf("", "", "")
+    val previousQuickTypeLabels: Array<String> = arrayOf("", "", "")
+    private var cachedQuickTypeTextSizePx = -1f
+    private var cachedQuickTypeMaxWidthPx = -1f
+    private var cachedQuickTypeCurrent: List<String>? = null
+    private var cachedQuickTypePrevious: List<String>? = null
+
     fun invalidate() {
         stripLayout = null
         cachedStripMetrics = null
         cachedStripMode = null
         cachedStripSuggestions = null
         panelLayout = null
+        cachedQuickTypeTextSizePx = -1f
+        cachedQuickTypeMaxWidthPx = -1f
+        cachedQuickTypeCurrent = null
+        cachedQuickTypePrevious = null
+        quickTypeLabels.fill("")
+        previousQuickTypeLabels.fill("")
+    }
+
+    /** Pre-ellipsizes current & cross-fading QuickType labels outside `onDraw()`. */
+    fun prepareQuickType(
+        metrics: KeyboardMetrics,
+        suggestions: List<String>,
+        previousSuggestions: List<String>,
+    ) {
+        val cellWidth = QuickTypeStripLayout.cellWidth(metrics.contentWidthPx)
+        val maxTextWidth = max(0f, cellWidth - 2f * metrics.strip.quickTypeTextInsetPx)
+        val textSize = metrics.suggestionFontSizePx
+        if (textSize == cachedQuickTypeTextSizePx &&
+            maxTextWidth == cachedQuickTypeMaxWidthPx &&
+            cachedQuickTypeCurrent === suggestions &&
+            cachedQuickTypePrevious === previousSuggestions
+        ) {
+            return
+        }
+        prepareStripPaint(metrics, StripMode.QUICKTYPE)
+        for (i in 0 until 3) {
+            val cur = suggestions.getOrNull(i).orEmpty()
+            quickTypeLabels[i] = if (cur.isEmpty()) "" else KeyboardText.ellipsize(paints.text, cur, maxTextWidth)
+            val prev = previousSuggestions.getOrNull(i).orEmpty()
+            previousQuickTypeLabels[i] =
+                if (prev.isEmpty()) "" else KeyboardText.ellipsize(paints.text, prev, maxTextWidth)
+        }
+        cachedQuickTypeTextSizePx = textSize
+        cachedQuickTypeMaxWidthPx = maxTextWidth
+        cachedQuickTypeCurrent = suggestions
+        cachedQuickTypePrevious = previousSuggestions
     }
 
     fun clearPanel() {
@@ -56,9 +101,9 @@ internal class CandidateLayoutStore(private val paints: KeyboardPaints) {
     ): ChineseStripLayout {
         val existing = stripLayout
         if (existing != null &&
-            cachedStripMetrics == metrics &&
             cachedStripMode == stripMode &&
-            cachedStripSuggestions == suggestions
+            (cachedStripMetrics === metrics || cachedStripMetrics == metrics) &&
+            (cachedStripSuggestions === suggestions || cachedStripSuggestions == suggestions)
         ) {
             return existing
         }
@@ -204,8 +249,10 @@ internal class CandidateLayoutStore(private val paints: KeyboardPaints) {
         barHeightPx: Float = if (expanded) panelHeaderHeightPx(metrics) else metrics.suggestionBarHeightPx,
     ): Boolean {
         if (!isPanelStrip(suggestionBarVisible, stripMode) || suggestions.isEmpty()) return false
+        if (metrics.strip.expandWidthPx <= 0f) return false
         val contentRight = metrics.contentLeftPx + stripViewportWidth(metrics)
-        if (x < contentRight) return false
+        val workspaceRight = metrics.contentLeftPx + metrics.contentWidthPx
+        if (x < contentRight || x > workspaceRight) return false
         return y >= 0f && y <= barHeightPx
     }
 

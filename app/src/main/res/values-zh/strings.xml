@@ -36,11 +36,12 @@
     <string name="update_check_no_notes">该版本未提供更新日志。</string>
     <string name="update_check_open_failed">没有可用的浏览器来打开发布页</string>
     <string name="keyboards_setting_title">键盘布局</string>
+    <string name="keyboards_badge_all">英 / 全拼 / 九宫格</string>
     <string name="keyboards_badge_qwerty">英 / 全拼</string>
     <string name="keyboards_badge_t9">英 / 九宫格</string>
     <string name="keyboards_badge_en">英文</string>
     <string name="keyboards_dialog_title">键盘布局</string>
-    <string name="keyboards_dialog_subtitle">英文全键盘默认启用；简体中文可选择一种布局或关闭。</string>
+    <string name="keyboards_dialog_subtitle">英文全键盘默认启用；简体中文可按需启用一种或全部布局，点按地球键依次切换。</string>
     <string name="keyboards_section_english">英文</string>
     <string name="keyboards_section_chinese">简体中文</string>
     <string name="english_keyboard_title">英文全键盘</string>

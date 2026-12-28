@@ -33,9 +33,16 @@ internal class ImeLifecycleCoordinator(
         }
         /** Lets the Chinese controller track or rescue its composing span; true when rescued. */
         fun onChineseEditorSelection(selStart: Int, candidatesStart: Int, candidatesEnd: Int): Boolean = false
+        fun onSelectionChanged(
+            selStart: Int,
+            selEnd: Int,
+            candidatesStart: Int,
+            candidatesEnd: Int,
+        ) = onSelectionChanged(selStart, selEnd)
         fun resetSelection()
         fun resetChineseLearning()
         fun confirmAuxiliaryTransient()
+        fun resetAuxiliaryTransient()
         fun syncModeAndSuggestionsForEditor(context: EditorContext)
         fun onChineseInputStartView(fieldKey: EditorFieldKey, restarting: Boolean)
         fun prepareViewForEditor(fieldConfig: KeyboardFieldConfig)
@@ -45,6 +52,13 @@ internal class ImeLifecycleCoordinator(
         fun restoreUiState(state: KeyboardUiState)
         fun ensureEmojiDataLoaded()
         fun refreshSuggestions()
+        fun refreshSuggestionsFromSelectionUpdate() = refreshSuggestions()
+        fun consumeExpectedSelectionEcho(
+            selStart: Int,
+            selEnd: Int,
+            candidatesStart: Int,
+            candidatesEnd: Int,
+        ): Boolean = false
         fun restoreShift(state: ShiftState, manual: Boolean)
         fun restoreKaomojiStripIfEligible()
         fun syncClipboardFromSystem()
@@ -105,7 +119,11 @@ internal class ImeLifecycleCoordinator(
         host.resetChineseLearning()
         composingSpan.reset()
         keyboardShown = true
-        host.confirmAuxiliaryTransient()
+        if (restarting && previousFieldKey == fieldKey) {
+            host.confirmAuxiliaryTransient()
+        } else {
+            host.resetAuxiliaryTransient()
+        }
 
         // Resolve settings, temporary ASCII-safe fallback, and editor learning
         // policy BEFORE ChineseInputController restores any pending composition
@@ -133,8 +151,13 @@ internal class ImeLifecycleCoordinator(
         host.refreshSuggestions()
         if (restored != null && restored.page == null) {
             // Shift and the kaomoji strip depend on candidates installed by
-            // refreshSuggestions(), so restore them in a second stage.
-            host.restoreShift(restored.shiftState, restored.shiftManual)
+            // refreshSuggestions(), so restore them in a second stage. Only
+            // restore explicit user Shift/Caps so an automatic restartInput()
+            // after clearing a field (e.g. sending a chat message) does not
+            // clobber freshly computed AutoCaps.
+            if (restored.shiftManual || restored.shiftState == ShiftState.CAPS) {
+                host.restoreShift(restored.shiftState, restored.shiftManual)
+            }
             if (restored.kaomojiActive) {
                 host.restoreKaomojiStripIfEligible()
             }
@@ -152,13 +175,23 @@ internal class ImeLifecycleCoordinator(
         // True when the pinyin text was still intact and the keyboard re-marked
         // it: the -1/-1 report is then a dropped marking, not a commit.
         val composingRescued = host.onChineseEditorSelection(newSelStart, candidatesStart, candidatesEnd)
-        if (composingSpan.onSelectionUpdate(host.isDriverComposing, candidatesStart, candidatesEnd) &&
-            !composingRescued
-        ) {
+        val cancelledComposing = composingSpan.onSelectionUpdate(
+            host.isDriverComposing,
+            candidatesStart,
+            candidatesEnd,
+        ) && !composingRescued
+        if (cancelledComposing) {
             host.cancelExternalComposing()
         }
-        if (keyboardShown) {
-            host.refreshSuggestions()
+        val skipEcho = !cancelledComposing &&
+            !host.isDriverComposing &&
+            host.consumeExpectedSelectionEcho(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (keyboardShown && !skipEcho) {
+            if (cancelledComposing) {
+                host.refreshSuggestions()
+            } else {
+                host.refreshSuggestionsFromSelectionUpdate()
+            }
         }
     }
 

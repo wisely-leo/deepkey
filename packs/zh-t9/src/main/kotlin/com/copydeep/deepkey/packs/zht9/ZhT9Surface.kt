@@ -43,7 +43,13 @@ class ZhT9Surface(
         private set
 
     private val longPressRunnables = SparseArray<Runnable>()
-    private val pinyinBar = T9PinyinBarController(host.paints, host::invalidate)
+    private val pinyinBar = T9PinyinBarController(
+        view = host.hostView,
+        handler = host.handler,
+        tuning = host.tuning,
+        paints = host.paints,
+        invalidate = host::invalidate,
+    )
     private val pinyinBarPainter = T9PinyinBarPainter(host.paints)
     private val landscapePanel = T9LandscapePanelController(
         view = host.hostView,
@@ -51,9 +57,10 @@ class ZhT9Surface(
         tuning = host.tuning,
         paints = host.paints,
         invalidate = host::invalidate,
+        onRequestMoreCandidates = host::requestMoreCandidates,
     )
     private val landscapePanelPainter = T9LandscapePanelPainter(host.paints)
-    private val overlay = T9OverlayRenderer(host.overlayHost, host.tuning)
+    private val overlay = T9OverlayRenderer(host.overlayHost, host.paints, host.tuning)
     private val gesture = T9GestureController(
         host = GestureHost(),
         longPressMs = host.tuning.gestures.longPressMs,
@@ -209,7 +216,11 @@ class ZhT9Surface(
     }
 
     override fun onStripItemsChanged() {
-        landscapePanel.onCandidatesChanged()
+        onStripItemsChanged(preserveScroll = false)
+    }
+
+    override fun onStripItemsChanged(preserveScroll: Boolean) {
+        landscapePanel.onCandidatesChanged(preserveScroll = preserveScroll)
         syncAuxiliaryLayouts()
     }
 
@@ -240,17 +251,18 @@ class ZhT9Surface(
     override fun onCancelTouch(detaching: Boolean) {
         if (detaching) {
             landscapePanel.onDetached()
+            pinyinBar.onDetached()
         } else {
             landscapePanel.cancel()
+            pinyinBar.cancel()
         }
-        pinyinBar.cancel()
         gesture.clear()
         overlay.dismiss()
     }
 
     override fun onDetached() {
         landscapePanel.onDetached()
-        pinyinBar.cancel()
+        pinyinBar.onDetached()
         gesture.clear()
         overlay.dismiss()
     }
@@ -364,7 +376,7 @@ class ZhT9Surface(
         }
         if (isPortraitGrid &&
             host.suggestionBarVisible &&
-            GesturePolicy.allowsPinyinBar(host.planeSwitchMode)
+            GesturePolicy.allowsAuxiliaryBar(host.planeSwitchMode)
         ) {
             val t9 = t9Metrics
             if (t9 != null && pinyinBar.onDown(event, t9)) {

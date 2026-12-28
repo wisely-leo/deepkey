@@ -80,4 +80,70 @@ class UserDataManagerTest {
         assertTrue(threw)
         assertFalse(UserDataManager.isClearInFlight)
     }
+
+    @Test
+    fun runIoDeliversFalseAndClearsInFlightWhenTaskThrowsNonIoExceptionOrIsRejected() {
+        var result: Boolean? = null
+        UserDataManager.runTrackedClear(
+            kind = UserDataManager.ClearKind.ENGLISH,
+            onComplete = { result = it },
+            start = { done ->
+                UserDataManager.runIo(
+                    task = { throw SecurityException("denied") },
+                    ioExecute = { runnable ->
+                        runnable.run()
+                        true
+                    },
+                    postResult = { it() },
+                    onComplete = done,
+                )
+            },
+        )
+        assertEquals(false, result)
+        assertFalse(UserDataManager.isClearInFlight)
+
+        result = null
+        UserDataManager.runTrackedClear(
+            kind = UserDataManager.ClearKind.EMOJI,
+            onComplete = { result = it },
+            start = { done ->
+                UserDataManager.runIo(
+                    task = { true },
+                    ioExecute = { false },
+                    postResult = { it() },
+                    onComplete = done,
+                )
+            },
+        )
+        assertEquals(false, result)
+        assertFalse(UserDataManager.isClearInFlight)
+    }
+
+    @Test
+    fun offlineClearsDeliverFalseWhenIoSubmissionIsRejected() {
+        val dummy = java.io.File("unused")
+        var chineseOk: Boolean? = null
+        UserDataManager.clearChineseOffline(
+            historyFile = dummy,
+            userDbDir = dummy,
+            ioExecute = { false },
+            postResult = { it() },
+            onComplete = { chineseOk = it },
+        )
+        assertEquals(false, chineseOk)
+
+        var allOk: Boolean? = null
+        UserDataManager.clearAllOffline(
+            englishFile = dummy,
+            chineseHistoryFile = dummy,
+            emojiFile = dummy,
+            kaomojiFile = dummy,
+            clipboardFile = dummy,
+            userDbDir = dummy,
+            ioExecute = { false },
+            postResult = { it() },
+            onComplete = { allOk = it },
+        )
+        assertEquals(false, allOk)
+    }
 }

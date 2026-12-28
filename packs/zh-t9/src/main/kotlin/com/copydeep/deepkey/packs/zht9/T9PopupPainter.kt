@@ -36,6 +36,15 @@ internal class T9PopupPainter(
     private val crossPath = Path()
     private var cachedCrossCells: T9CrossPopupCells? = null
     private var cachedCrossCornerR = -1f
+    private var cachedBubbleKeyBounds: T9Rect? = null
+    private var cachedBubbleDirection: T9FlickDirection? = null
+    private var cachedBubbleScaleX = Float.NaN
+    private var cachedBubbleVisualPt = Float.NaN
+    private var cachedBubbleLandscape = false
+    private var cachedBubbleMinX = Float.NaN
+    private var cachedBubbleMaxX = Float.NaN
+    private var cachedBubbleTextCenterX = 0f
+    private var cachedBubbleTextCenterY = 0f
     private val polyX = FloatArray(5)
     private val polyY = FloatArray(5)
     private val polyR = FloatArray(5)
@@ -95,9 +104,13 @@ internal class T9PopupPainter(
         )
 
         // Direction arm labels.
-        drawArmGlyph(canvas, state.directions.left.displayLabel, cells.left, armFontSize, state.selection == T9CrossPopupSelection.LEFT, theme)
+        if (cells.left.width > 0.5f) {
+            drawArmGlyph(canvas, state.directions.left.displayLabel, cells.left, armFontSize, state.selection == T9CrossPopupSelection.LEFT, theme)
+        }
         drawArmGlyph(canvas, state.directions.up.displayLabel, cells.up, armFontSize, state.selection == T9CrossPopupSelection.UP, theme)
-        drawArmGlyph(canvas, state.directions.right.displayLabel, cells.right, armFontSize, state.selection == T9CrossPopupSelection.RIGHT, theme)
+        if (cells.right.width > 0.5f) {
+            drawArmGlyph(canvas, state.directions.right.displayLabel, cells.right, armFontSize, state.selection == T9CrossPopupSelection.RIGHT, theme)
+        }
         val downOption = state.directions.down
         val downRect = cells.down
         if (downOption != null && downRect != null) {
@@ -118,106 +131,122 @@ internal class T9PopupPainter(
         val landscape = t9Metrics.isLandscape
         val minX = t9Metrics.keyContentLeftPx
         val maxX = t9Metrics.keyContentRightPx
-        val cornerR = BUBBLE_CORNER_RADIUS_PT * sy
-        val tipR = BUBBLE_TIP_RADIUS_PT * sy
-        val horizBodyW = (if (landscape) LANDSCAPE_HORIZ_BUBBLE_BODY_W_PT else HORIZ_BUBBLE_BODY_W_PT) * sx
-        val horizBodyH = (if (landscape) LANDSCAPE_HORIZ_BUBBLE_BODY_H_PT else HORIZ_BUBBLE_BODY_H_PT) * sy
-        val horizBeak = (if (landscape) LANDSCAPE_HORIZ_BUBBLE_BEAK_PT else HORIZ_BUBBLE_BEAK_PT) * sx
-        val horizTipInset = (if (landscape) LANDSCAPE_HORIZ_TIP_INSET_PT else HORIZ_TIP_INSET_PT) * sx
-        val vertBodyW = (if (landscape) LANDSCAPE_VERT_BUBBLE_BODY_W_PT else VERT_BUBBLE_BODY_W_PT) * sx
-        val vertBodyH = (if (landscape) LANDSCAPE_VERT_BUBBLE_BODY_H_PT else VERT_BUBBLE_BODY_H_PT) * sy
-        val vertBeak = (if (landscape) LANDSCAPE_VERT_BUBBLE_BEAK_PT else VERT_BUBBLE_BEAK_PT) * sy
-        val vertTipInset = (if (landscape) LANDSCAPE_VERT_TIP_INSET_PT else VERT_TIP_INSET_PT) * sy
         val fontScale = if (landscape) LANDSCAPE_BUBBLE_FONT_SCALE else BUBBLE_FONT_SCALE
 
-        val textCenterX: Float
-        val textCenterY: Float
+        if (cachedBubbleKeyBounds != key ||
+            cachedBubbleDirection != state.direction ||
+            cachedBubbleScaleX != sx ||
+            cachedBubbleVisualPt != sy ||
+            cachedBubbleLandscape != landscape ||
+            cachedBubbleMinX != minX ||
+            cachedBubbleMaxX != maxX
+        ) {
+            cachedBubbleKeyBounds = key
+            cachedBubbleDirection = state.direction
+            cachedBubbleScaleX = sx
+            cachedBubbleVisualPt = sy
+            cachedBubbleLandscape = landscape
+            cachedBubbleMinX = minX
+            cachedBubbleMaxX = maxX
 
-        when (state.direction) {
-            T9FlickDirection.LEFT -> {
-                val tipX = key.left + horizTipInset
-                val rawLeft = tipX - horizBeak - horizBodyW
-                val bodyLeft = max(minX, rawLeft)
-                val bodyRight = max(bodyLeft + horizBodyW * 0.5f, tipX - horizBeak)
-                val bodyTop = key.centerY - horizBodyH * 0.5f
-                val bodyBottom = bodyTop + horizBodyH
-                setPentagon(
-                    bodyLeft, bodyTop, cornerR,
-                    bodyRight, bodyTop, cornerR,
-                    tipX, key.centerY, tipR,
-                    bodyRight, bodyBottom, cornerR,
-                    bodyLeft, bodyBottom, cornerR,
-                )
-                textCenterX = (bodyLeft + bodyRight) * 0.5f
-                textCenterY = key.centerY
+            val cornerR = BUBBLE_CORNER_RADIUS_PT * sy
+            val tipR = BUBBLE_TIP_RADIUS_PT * sy
+            val horizBodyW = (if (landscape) LANDSCAPE_HORIZ_BUBBLE_BODY_W_PT else HORIZ_BUBBLE_BODY_W_PT) * sx
+            val horizBodyH = (if (landscape) LANDSCAPE_HORIZ_BUBBLE_BODY_H_PT else HORIZ_BUBBLE_BODY_H_PT) * sy
+            val horizBeak = (if (landscape) LANDSCAPE_HORIZ_BUBBLE_BEAK_PT else HORIZ_BUBBLE_BEAK_PT) * sx
+            val horizTipInset = (if (landscape) LANDSCAPE_HORIZ_TIP_INSET_PT else HORIZ_TIP_INSET_PT) * sx
+            val vertBodyW = (if (landscape) LANDSCAPE_VERT_BUBBLE_BODY_W_PT else VERT_BUBBLE_BODY_W_PT) * sx
+            val vertBodyH = (if (landscape) LANDSCAPE_VERT_BUBBLE_BODY_H_PT else VERT_BUBBLE_BODY_H_PT) * sy
+            val vertBeak = (if (landscape) LANDSCAPE_VERT_BUBBLE_BEAK_PT else VERT_BUBBLE_BEAK_PT) * sy
+            val vertTipInset = (if (landscape) LANDSCAPE_VERT_TIP_INSET_PT else VERT_TIP_INSET_PT) * sy
+
+            when (state.direction) {
+                T9FlickDirection.LEFT -> {
+                    val tipX = key.left + horizTipInset
+                    val rawLeft = tipX - horizBeak - horizBodyW
+                    val bodyLeft = max(minX, rawLeft)
+                    val bodyRight = max(bodyLeft + horizBodyW * 0.5f, tipX - horizBeak)
+                    val bodyTop = key.centerY - horizBodyH * 0.5f
+                    val bodyBottom = bodyTop + horizBodyH
+                    setPentagon(
+                        bodyLeft, bodyTop, cornerR,
+                        bodyRight, bodyTop, cornerR,
+                        tipX, key.centerY, tipR,
+                        bodyRight, bodyBottom, cornerR,
+                        bodyLeft, bodyBottom, cornerR,
+                    )
+                    cachedBubbleTextCenterX = (bodyLeft + bodyRight) * 0.5f
+                    cachedBubbleTextCenterY = key.centerY
+                }
+
+                T9FlickDirection.RIGHT -> {
+                    val tipX = key.right - horizTipInset
+                    val rawRight = tipX + horizBeak + horizBodyW
+                    val bodyRight = min(maxX, rawRight)
+                    val bodyLeft = min(bodyRight - horizBodyW * 0.5f, tipX + horizBeak)
+                    val bodyTop = key.centerY - horizBodyH * 0.5f
+                    val bodyBottom = bodyTop + horizBodyH
+                    setPentagon(
+                        bodyLeft, bodyTop, cornerR,
+                        bodyRight, bodyTop, cornerR,
+                        bodyRight, bodyBottom, cornerR,
+                        bodyLeft, bodyBottom, cornerR,
+                        tipX, key.centerY, tipR,
+                    )
+                    cachedBubbleTextCenterX = (bodyLeft + bodyRight) * 0.5f
+                    cachedBubbleTextCenterY = key.centerY
+                }
+
+                T9FlickDirection.UP -> {
+                    val bodyLeft = (key.centerX - vertBodyW * 0.5f).coerceIn(minX, max(minX, maxX - vertBodyW))
+                    val bodyRight = bodyLeft + vertBodyW
+                    val tipY = key.top + vertTipInset
+                    val bodyBottom = tipY - vertBeak
+                    val bodyTop = bodyBottom - vertBodyH
+                    val vertCornerR = min(cornerR, vertBodyW * 0.45f)
+                    val tipX = key.centerX.coerceIn(bodyLeft + vertCornerR, bodyRight - vertCornerR)
+                    setPentagon(
+                        bodyLeft, bodyTop, vertCornerR,
+                        bodyRight, bodyTop, vertCornerR,
+                        bodyRight, bodyBottom, vertCornerR,
+                        tipX, tipY, tipR,
+                        bodyLeft, bodyBottom, vertCornerR,
+                    )
+                    cachedBubbleTextCenterX = (bodyLeft + bodyRight) * 0.5f
+                    cachedBubbleTextCenterY = (bodyTop + bodyBottom) * 0.5f
+                }
+
+                T9FlickDirection.DOWN -> {
+                    val bodyLeft = (key.centerX - vertBodyW * 0.5f).coerceIn(minX, max(minX, maxX - vertBodyW))
+                    val bodyRight = bodyLeft + vertBodyW
+                    val tipY = key.bottom - vertTipInset
+                    val bodyTop = tipY + vertBeak
+                    val bodyBottom = bodyTop + vertBodyH
+                    val vertCornerR = min(cornerR, vertBodyW * 0.45f)
+                    val tipX = key.centerX.coerceIn(bodyLeft + vertCornerR, bodyRight - vertCornerR)
+                    setPentagon(
+                        bodyLeft, bodyTop, vertCornerR,
+                        tipX, tipY, tipR,
+                        bodyRight, bodyTop, vertCornerR,
+                        bodyRight, bodyBottom, vertCornerR,
+                        bodyLeft, bodyBottom, vertCornerR,
+                    )
+                    cachedBubbleTextCenterX = (bodyLeft + bodyRight) * 0.5f
+                    cachedBubbleTextCenterY = (bodyTop + bodyBottom) * 0.5f
+                }
             }
 
-            T9FlickDirection.RIGHT -> {
-                val tipX = key.right - horizTipInset
-                val rawRight = tipX + horizBeak + horizBodyW
-                val bodyRight = min(maxX, rawRight)
-                val bodyLeft = min(bodyRight - horizBodyW * 0.5f, tipX + horizBeak)
-                val bodyTop = key.centerY - horizBodyH * 0.5f
-                val bodyBottom = bodyTop + horizBodyH
-                setPentagon(
-                    bodyLeft, bodyTop, cornerR,
-                    bodyRight, bodyTop, cornerR,
-                    bodyRight, bodyBottom, cornerR,
-                    bodyLeft, bodyBottom, cornerR,
-                    tipX, key.centerY, tipR,
-                )
-                textCenterX = (bodyLeft + bodyRight) * 0.5f
-                textCenterY = key.centerY
-            }
-
-            T9FlickDirection.UP -> {
-                val bodyLeft = (key.centerX - vertBodyW * 0.5f).coerceIn(minX, max(minX, maxX - vertBodyW))
-                val bodyRight = bodyLeft + vertBodyW
-                val tipY = key.top + vertTipInset
-                val bodyBottom = tipY - vertBeak
-                val bodyTop = bodyBottom - vertBodyH
-                val vertCornerR = min(cornerR, vertBodyW * 0.45f)
-                val tipX = key.centerX.coerceIn(bodyLeft + vertCornerR, bodyRight - vertCornerR)
-                setPentagon(
-                    bodyLeft, bodyTop, vertCornerR,
-                    bodyRight, bodyTop, vertCornerR,
-                    bodyRight, bodyBottom, vertCornerR,
-                    tipX, tipY, tipR,
-                    bodyLeft, bodyBottom, vertCornerR,
-                )
-                textCenterX = (bodyLeft + bodyRight) * 0.5f
-                textCenterY = (bodyTop + bodyBottom) * 0.5f
-            }
-
-            T9FlickDirection.DOWN -> {
-                val bodyLeft = (key.centerX - vertBodyW * 0.5f).coerceIn(minX, max(minX, maxX - vertBodyW))
-                val bodyRight = bodyLeft + vertBodyW
-                val tipY = key.bottom - vertTipInset
-                val bodyTop = tipY + vertBeak
-                val bodyBottom = bodyTop + vertBodyH
-                val vertCornerR = min(cornerR, vertBodyW * 0.45f)
-                val tipX = key.centerX.coerceIn(bodyLeft + vertCornerR, bodyRight - vertCornerR)
-                setPentagon(
-                    bodyLeft, bodyTop, vertCornerR,
-                    tipX, tipY, tipR,
-                    bodyRight, bodyTop, vertCornerR,
-                    bodyRight, bodyBottom, vertCornerR,
-                    bodyLeft, bodyBottom, vertCornerR,
-                )
-                textCenterX = (bodyLeft + bodyRight) * 0.5f
-                textCenterY = (bodyTop + bodyBottom) * 0.5f
-            }
+            buildRoundedPolygon(silhouettePath, polyX, polyY, polyR, 5)
         }
 
-        buildRoundedPolygon(silhouettePath, polyX, polyY, polyR, 5)
         shadows.ensure(theme, metrics.appearance.elevation)
         shadows.drawCardElevation(canvas, silhouettePath)
 
         KeyboardGlyphs.drawOpticalGlyph(
             canvas = canvas,
             label = state.option.displayLabel,
-            centerX = textCenterX,
-            centerY = textCenterY,
+            centerX = cachedBubbleTextCenterX,
+            centerY = cachedBubbleTextCenterY,
             baseFontSizePx = t9Metrics.digitFontSizePx * fontScale,
             color = theme.text,
             alpha = 255,
@@ -304,36 +333,55 @@ internal class T9PopupPainter(
         val u = cells.up
         val rt = cells.right
         val d = cells.down
+        val hasLeft = l.width > 0.5f
+        val hasRight = rt.width > 0.5f
+        val rUp = min(r, min(u.width * 0.5f, max(0f, u.height)))
+        val rRight = if (hasRight) min(r, min(rt.width, rt.height * 0.5f)) else 0f
+        val rLeft = if (hasLeft) min(r, min(l.width, l.height * 0.5f)) else 0f
+        val rDown = if (d != null) min(r, min(d.width * 0.5f, max(0f, d.height))) else 0f
+        val rCenterBottom = min(r, min(c.width, c.height) * 0.5f)
         path.reset()
         // Top arm (top-left -> top-right -> down to center top-right)
-        path.moveTo(u.left + r, u.top)
-        path.lineTo(u.right - r, u.top)
-        path.quadTo(u.right, u.top, u.right, u.top + r)
+        path.moveTo(u.left + rUp, u.top)
+        path.lineTo(u.right - rUp, u.top)
+        path.quadTo(u.right, u.top, u.right, u.top + rUp)
         path.lineTo(c.right, c.top)
-        // Right arm
-        path.lineTo(rt.right - r, rt.top)
-        path.quadTo(rt.right, rt.top, rt.right, rt.top + r)
-        path.lineTo(rt.right, rt.bottom - r)
-        path.quadTo(rt.right, rt.bottom, rt.right - r, rt.bottom)
+        // Right arm (skipped cleanly if collapsed to zero width)
+        if (hasRight) {
+            path.lineTo(rt.right - rRight, rt.top)
+            path.quadTo(rt.right, rt.top, rt.right, rt.top + rRight)
+            path.lineTo(rt.right, rt.bottom - rRight)
+            path.quadTo(rt.right, rt.bottom, rt.right - rRight, rt.bottom)
+        } else if (d == null) {
+            path.lineTo(c.right, c.bottom - rCenterBottom)
+            path.quadTo(c.right, c.bottom, c.right - rCenterBottom, c.bottom)
+        }
         if (d != null) {
             // 4-arm cross: down arm
             path.lineTo(c.right, c.bottom)
-            path.lineTo(d.right, d.bottom - r)
-            path.quadTo(d.right, d.bottom, d.right - r, d.bottom)
-            path.lineTo(d.left + r, d.bottom)
-            path.quadTo(d.left, d.bottom, d.left, d.bottom - r)
+            path.lineTo(d.right, d.bottom - rDown)
+            path.quadTo(d.right, d.bottom, d.right - rDown, d.bottom)
+            path.lineTo(d.left + rDown, d.bottom)
+            path.quadTo(d.left, d.bottom, d.left, d.bottom - rDown)
             path.lineTo(c.left, c.bottom)
         }
-        // Bottom edge across to left arm bottom-left
-        path.lineTo(l.left + r, l.bottom)
-        path.quadTo(l.left, l.bottom, l.left, l.bottom - r)
-        // Left arm left edge & top edge
-        path.lineTo(l.left, l.top + r)
-        path.quadTo(l.left, l.top, l.left + r, l.top)
-        path.lineTo(c.left, c.top)
+        // Left arm (skipped cleanly if collapsed to zero width)
+        if (hasLeft) {
+            path.lineTo(l.left + rLeft, l.bottom)
+            path.quadTo(l.left, l.bottom, l.left, l.bottom - rLeft)
+            path.lineTo(l.left, l.top + rLeft)
+            path.quadTo(l.left, l.top, l.left + rLeft, l.top)
+            path.lineTo(c.left, c.top)
+        } else if (d == null) {
+            path.lineTo(c.left + rCenterBottom, c.bottom)
+            path.quadTo(c.left, c.bottom, c.left, c.bottom - rCenterBottom)
+            path.lineTo(c.left, c.top)
+        } else {
+            path.lineTo(c.left, c.top)
+        }
         // Up arm left edge back to start
-        path.lineTo(u.left, u.top + r)
-        path.quadTo(u.left, u.top, u.left + r, u.top)
+        path.lineTo(u.left, u.top + rUp)
+        path.quadTo(u.left, u.top, u.left + rUp, u.top)
         path.close()
     }
 

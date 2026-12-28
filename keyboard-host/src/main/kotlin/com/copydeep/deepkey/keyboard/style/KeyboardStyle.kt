@@ -68,8 +68,9 @@ data class VerticalMetrics(
     val heightCapFactor: Float = 1f,
     /**
      * Extra background-only strip below the regular keyboard used to extend
-     * the window behind the system navigation bar (pixels, `>= 0`). Not part
-     * of [totalHeightPx]; callers add it when measuring the window.
+     * the window behind the system navigation bar (pixels, `>= 0`, 3-button
+     * navigation only). Excluded from [totalHeightPx]; callers add it when
+     * sizing the window.
      */
     val bottomExtensionPx: Int = 0,
 )
@@ -191,10 +192,16 @@ interface KeyboardStyle {
     ): TypographyMetrics
 
     /**
-     * Single visual reference scale (pixels per iOS reference point) used to
-     * resolve [KeyAppearanceSpec] into exact pixels for this orientation.
+     * Legacy visual reference scale accessor retained for SPI source
+     * compatibility. Prefer [VerticalMetrics.visualPtPx] (which reflects
+     * height caps and user key-height decoupling) or [iosPtToPx].
      */
-    fun visualPtPx(scaleX: Float, scaleY: Float, contentWidthPx: Float): Float
+    @Deprecated(
+        message = "Use VerticalMetrics.visualPtPx or iosPtToPx(contentWidthPx) instead.",
+        replaceWith = ReplaceWith("iosPtToPx(contentWidthPx)"),
+    )
+    fun visualPtPx(scaleX: Float, scaleY: Float, contentWidthPx: Float): Float =
+        iosPtToPx(contentWidthPx)
 
     /**
      * Converts one iOS reference point to Android pixels across the content

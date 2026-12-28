@@ -33,6 +33,20 @@ class T9InputBuffer {
     private val committedLocks = ArrayList<LockedStep>()
     private var cycledLock: LockedStep? = null
 
+    private var cachedPinyinOptions: List<String>? = null
+    private var cachedSelectedPinyinIndex: Int = UNSET_INDEX
+    private var cachedRimeInput: String? = null
+    private var cachedLockedPinyinSpecValid: Boolean = false
+    private var cachedLockedPinyinSpec: String? = null
+
+    private fun invalidateCache() {
+        cachedPinyinOptions = null
+        cachedSelectedPinyinIndex = UNSET_INDEX
+        cachedRimeInput = null
+        cachedLockedPinyinSpecValid = false
+        cachedLockedPinyinSpec = null
+    }
+
     /** Raw input tokens (`2`–`9`, `a`–`z`, `'`), independent of any pinyin locks. */
     val rawInput: String
         get() = raw
@@ -55,18 +69,25 @@ class T9InputBuffer {
      */
     val lockedPinyinSpec: String?
         get() {
-            if (committedLocks.isEmpty() && cycledLock == null) return null
-            return buildString {
-                for (step in committedLocks) {
-                    if (isNotEmpty()) append('\'')
-                    append(step.pinyin)
-                }
-                cycledLock?.let { active ->
-                    if (isNotEmpty()) append('\'')
-                    append('~')
-                    append(active.pinyin)
+            if (cachedLockedPinyinSpecValid) return cachedLockedPinyinSpec
+            val computed = if (committedLocks.isEmpty() && cycledLock == null) {
+                null
+            } else {
+                buildString {
+                    for (step in committedLocks) {
+                        if (isNotEmpty()) append('\'')
+                        append(step.pinyin)
+                    }
+                    cycledLock?.let { active ->
+                        if (isNotEmpty()) append('\'')
+                        append('~')
+                        append(active.pinyin)
+                    }
                 }
             }
+            cachedLockedPinyinSpec = computed
+            cachedLockedPinyinSpecValid = true
+            return computed
         }
 
     val isEmpty: Boolean
@@ -81,14 +102,20 @@ class T9InputBuffer {
      */
     val pinyinOptions: List<String>
         get() {
-            if (raw.isEmpty()) return emptyList()
-            val start = unlockedRawStart()
-            return if (start < raw.length) {
-                T9SyllableTable.firstSyllableOptions(raw.substring(start))
+            cachedPinyinOptions?.let { return it }
+            val computed = if (raw.isEmpty()) {
+                emptyList()
             } else {
-                val last = committedLocks.lastOrNull() ?: return emptyList()
-                T9SyllableTable.firstSyllableOptions(raw.substring(last.rawStart))
+                val start = unlockedRawStart()
+                if (start < raw.length) {
+                    T9SyllableTable.firstSyllableOptions(raw.substring(start))
+                } else {
+                    val last = committedLocks.lastOrNull()
+                    if (last == null) emptyList() else T9SyllableTable.firstSyllableOptions(raw.substring(last.rawStart))
+                }
             }
+            cachedPinyinOptions = computed
+            return computed
         }
 
     /**
@@ -98,16 +125,25 @@ class T9InputBuffer {
      */
     val selectedPinyinIndex: Int
         get() {
-            if (raw.isEmpty()) return -1
-            val options = pinyinOptions
-            if (options.isEmpty()) return -1
-            val start = unlockedRawStart()
-            return if (start < raw.length) {
-                cycledLock?.let { options.indexOf(it.pinyin) } ?: -1
+            if (cachedSelectedPinyinIndex != UNSET_INDEX) return cachedSelectedPinyinIndex
+            val computed = if (raw.isEmpty()) {
+                -1
             } else {
-                val last = committedLocks.lastOrNull() ?: return -1
-                options.indexOf(last.pinyin)
+                val options = pinyinOptions
+                if (options.isEmpty()) {
+                    -1
+                } else {
+                    val start = unlockedRawStart()
+                    if (start < raw.length) {
+                        cycledLock?.let { options.indexOf(it.pinyin) } ?: -1
+                    } else {
+                        val last = committedLocks.lastOrNull()
+                        if (last == null) -1 else options.indexOf(last.pinyin)
+                    }
+                }
             }
+            cachedSelectedPinyinIndex = computed
+            return computed
         }
 
     /**
@@ -117,23 +153,29 @@ class T9InputBuffer {
      */
     val rimeInput: String
         get() {
+            cachedRimeInput?.let { return it }
             val locks = allLockSteps()
-            if (locks.isEmpty()) return raw
-            return buildString(raw.length + locks.size) {
-                var pos = 0
-                for (step in locks) {
-                    if (isNotEmpty() && last() != '\'') append('\'')
-                    append(step.pinyin)
-                    pos = step.rawEnd
-                }
-                if (pos < raw.length) {
-                    val rest = raw.substring(pos)
-                    if (isNotEmpty() && !rest.startsWith('\'') && last() != '\'') {
-                        append('\'')
+            val computed = if (locks.isEmpty()) {
+                raw
+            } else {
+                buildString(raw.length + locks.size) {
+                    var pos = 0
+                    for (step in locks) {
+                        if (isNotEmpty() && last() != '\'') append('\'')
+                        append(step.pinyin)
+                        pos = step.rawEnd
                     }
-                    append(rest)
+                    if (pos < raw.length) {
+                        val rest = raw.substring(pos)
+                        if (isNotEmpty() && !rest.startsWith('\'') && last() != '\'') {
+                            append('\'')
+                        }
+                        append(rest)
+                    }
                 }
             }
+            cachedRimeInput = computed
+            return computed
         }
 
     /** True when [rimeInput] contains at least one synthetic `'` delimiter. */
@@ -159,6 +201,7 @@ class T9InputBuffer {
             cycledLock = null
         }
         raw += normalized
+        invalidateCache()
         return true
     }
 
@@ -172,17 +215,20 @@ class T9InputBuffer {
         if (raw.isEmpty()) return false
         if (cycledLock != null) {
             cycledLock = null
+            invalidateCache()
             return true
         }
         val lastCommitted = committedLocks.lastOrNull()
         if (lastCommitted != null && lastCommitted.rawLengthAtLock == raw.length) {
             committedLocks.removeAt(committedLocks.lastIndex)
+            invalidateCache()
             return true
         }
         raw = raw.dropLast(1)
         while (committedLocks.isNotEmpty() && committedLocks.last().rawEnd > raw.length) {
             committedLocks.removeAt(committedLocks.lastIndex)
         }
+        invalidateCache()
         return true
     }
 
@@ -204,6 +250,7 @@ class T9InputBuffer {
                 ),
             )
             cycledLock = null
+            invalidateCache()
             return true
         }
         val last = committedLocks.lastOrNull() ?: return false
@@ -213,6 +260,7 @@ class T9InputBuffer {
             rawEnd = last.rawStart + target.length,
             rawLengthAtLock = raw.length,
         )
+        invalidateCache()
         return true
     }
 
@@ -235,6 +283,7 @@ class T9InputBuffer {
                 rawEnd = start + nextPinyin.length,
                 rawLengthAtLock = raw.length,
             )
+            invalidateCache()
             return true
         }
         val last = committedLocks.lastOrNull() ?: return false
@@ -251,6 +300,7 @@ class T9InputBuffer {
             rawEnd = last.rawStart + nextPinyin.length,
             rawLengthAtLock = raw.length,
         )
+        invalidateCache()
         return true
     }
 
@@ -287,6 +337,7 @@ class T9InputBuffer {
         committedLocks.clear()
         committedLocks.addAll(surviving)
         cycledLock = null
+        invalidateCache()
     }
 
     /**
@@ -299,6 +350,7 @@ class T9InputBuffer {
         val sanitized = sanitizeT9Buffer(rawBuffer)
         if (sanitized.isEmpty()) return false
         raw = sanitized
+        invalidateCache()
         if (!locked.isNullOrEmpty()) {
             val parts = locked.split('\'').filter { it.isNotEmpty() }
             for (part in parts) {
@@ -315,6 +367,7 @@ class T9InputBuffer {
                             rawEnd = start + target.length,
                             rawLengthAtLock = raw.length,
                         )
+                        invalidateCache()
                     } else {
                         selectPinyin(idx)
                     }
@@ -331,6 +384,7 @@ class T9InputBuffer {
         raw = ""
         committedLocks.clear()
         cycledLock = null
+        invalidateCache()
     }
 
     /**
@@ -436,6 +490,8 @@ class T9InputBuffer {
     }
 
     companion object {
+        private const val UNSET_INDEX = Int.MIN_VALUE
+
         /** Keeps valid T9 chars (`2`–`9`, lowercase `a`–`z`, non-leading/non-duplicate `'`). */
         fun sanitizeT9Buffer(buffer: String): String =
             buildString(buffer.length.coerceAtMost(ChineseEngine.MAX_BUFFER)) {

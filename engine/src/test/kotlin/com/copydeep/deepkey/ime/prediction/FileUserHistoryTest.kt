@@ -1,5 +1,6 @@
 package com.copydeep.deepkey.ime.prediction
 
+import com.copydeep.deepkey.ime.FileHistoryPersistence
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -143,6 +144,126 @@ class FileUserHistoryTest {
             assertEquals(0, history.bigramCount("bad\tprev", "clean"))
             assertEquals(0, history.wordCount("bad\nword"))
             history.close()
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun migratesLegacyV1WithoutEpochCollapseAndRoundTripsV2DisplayCasing() {
+        val file = File.createTempFile("user-history-v1", ".tsv").apply { delete() }
+        try {
+            file.writeText(
+                buildString {
+                    appendLine("v1")
+                    appendLine("W\tlegacy\t5")
+                    appendLine("B\tuse\tlegacy\t3")
+                },
+                Charsets.UTF_8,
+            )
+
+            var now = 1_700_000_000L
+            val history = FileUserHistory.load(file, clockSeconds = { now })
+            assertEquals(5, history.wordCount("legacy"))
+            assertEquals(3, history.bigramCount("use", "legacy"))
+            assertEquals(listOf("legacy"), history.completions("leg", 3).map { it.word })
+
+            now += 60
+            history.record("use", "deepkey", display = "DeepKey")
+            history.record("use", "deepkey", display = "DeepKey")
+            history.close()
+
+            val diskText = file.readText(Charsets.UTF_8)
+            assertTrue("should write v2 header", diskText.startsWith("v2"))
+            assertTrue("should persist optional display column", "W\tdeepkey\t2\t$now\tDeepKey" in diskText)
+
+            val reloaded = FileUserHistory.load(file, clockSeconds = { now + 10 })
+            val recalled = reloaded.completions("deep", 3)
+            assertEquals(1, recalled.size)
+            assertEquals("DeepKey", recalled[0].display)
+            assertEquals("DeepKey", reloaded.nextWords("use", 5).first { it.word == "deepkey" }.display)
+            assertTrue(reloaded.snapshot().words.any { it.first == "DeepKey" && it.second == 2 })
+            reloaded.close()
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun fullCapacityProtectsRecentNewEntriesWithGraceWindowAndDecaysStaleEntries() {
+        val file = File.createTempFile("user-history-evict", ".tsv").apply { delete() }
+        try {
+            val day = 86_400L
+            var now = 1_700_000_000L
+            val history = FileUserHistory.load(file, clockSeconds = { now })
+
+            // Fill all 2000 word slots & 2000 bigram slots with count = 2 entries.
+            for (i in 0 until 2000) {
+                val w = "w${i.toString().padStart(4, '0')}"
+                repeat(2) {
+                    history.record("prev", w)
+                }
+            }
+            // Add a high-count stale entry at t=0, then advance 180 days.
+            repeat(15) { history.record("ctx", "staleword") }
+            history.close()
+
+            now += 180 * day
+            val aged = FileUserHistory.load(file, clockSeconds = { now })
+            // A brand-new count=1 entry must survive prune on close() via the probation pool.
+            aged.record("prev", "brandnew")
+            // Recent count=3 entry must outrank 180-day-old count=15 entry in recall ranking.
+            repeat(3) { aged.record("ctx", "freshword") }
+            assertEquals("freshword", aged.nextWords("ctx", 2).first().word)
+
+            // Backward clock skew must not explode scores or crash.
+            now -= 10 * day
+            assertEquals("freshword", aged.nextWords("ctx", 2).first().word)
+
+            now += 10 * day
+            aged.close()
+
+            val reloaded = FileUserHistory.load(file, clockSeconds = { now })
+            assertEquals(1, reloaded.wordCount("brandnew"))
+            assertEquals(1, reloaded.bigramCount("prev", "brandnew"))
+            assertEquals(3, reloaded.wordCount("freshword"))
+            assertTrue(reloaded.snapshot().words.size <= 2000)
+            assertTrue(reloaded.snapshot().bigrams.size <= 2000)
+            reloaded.close()
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun asyncHydrationSurvivesNonIoExceptionAndAllowsSubsequentSaves() {
+        val file = File.createTempFile("user-history-err", ".tsv").apply { delete() }
+        try {
+            var hydrated = false
+            var flushed = false
+            val lock = Any()
+            val persistence = FileHistoryPersistence<String, String>(
+                lock = lock,
+                file = file,
+                delaySeconds = 1L,
+                initiallyHydrated = false,
+                clearInMemoryLocked = {},
+                pruneLocked = {},
+                readLoadedFromDisk = { throw SecurityException("simulated non-IO read failure") },
+                mergeLoadedLocked = {},
+                snapshotLocked = { "ok" },
+                writeSnapshot = {
+                    flushed = true
+                    true
+                },
+            )
+            file.writeText("v2\n")
+            synchronized(lock) { persistence.markDirtyLocked() }
+            persistence.close(async = false)
+            persistence.hydrateAsync(executor = { it.run() }, onLoaded = { hydrated = true })
+
+            assertTrue("onLoaded must run even after non-IOException", hydrated)
+            assertTrue("store must mark hydrated and flush pending dirty write", flushed)
         } finally {
             file.delete()
         }

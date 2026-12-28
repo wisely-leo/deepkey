@@ -122,4 +122,37 @@ class KeyAppearanceTest {
         assertEquals(normal.appearance.cap, bigger.appearance.cap)
         assertEquals(normal.appearance.icons, bigger.appearance.icons)
     }
+
+    @Test
+    fun uniformInkDrawXStripsWideCjkSideBearingsAndCentersSymmetrically() {
+        // Simulate ",。?!" where full-width CJK `。` has a 51px advance with ink at [6, 20] (14px wide).
+        val inkLefts = floatArrayOf(2f, 6f, 3f, 2f)
+        val inkWidths = floatArrayOf(6f, 14f, 21f, 6f)
+        val advances = floatArrayOf(12f, 51f, 26f, 12f)
+        val gapPx = 11.2f
+        val centerX = 200f
+        val drawX = FloatArray(4)
+
+        val totalWidth = KeyboardText.layoutUniformInkDrawX(
+            count = 4,
+            inkLefts = inkLefts,
+            inkWidths = inkWidths,
+            advances = advances,
+            gapPx = gapPx,
+            centerX = centerX,
+            outDrawX = drawX,
+        )
+
+        assertEquals(6f + 14f + 21f + 6f + 3f * gapPx, totalWidth, 0.001f)
+        // Reconstruct rendered ink bounds from Align.CENTER drawX: origin = drawX - adv / 2.
+        val renderedLefts = FloatArray(4) { i -> drawX[i] - advances[i] * 0.5f + inkLefts[i] }
+        val renderedRights = FloatArray(4) { i -> renderedLefts[i] + inkWidths[i] }
+
+        // Group is optically centered at centerX.
+        assertEquals(centerX, (renderedLefts[0] + renderedRights[3]) * 0.5f, 0.001f)
+        // Every adjacent glyph pair has the exact same ink-to-ink gap despite `。`'s wide advance.
+        for (i in 0 until 3) {
+            assertEquals(gapPx, renderedLefts[i + 1] - renderedRights[i], 0.001f)
+        }
+    }
 }

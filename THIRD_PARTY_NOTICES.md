@@ -23,11 +23,11 @@ DeepKey embeds the UI layer of [SoftUi](https://github.com/wisely-leo/SoftUi) as
 
 The JNI bridge under `native/rime/` is adapted from [wasi-master/wmkeyboard](https://github.com/wasi-master/wmkeyboard) (`native/librime-jni`, MIT License; see `native/rime/NOTICE.md`, `native/rime/LICENSE-wmkeyboard-MIT.txt`, and `app/src/main/assets/licenses/wmkeyboard-MIT.txt`).
 
-`libdeepkey_rime.so` statically links the following upstream open-source libraries (built without logging/`spdlog`, `snappy`, or Lua plugins):
+`libdeepkey_rime.so` statically links the following upstream open-source libraries (built without logging, `snappy`, or Lua plugins):
 
 | Component | Version / Pin | License | License File |
 |---|---|---|---|
-| [librime](https://github.com/rime/librime) | 1.18.0 (`1c0a468e`) | BSD-3-Clause | `app/src/main/assets/licenses/librime-BSD-3-Clause.txt` |
+| [librime](https://github.com/rime/librime) | 1.19.0 (`49c36d6d`, with `native/rime/patches/syllabifier-per-vertex-pruning.patch`) | BSD-3-Clause | `app/src/main/assets/licenses/librime-BSD-3-Clause.txt` |
 | LevelDB | librime submodule (`bb74ef73`) | BSD-3-Clause | `app/src/main/assets/licenses/leveldb-BSD-3-Clause.txt` |
 | marisa-trie | librime submodule (`3e87d53b`) | BSD-2-Clause | `app/src/main/assets/licenses/marisa-trie-BSD-2-Clause.txt` |
 | OpenCC | librime submodule (`025f371d`) | Apache-2.0 | `app/src/main/assets/licenses/opencc-Apache-2.0.txt` |

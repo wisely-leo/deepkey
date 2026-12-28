@@ -11,8 +11,8 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.copydeep.deepkey.ime.chinese.T9PunctSet
-import com.copydeep.deepkey.ime.chinese.T9PunctuationCycler
+import com.copydeep.deepkey.packs.zht9.T9PunctSet
+import com.copydeep.deepkey.packs.zht9.T9PunctuationCycler
 import com.copydeep.deepkey.core.model.KeyboardPackId
 import com.copydeep.deepkey.core.spi.GlobalImeEvent
 import com.copydeep.deepkey.core.spi.PackKeyEvent

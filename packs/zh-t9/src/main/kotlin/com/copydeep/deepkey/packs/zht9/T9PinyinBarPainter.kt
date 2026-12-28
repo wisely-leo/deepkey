@@ -2,7 +2,8 @@ package com.copydeep.deepkey.packs.zht9
 
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.RectF
+import android.graphics.Path
+import android.util.LongSparseArray
 import com.copydeep.deepkey.keyboard.KeyboardMetrics
 import com.copydeep.deepkey.keyboard.theme.KeyShapePaths
 import com.copydeep.deepkey.keyboard.theme.KeyboardPaints
@@ -19,7 +20,9 @@ import kotlin.math.roundToInt
  */
 class T9PinyinBarPainter(private val paints: KeyboardPaints) {
 
-    private val pillRect = RectF()
+    private var cachedCornerExtent = -1f
+    private var cachedCornerControl = -1f
+    private val pillPathCache = LongSparseArray<Path>(8)
 
     fun draw(
         canvas: Canvas,
@@ -40,7 +43,6 @@ class T9PinyinBarPainter(private val paints: KeyboardPaints) {
         val divider = t9Metrics.pinyinBarDividerPx
         paints.fill.style = Paint.Style.FILL
         paints.fill.color = theme.panelDivider
-        paints.fill.alpha = 255
         canvas.drawRect(
             contentLeft,
             barHeight - divider,
@@ -48,6 +50,7 @@ class T9PinyinBarPainter(private val paints: KeyboardPaints) {
             barHeight,
             paints.fill,
         )
+        paints.fill.alpha = 255
 
         if (layout == null || layout.options.isEmpty()) return
         val alphaScale = contentAlpha.coerceIn(0f, 1f)
@@ -101,20 +104,54 @@ class T9PinyinBarPainter(private val paints: KeyboardPaints) {
         val left = layout.cellLeft(index, scrollPx)
         val insetY = t9Metrics.pinyinBarPillInsetYPx
         val usableHeight = t9Metrics.pinyinBarHeightPx - t9Metrics.pinyinBarDividerPx
-        pillRect.set(left, insetY, left + layout.cellWidth(index), max(insetY, usableHeight - insetY))
+        val width = layout.cellWidth(index)
+        val height = max(0f, usableHeight - insetY * 2f)
+        if (!width.isFinite() || !height.isFinite() || width <= 0f || height <= 0f) return
         paints.fill.style = Paint.Style.FILL
         paints.fill.color = theme.candidateSelected
         paints.fill.alpha = (android.graphics.Color.alpha(theme.candidateSelected) * alphaScale)
             .roundToInt()
             .coerceIn(0, 255)
         val highlight = metrics.appearance.candidateHighlight
-        KeyShapePaths.buildSquircleRect(
-            path = paints.capPath,
-            rect = pillRect,
-            cornerExtent = highlight.cornerExtentPx,
-            control = highlight.cornerControl,
-        )
-        canvas.drawPath(paints.capPath, paints.fill)
+        val path = cachedPillPath(width, height, highlight.cornerExtentPx, highlight.cornerControl)
+        val save = canvas.save()
+        canvas.translate(left, insetY)
+        canvas.drawPath(path, paints.fill)
+        canvas.restoreToCount(save)
         paints.fill.alpha = 255
+    }
+
+    private fun cachedPillPath(
+        width: Float,
+        height: Float,
+        cornerExtent: Float,
+        cornerControl: Float,
+    ): Path {
+        if (cachedCornerExtent != cornerExtent || cachedCornerControl != cornerControl) {
+            cachedCornerExtent = cornerExtent
+            cachedCornerControl = cornerControl
+            pillPathCache.clear()
+        }
+        val wKey = (width.coerceIn(0f, 1e6f) * 2f).roundToInt().toLong()
+        val hKey = (height.coerceIn(0f, 1e6f) * 2f).roundToInt().toLong()
+        val key = (wKey shl 32) or (hKey and 0xFFFF_FFFFL)
+        pillPathCache.get(key)?.let { return it }
+        if (pillPathCache.size() >= MAX_PILL_CACHE_SIZE) pillPathCache.clear()
+        return Path().also { path ->
+            KeyShapePaths.buildSquircleRect(
+                path = path,
+                left = 0f,
+                top = 0f,
+                right = wKey * 0.5f,
+                bottom = hKey * 0.5f,
+                cornerExtent = cornerExtent,
+                control = cornerControl,
+            )
+            pillPathCache.put(key, path)
+        }
+    }
+
+    private companion object {
+        const val MAX_PILL_CACHE_SIZE = 24
     }
 }

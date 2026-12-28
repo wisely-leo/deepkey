@@ -25,6 +25,8 @@ internal class RimeCandidatePipeline {
         val texts: List<String>,
         val firstComment: String?,
         val firstEnd: Int,
+        val menuLimit: Int = MENU_LIMIT,
+        val hasMoreCandidates: Boolean = false,
     )
 
     internal sealed interface QueryStrategy {
@@ -193,15 +195,17 @@ internal class RimeCandidatePipeline {
         reuseSession: Boolean,
         strategy: QueryStrategy,
         onSessionQueryUpdated: (String) -> Unit,
+        menuLimit: Int = MENU_LIMIT,
     ): QueryResult {
+        val effectiveLimit = menuLimit.coerceIn(1, MENU_LIMIT)
         val commentsArg = if (t9) nativeMenuComments else null
         if (!reuseSession) bridge.setInput(session, query)
-        var texts = bridge.menu(session, MENU_LIMIT, nativeMenuSpans, commentsArg)
+        var texts = bridge.menu(session, effectiveLimit, nativeMenuSpans, commentsArg)
         if (reuseSession && texts.isNullOrEmpty()) {
             // Some sessions only answer after a fresh set_input; fall back
             // without losing the buffer.
             bridge.setInput(session, query)
-            texts = bridge.menu(session, MENU_LIMIT, nativeMenuSpans, commentsArg)
+            texts = bridge.menu(session, effectiveLimit, nativeMenuSpans, commentsArg)
         }
         onSessionQueryUpdated(query)
         val raw = texts ?: emptyArray()
@@ -214,7 +218,7 @@ internal class RimeCandidatePipeline {
         var firstComment: String? = null
         var firstEnd = 0
         for (i in raw.indices) {
-            if (resolved.size >= MENU_LIMIT) break
+            if (resolved.size >= effectiveLimit) break
             val candidate = raw[i]
             if (!isEnglishCandidate(candidate)) {
                 val endOffset = (nativeMenuSpans[i + 1] - start).coerceAtLeast(0)
@@ -237,6 +241,8 @@ internal class RimeCandidatePipeline {
             texts = displayTexts,
             firstComment = firstComment,
             firstEnd = firstEnd,
+            menuLimit = effectiveLimit,
+            hasMoreCandidates = effectiveLimit < MENU_LIMIT && raw.size >= effectiveLimit,
         )
         return when (strategy) {
             QueryStrategy.RawOnly -> rawResult
@@ -328,6 +334,8 @@ internal class RimeCandidatePipeline {
                 texts = promotedTexts,
                 firstComment = rawResult.firstComment,
                 firstEnd = rawResult.firstEnd,
+                menuLimit = rawResult.menuLimit,
+                hasMoreCandidates = rawResult.hasMoreCandidates,
             )
         }
         val prefixQuery = rawQuery.substring(0, split)
@@ -376,6 +384,8 @@ internal class RimeCandidatePipeline {
             texts = mergedTexts,
             firstComment = null,
             firstEnd = 0,
+            menuLimit = rawResult.menuLimit,
+            hasMoreCandidates = rawResult.hasMoreCandidates,
         )
     }
 
@@ -430,6 +440,8 @@ internal class RimeCandidatePipeline {
             texts = mergedTexts,
             firstComment = baseResult.firstComment,
             firstEnd = baseResult.firstEnd,
+            menuLimit = baseResult.menuLimit,
+            hasMoreCandidates = baseResult.hasMoreCandidates,
         )
     }
 
@@ -533,12 +545,16 @@ internal class RimeCandidatePipeline {
             texts = mergedTexts,
             firstComment = null,
             firstEnd = 0,
+            menuLimit = rawResult.menuLimit,
+            hasMoreCandidates = rawResult.hasMoreCandidates,
         )
     }
 
     companion object {
         const val MENU_LIMIT = 100
-        const val MENU_COMMENT_LIMIT = 8
+        const val INITIAL_MENU_LIMIT = 24
+        const val COMMIT_MENU_LIMIT = 16
+        const val MENU_COMMENT_LIMIT = 2
         private const val SHADOW_MENU_LIMIT = 8
         private const val MAX_TOP_CORRECTIONS = 3
         private const val MAX_SECOND_CORRECTIONS = 1

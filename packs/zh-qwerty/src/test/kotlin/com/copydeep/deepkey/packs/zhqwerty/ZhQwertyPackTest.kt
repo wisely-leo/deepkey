@@ -16,6 +16,7 @@ import com.copydeep.deepkey.keyboard.style.KeyboardSettings
 import com.copydeep.deepkey.keyboard.style.KeyboardStyles
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,6 +38,11 @@ class ZhQwertyPackTest {
         assertFalse(ZhQwertyPack.shouldCharJumpBack(KeyPageId.NUMBERS, "1", chineseInputAllowed = true))
         assertTrue(ZhQwertyPack.shouldSpaceJumpBack(KeyPageId.NUMBERS, composing = false, chineseInputAllowed = true))
         assertFalse(ZhQwertyPack.shouldSpaceJumpBack(KeyPageId.NUMBERS, composing = true, chineseInputAllowed = true))
+
+        assertEquals(KeyboardStrings.SPACE_HINT_ZH_CN, ZhQwertyPack.spaceHintLabel(KeyPageId.LETTERS))
+        assertNull(ZhQwertyPack.spaceHintLabel(KeyPageId.NUMBERS))
+        assertNull(ZhQwertyPack.spaceHintLabel(KeyPageId.SYMBOLS))
+        assertNull(ZhQwertyPack.spaceHintSpanKeyId(KeyPageId.LETTERS))
     }
 
     @Test

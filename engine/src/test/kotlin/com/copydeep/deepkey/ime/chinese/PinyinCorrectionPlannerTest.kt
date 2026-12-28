@@ -318,6 +318,39 @@ class PinyinCorrectionPlannerTest {
             assertEquals(expected, plan!!.correctedQuery)
             assertEquals(Placement.TOP, plan.placement)
         }
+
+        // Single-syllable vowel-bearing typos (previously swallowed by isPureAbbrev allowing a/e/o)
+        // must promote cleanly to TOP.
+        val vowelSingleSyllableTypos = listOf(
+            "zhso" to "zhao",
+            "chso" to "chao",
+            "shso" to "shao",
+            "hso" to "hao",
+            "bso" to "bao",
+            "dso" to "dao",
+            "gso" to "gao",
+            "zhomg" to "zhong",
+            "zhobg" to "zhong",
+            "zhonh" to "zhong",
+            "domg" to "dong",
+            "komg" to "kong",
+            "somg" to "song",
+            "femg" to "feng",
+            "febg" to "feng",
+            "bemg" to "beng",
+            "pemg" to "peng",
+        )
+        for ((raw, expected) in vowelSingleSyllableTypos) {
+            val plan = PinyinCorrectionPlanner.plan(raw)
+            assertNotNull("expected TOP correction for single-syllable vowel typo: $raw", plan)
+            assertEquals("wrong correction for $raw", expected, plan!!.correctedQuery)
+            assertEquals("expected TOP placement for $raw", Placement.TOP, plan.placement)
+        }
+
+        // 3-char zero-initial abbreviations must not hijack Space into 2-syllable splits without bias.
+        for (abbrev in listOf("ahd", "per", "aks")) {
+            assertNull("expected no unbiased 2-syllable correction for 3-char abbrev: $abbrev", PinyinCorrectionPlanner.plan(abbrev))
+        }
     }
 
     @Test

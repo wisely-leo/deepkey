@@ -15,6 +15,8 @@ import java.util.concurrent.TimeUnit
  */
 object HistorySaveScheduler {
 
+    private const val TAG = "HistorySaveScheduler"
+
     private val executor = ScheduledThreadPoolExecutor(1) { runnable ->
         Thread(runnable, "history-writer").apply { isDaemon = true }
     }.apply {
@@ -24,16 +26,24 @@ object HistorySaveScheduler {
     }
 
     fun schedule(delaySeconds: Long, task: Runnable): ScheduledFuture<*>? = try {
-        executor.schedule(task, delaySeconds, TimeUnit.SECONDS)
+        executor.schedule(safeRunnable(task), delaySeconds, TimeUnit.SECONDS)
     } catch (_: RejectedExecutionException) {
         null
     }
 
-    fun execute(task: Runnable) {
+    fun execute(task: Runnable): Boolean = try {
+        executor.execute(safeRunnable(task))
+        true
+    } catch (_: RejectedExecutionException) {
+        // Process is shutting down; signal rejection so callers can fail-safe.
+        false
+    }
+
+    private fun safeRunnable(task: Runnable): Runnable = Runnable {
         try {
-            executor.execute(task)
-        } catch (_: RejectedExecutionException) {
-            // Process is shutting down; ignore best-effort background work.
+            task.run()
+        } catch (error: Throwable) {
+            runCatching { android.util.Log.w(TAG, "uncaught history scheduler error", error) }
         }
     }
 }
@@ -129,7 +139,12 @@ internal class DebouncedSaveController<S>(
                 return true
             }
             highestAttemptedGeneration = prepared.generation
-            writeSnapshot(prepared.snapshot)
+            try {
+                writeSnapshot(prepared.snapshot)
+            } catch (error: Throwable) {
+                runCatching { android.util.Log.w("DebouncedSave", "snapshot write failed", error) }
+                false
+            }
         }
         if (!saved) {
             synchronized(lock) {

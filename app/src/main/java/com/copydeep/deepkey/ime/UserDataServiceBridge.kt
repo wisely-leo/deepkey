@@ -22,6 +22,7 @@ internal class UserDataServiceBridge internal constructor(
     private val emojiHistory: EmojiHistoryStore,
     private val kaomojiHistory: KaomojiHistoryStore,
     private val clipboardSnapshotProvider: () -> List<ClipboardEntry>,
+    private val prepareClearClipboardOnMain: () -> Unit = {},
     private val clearClipboardSync: () -> Boolean,
     private val onClipboardClearedMain: () -> Unit,
     private val resetRimeUserDb: (
@@ -51,6 +52,7 @@ internal class UserDataServiceBridge internal constructor(
         emojiHistory = emojiHistory,
         kaomojiHistory = kaomojiHistory,
         clipboardSnapshotProvider = clipboard::entriesSnapshot,
+        prepareClearClipboardOnMain = clipboard::prepareClearAllOnMain,
         clearClipboardSync = clipboard::clearAllSync,
         onClipboardClearedMain = clipboard::onClearedAllOnMain,
         resetRimeUserDb = { dir, restart, schema, fuzzy, pinyinCorrection, mixedEnglish, onComplete ->
@@ -145,6 +147,9 @@ internal class UserDataServiceBridge internal constructor(
     }
 
     override fun clearClipboard(onComplete: (Boolean) -> Unit) {
+        if (!host.isDestroyed) {
+            prepareClearClipboardOnMain()
+        }
         runIo(
             { clearClipboardSync() },
             { ok ->
@@ -158,6 +163,9 @@ internal class UserDataServiceBridge internal constructor(
 
     override fun clearAll(userDbDir: File, onComplete: (Boolean) -> Unit) {
         host.prepareChineseEngineReset()
+        if (!host.isDestroyed) {
+            prepareClearClipboardOnMain()
+        }
         runIo(
             {
                 val englishOk = englishHistory.clearAndConfirm()

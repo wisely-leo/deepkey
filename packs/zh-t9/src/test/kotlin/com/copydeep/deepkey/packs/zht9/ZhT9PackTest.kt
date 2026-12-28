@@ -30,7 +30,7 @@ class ZhT9PackTest {
     )
 
     @Test
-    fun capabilitiesPageTransitionsAndNumericFieldFallbackMatchContract() {
+    fun capabilitiesPageTransitionsAndSpaceHintsMatchContract() {
         assertEquals(KeyboardPackId.ZH_T9, ZhT9Pack.id)
         assertTrue(ZhT9Pack.capabilities.usesT9Grid)
         assertTrue(ZhT9Pack.capabilities.usesComposingEngine)
@@ -46,40 +46,44 @@ class ZhT9PackTest {
         assertEquals(KeyPageId.SYMBOLS_PRIMARY, ZhT9Pack.resolvePageSwitch(KeyPageId.LETTERS, PageSwitchRequest.ToSymbols))
         assertEquals(KeyPageId.SYMBOLS_SECONDARY, ZhT9Pack.resolvePageSwitch(KeyPageId.SYMBOLS_PRIMARY, PageSwitchRequest.ToSymbols))
         assertEquals(KeyPageId.SYMBOLS_PRIMARY, ZhT9Pack.resolvePageSwitch(KeyPageId.SYMBOLS_SECONDARY, PageSwitchRequest.ToNumbers))
-
-        // Numeric field (!chineseInputAllowed): alpha switch from symbols returns to NUMBERS, never LETTERS.
-        assertEquals(
-            KeyPageId.NUMBERS,
-            ZhT9Pack.resolvePageSwitch(KeyPageId.SYMBOLS_PRIMARY, PageSwitchRequest.ToLetters, chineseInputAllowed = false),
-        )
-        assertNull(
-            ZhT9Pack.resolvePageSwitch(KeyPageId.NUMBERS, PageSwitchRequest.ToLetters, chineseInputAllowed = false),
-        )
-        assertEquals(KeyPageId.NUMBERS, ZhT9Pack.returnPageId(chineseInputAllowed = false))
+        assertEquals(KeyPageId.LETTERS, ZhT9Pack.resolvePageSwitch(KeyPageId.NUMBERS, PageSwitchRequest.ToLetters))
+        assertEquals(KeyPageId.LETTERS, ZhT9Pack.resolvePageSwitch(KeyPageId.SYMBOLS_PRIMARY, PageSwitchRequest.ToLetters))
         assertEquals(KeyPageId.LETTERS, ZhT9Pack.returnPageId(chineseInputAllowed = true))
+
+        assertEquals(KeyboardStrings.SPACE_HINT_ZH_CN, ZhT9Pack.spaceHintLabel(KeyPageId.LETTERS))
+        assertEquals(T9Layout.KEY_ID_SELECT_PINYIN, ZhT9Pack.spaceHintSpanKeyId(KeyPageId.LETTERS))
+        for (nonLetter in listOf(
+            KeyPageId.NUMBERS,
+            KeyPageId.NUMBERS_MORE,
+            KeyPageId.SYMBOLS_PRIMARY,
+            KeyPageId.SYMBOLS_SECONDARY,
+        )) {
+            assertNull(ZhT9Pack.spaceHintLabel(nonLetter))
+            assertNull(ZhT9Pack.spaceHintSpanKeyId(nonLetter))
+        }
     }
 
     @Test
-    fun symbolPageFallsBackToAsciiTablesWhenChineseDisallowed() {
+    fun symbolPagesUseChineseSymbolTables() {
         val portrait = env(landscape = false)
         val metrics = KeyboardMetrics.compute(portrait, suggestionBarVisible = true)
 
-        val zhSymKeys = ZhT9Pack.buildKeyRects(
+        val primaryKeys = ZhT9Pack.buildKeyRects(
             pageId = KeyPageId.SYMBOLS_PRIMARY,
             context = HostPageBuildContext(portrait, metrics, composing = false, chineseInputAllowed = true, suggestionBarVisible = true),
             extension = null,
         )
-        assertEquals(KeyboardStrings.PINYIN_ZH, zhSymKeys.first { it.key.type == KeyType.SWITCH_ALPHA }.key.label)
-        assertTrue(zhSymKeys.any { it.key.chars.firstOrNull() == "。" })
+        assertEquals(KeyboardStrings.PINYIN_ZH, primaryKeys.first { it.key.type == KeyType.SWITCH_ALPHA }.key.label)
+        assertEquals(KeyboardStrings.SPACE_ZH, primaryKeys.first { it.key.type == KeyType.SPACE }.key.label)
+        assertEquals(KeyboardStrings.RETURN_ZH, primaryKeys.first { it.key.type == KeyType.RETURN }.key.label)
+        assertTrue(primaryKeys.any { it.key.chars.firstOrNull() == "。" })
 
-        val asciiSymKeys = ZhT9Pack.buildKeyRects(
-            pageId = KeyPageId.SYMBOLS_PRIMARY,
-            context = HostPageBuildContext(portrait, metrics, composing = false, chineseInputAllowed = false, suggestionBarVisible = true),
+        val secondaryKeys = ZhT9Pack.buildKeyRects(
+            pageId = KeyPageId.SYMBOLS_SECONDARY,
+            context = HostPageBuildContext(portrait, metrics, composing = false, chineseInputAllowed = true, suggestionBarVisible = true),
             extension = null,
         )
-        assertEquals(KeyboardStrings.NUMBERS, asciiSymKeys.first { it.key.type == KeyType.SWITCH_ALPHA }.key.label)
-        assertEquals(KeyboardStrings.SPACE_ZH, asciiSymKeys.first { it.key.type == KeyType.SPACE }.key.label)
-        assertTrue(asciiSymKeys.any { it.key.chars.firstOrNull() == ":" })
-        assertFalse(asciiSymKeys.any { it.key.chars.firstOrNull() == "。" })
+        assertEquals(KeyboardStrings.PINYIN_ZH, secondaryKeys.first { it.key.type == KeyType.SWITCH_ALPHA }.key.label)
+        assertEquals(KeyboardStrings.RETURN_ZH, secondaryKeys.first { it.key.type == KeyType.RETURN }.key.label)
     }
 }

@@ -49,4 +49,22 @@ class ComposingSpanTrackerTest {
         assertFalse(tracker.onSelectionUpdate(hasLocalComposing = false, candidatesStart = 0, candidatesEnd = 2))
         assertFalse(tracker.observedInEditor)
     }
+
+    @Test
+    fun collapsedEmptySpanClearsAfterObservationButNotBefore() {
+        val tracker = ComposingSpanTracker()
+
+        // Collapsed empty span (0, 0) before observation must not tear down fresh composing.
+        assertFalse(tracker.onSelectionUpdate(hasLocalComposing = true, candidatesStart = 0, candidatesEnd = 0))
+        assertFalse(tracker.observedInEditor)
+
+        // Once editor acknowledges span [2, 6), a WebView-style collapsed span (4, 4) signals clear.
+        assertFalse(tracker.onSelectionUpdate(hasLocalComposing = true, candidatesStart = 2, candidatesEnd = 6))
+        assertTrue(tracker.observedInEditor)
+        assertTrue(tracker.onSelectionUpdate(hasLocalComposing = true, candidatesStart = 4, candidatesEnd = 4))
+        assertFalse(tracker.observedInEditor)
+
+        // Repeated collapsed span without re-observation must not trigger a second reset.
+        assertFalse(tracker.onSelectionUpdate(hasLocalComposing = true, candidatesStart = 4, candidatesEnd = 4))
+    }
 }

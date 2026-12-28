@@ -787,4 +787,63 @@ class PrebuiltEngineTest {
             engine.markClosedLocally()
         }
     }
+
+    @Test
+    fun t9TrailingDelimiterSelectLearnsCleanlyAndNativeMenuClearsTrailingComments() {
+        assertTrue("librime native library did not load", RimeNative.available)
+        val manifest = RimeAssets.loadManifest(context)
+        val shared = RimeAssets.installTo(context, root, manifest)
+        val user = File(root, "user").apply { mkdirs() }
+
+        assertTrue(RimeNative.nativeStart(shared.path, user.path, "test"))
+        session = RimeNative.nativeCreateSession()
+        assertTrue("librime did not create a session", session != 0L)
+        assertTrue(RimeNative.nativeSelectSchema(session, ChineseSchema.T9.schemaId))
+        RimeNative.nativeSetOption(session, "ascii_mode", false)
+
+        // 1. nativeMenu populates at most kMaxMenuComments (2) comments and clears trailing slots.
+        assertTrue(RimeNative.nativeSetInput(session, "64"))
+        val spans = IntArray(5)
+        val comments = arrayOf<String?>("stale0", "stale1", "stale2", "stale3")
+        val menu = RimeNative.nativeMenu(session, 4, spans, comments)
+        assertNotNull(menu)
+        assertTrue("expected >= 3 candidates for T9 '64'", menu!!.size >= 3)
+        assertNotNull("slot 0 comment should be populated", comments[0])
+        assertNotNull("slot 1 comment should be populated", comments[1])
+        assertNull("slot 2 beyond kMaxMenuComments must be cleared", comments[2])
+        assertNull("slot 3 beyond kMaxMenuComments must be cleared", comments[3])
+
+        // Reusing a dirty comments buffer on an empty composition must clear every slot.
+        RimeNative.nativeClear(session)
+        comments[0] = "dirty0"
+        comments[1] = "dirty1"
+        val emptyMenu = RimeNative.nativeMenu(session, 4, spans, comments)
+        assertNotNull(emptyMenu)
+        assertEquals(0, emptyMenu!!.size)
+        assertNull("slot 0 must be cleared on empty menu", comments[0])
+        assertNull("slot 1 must be cleared on empty menu", comments[1])
+
+        // 2. Selecting a candidate on T9 input with trailing delimiter ("64'") must trim
+        //    the delimiter, commit clean text (no stray "'"), and record userdb learning.
+        assertTrue(RimeNative.nativeSetInput(session, "64'"))
+        val trailingMenu = RimeNative.nativeMenu(session, 8, IntArray(9), null)
+        assertNotNull(trailingMenu)
+        assertTrue("expected >= 3 candidates for T9 \"64'\"", trailingMenu!!.size >= 3)
+        val pickIndex = 2
+        val chosen = trailingMenu[pickIndex]
+        val committed = RimeNative.nativeSelect(session, pickIndex)
+        assertEquals("trailing delimiter must not leak into commit_text", chosen, committed)
+        assertFalse("committed text must not contain stray apostrophe", committed!!.contains('\''))
+
+        // Re-querying "64" should reflect userdb learning by promoting the chosen candidate.
+        assertTrue(RimeNative.nativeSetInput(session, "64"))
+        val afterLearn = RimeNative.nativeMenu(session, 8, IntArray(9), null)
+        assertNotNull(afterLearn)
+        val learnedIndex = afterLearn!!.indexOf(chosen)
+        assertTrue(
+            "expected '$chosen' to be promoted after trailing-delimiter select (before=$pickIndex, after=$learnedIndex, menu=${afterLearn.toList()})",
+            learnedIndex in 0 until pickIndex,
+        )
+        RimeNative.nativeClear(session)
+    }
 }

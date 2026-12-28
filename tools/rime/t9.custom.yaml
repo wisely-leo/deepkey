@@ -23,7 +23,7 @@ patch:
     - script_translator
   # Keep upstream translator/spelling_hints (100) so long T9 sentences (>8
   # syllables) keep readable pinyin comments; JNI GetMenu caps extraction to
-  # the first 8 candidates instead.
+  # the first 2 candidates instead.
   # Replace upstream's cascading per-key `derive` rules (which explode into
   # ~7,400 unreachable interleaved alpha-digit combinations and inherit 26-key
   # transposition typos that create heavy numeric collisions on T9) with a

@@ -33,17 +33,45 @@ internal class RimeRuntimeExecutor(
 
     // Strictly confined to [executor] thread.
     private var activeRuntimeEpoch: Long = 0L
+    private var activeRuntimeRevoke: (() -> Unit)? = null
 
     fun allocateEpoch(): Long = nextEpoch.incrementAndGet()
 
-    /** Called on [executor] immediately after `RimeNative.nativeStart()` succeeds. */
-    fun markStartedOnWorker(epoch: Long) {
+    /**
+     * Called on [executor] immediately after `RimeNative.nativeStart()` succeeds.
+     * [onRevoked] is invoked if a later [resetUserDb], offline clear, or
+     * overlapping `nativeStart()` from another service instance tears down this
+     * runtime epoch.
+     */
+    fun markStartedOnWorker(epoch: Long, onRevoked: (() -> Unit)? = null) {
+        val displacedRevoke = if (activeRuntimeEpoch != 0L && activeRuntimeEpoch != epoch) {
+            activeRuntimeRevoke
+        } else {
+            null
+        }
         activeRuntimeEpoch = epoch
+        activeRuntimeRevoke = onRevoked
+        displacedRevoke?.invoke()
     }
 
-    /** Called on [executor] when startup fails/rolls back after calling `nativeStop()`. */
-    fun markStoppedOnWorker() {
+    /**
+     * Called on [executor] when startup fails/rolls back after calling
+     * `nativeStop()` (or after `nativeStart()` finalized a previous runtime).
+     * When [stoppingEpoch] displaced an earlier owner's epoch, notifies that
+     * displaced owner without revoking [stoppingEpoch] itself.
+     */
+    fun markStoppedOnWorker(stoppingEpoch: Long = 0L) {
+        val displacedRevoke = if (
+            activeRuntimeEpoch != 0L &&
+            (stoppingEpoch == 0L || activeRuntimeEpoch != stoppingEpoch)
+        ) {
+            activeRuntimeRevoke
+        } else {
+            null
+        }
         activeRuntimeEpoch = 0L
+        activeRuntimeRevoke = null
+        displacedRevoke?.invoke()
     }
 
     /**
@@ -63,6 +91,7 @@ internal class RimeRuntimeExecutor(
                     previous?.close()
                     stopNative()
                     activeRuntimeEpoch = 0L
+                    activeRuntimeRevoke = null
                 } else {
                     previous?.markClosedLocally()
                 }
@@ -107,16 +136,21 @@ internal class RimeRuntimeExecutor(
     ) {
         try {
             executor.execute {
+                val revokedCallback: (() -> Unit)?
                 if (closingEpoch != 0L && activeRuntimeEpoch == closingEpoch) {
                     previous?.close()
+                    revokedCallback = null
                 } else {
                     previous?.markClosedLocally()
+                    revokedCallback = if (activeRuntimeEpoch != 0L) activeRuntimeRevoke else null
                 }
                 if (activeRuntimeEpoch != 0L) {
                     stopNative()
                     activeRuntimeEpoch = 0L
+                    activeRuntimeRevoke = null
                 }
                 val deleted = !userDbDir.exists() || userDbDir.deleteRecursively()
+                revokedCallback?.invoke()
                 onComplete(deleted)
             }
         } catch (_: RejectedExecutionException) {

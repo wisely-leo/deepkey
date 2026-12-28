@@ -12,7 +12,8 @@ import java.util.concurrent.Executor
 class KaomojiHistoryStore private constructor(
     private val delegate: FrequencyHistoryStore,
 ) {
-    fun record(kaomoji: String, now: Long = System.currentTimeMillis()) = delegate.record(kaomoji, now)
+    fun record(kaomoji: String) = delegate.record(kaomoji)
+    fun record(kaomoji: String, now: Long) = delegate.record(kaomoji, now)
     fun sorted(): List<String> = delegate.sorted()
     fun orderCatalog(catalog: List<String>): List<String> = delegate.orderCatalog(catalog)
     fun snapshot(): List<Pair<String, Int>> = delegate.snapshot()
@@ -24,6 +25,9 @@ class KaomojiHistoryStore private constructor(
 
         fun load(file: File): KaomojiHistoryStore =
             KaomojiHistoryStore(FrequencyHistoryStore.load(file, MAX_ENTRIES))
+
+        fun load(file: File, clockMillis: () -> Long): KaomojiHistoryStore =
+            KaomojiHistoryStore(FrequencyHistoryStore.load(file, MAX_ENTRIES, clockMillis))
 
         fun loadAsync(
             file: File,

@@ -256,9 +256,10 @@ data class KeySpec(
 )
 
 /**
- * Shared T9 punctuation cycling key ids and sequences so the engine cycler and
- * the T9 keyboard pack share a single source of truth without cross-layer cycles.
+ * Legacy shared T9 punctuation cycling constants retained for SPI source
+ * compatibility. Canonical definitions now live inside `:packs:zh-t9` ([T9FlickSpec]).
  */
+@Deprecated("Moved to T9FlickSpec inside :packs:zh-t9.")
 object T9PunctuationSpecs {
     const val KEY_PUNCT_ZH = "t9:punct_zh"
     const val KEY_PUNCT_NUM = "t9:punct_num"

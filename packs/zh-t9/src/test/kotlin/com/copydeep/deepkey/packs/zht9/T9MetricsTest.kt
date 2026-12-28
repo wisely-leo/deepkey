@@ -34,6 +34,10 @@ class T9MetricsTest {
         assertEquals(m.pinyinBarHeightPx, m.candidateBarTopPx, 0.001f)
         assertEquals(m.pinyinBarHeightPx + m.candidateBarHeightPx, m.keyAreaTopPx, 0.001f)
         assertEquals(m.keyAreaHeightPx / T9Metrics.EXPANDED_PANEL_ROWS, m.expandedPanelRowHeightPx, 0.01f)
+
+        // Portrait T9 function/space labels match QWERTY specialFontSizePx (16.0pt on iOS 18).
+        val qwerty = KeyboardMetrics.compute(env, suggestionBarVisible = true)
+        assertEquals(qwerty.specialFontSizePx, m.functionFontSizePx, 0.01f)
     }
 
     @Test
@@ -123,6 +127,8 @@ class T9MetricsTest {
         assertEquals(landscapeMetrics.keyAreaHeightPx, t9.keyAreaHeightPx, 0.01f)
         assertEquals(landscapeMetrics.keyHeightPx, t9.keyHeightPx, 0.01f)
         assertEquals(landscapeMetrics.rowPitchPx, t9.rowPitchPx, 0.01f)
+        // Landscape T9 function/space labels match QWERTY specialFontSizePx (15.5pt on iOS 18).
+        assertEquals(landscapeMetrics.specialFontSizePx, t9.functionFontSizePx, 0.01f)
 
         val panel = t9.landscapePanel
         assertNotNull(panel)
@@ -318,7 +324,6 @@ class T9MetricsTest {
         assertEquals(landscapeBase, landscapeScaled)
     }
 
-
     @Test
     fun navigationBarInsetIsAbsorbedByGestureBottomAndAppendedForButtonNavigation() {
         val gestureBase = KeyboardEnvironment.synthetic(
@@ -333,6 +338,15 @@ class T9MetricsTest {
         assertEquals(base.bottomAreaHeightPx, absorbed.bottomAreaHeightPx, 0.01f)
         assertEquals(base.keyAreaTopPx, absorbed.keyAreaTopPx, 0.001f)
         assertEquals(base.keyHeightPx, absorbed.keyHeightPx, 0.001f)
+
+        val shrunkGesture = T9Metrics.computePortrait(
+            gestureBase.copy(
+                navigationBarBottomInsetPx = 154,
+                settings = KeyboardSettings(portraitBottomAreaPt = 10f),
+            ),
+        )
+        assertEquals(0, shrunkGesture.bottomExtensionPx)
+        assertEquals(154f, shrunkGesture.bottomAreaHeightPx, 0.01f)
 
         val buttonBase = KeyboardEnvironment.synthetic(
             windowWidthPx = 1272,

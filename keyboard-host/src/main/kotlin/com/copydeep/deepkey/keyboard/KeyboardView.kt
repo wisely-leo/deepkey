@@ -13,6 +13,7 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowManager
 import androidx.annotation.VisibleForTesting
 import com.copydeep.deepkey.core.model.ClipboardTab
 import com.copydeep.deepkey.core.model.EmojiCategory
@@ -46,6 +47,7 @@ import com.copydeep.deepkey.keyboard.core.FeedbackEvent
 import com.copydeep.deepkey.keyboard.core.KeySoundPlayerFactory
 import com.copydeep.deepkey.keyboard.core.KeySoundPlayers
 import com.copydeep.deepkey.keyboard.core.KeyboardFeedback
+import com.copydeep.deepkey.keyboard.core.SpaceHintController
 import com.copydeep.deepkey.keyboard.core.TrackpadFadeAnimator
 import com.copydeep.deepkey.keyboard.emoji.EmojiFullPage
 import com.copydeep.deepkey.keyboard.emoji.EmojiPageController
@@ -65,6 +67,10 @@ import com.copydeep.deepkey.keyboard.overlay.SharedOverlayHost
 import com.copydeep.deepkey.keyboard.pack.HostKeyboardPack
 import com.copydeep.deepkey.keyboard.pack.HostKeyboardPackRegistry
 import com.copydeep.deepkey.keyboard.pack.HostPageBuildContext
+import com.copydeep.deepkey.keyboard.pack.PackAuxiliaryPanelFacet
+import com.copydeep.deepkey.keyboard.pack.PackGridGestureFacet
+import com.copydeep.deepkey.keyboard.pack.PackLayoutFacet
+import com.copydeep.deepkey.keyboard.pack.PackRenderFacet
 import com.copydeep.deepkey.keyboard.pack.PackSurfaceExtension
 import com.copydeep.deepkey.keyboard.pack.PackSurfaceHost
 import com.copydeep.deepkey.keyboard.popup.KeyboardToastPopup
@@ -93,6 +99,9 @@ class KeyboardView @JvmOverloads constructor(
     val tuning: KeyboardTuning = KeyboardTuning.Default,
     soundPlayerFactory: KeySoundPlayerFactory = KeySoundPlayers::createDefault,
     packRegistry: HostKeyboardPackRegistry = HostKeyboardPackRegistry(listOf(FallbackAsciiPack)),
+    initialPackId: KeyboardPackId? = null,
+    initialSettings: KeyboardSettings = KeyboardSettings.Default,
+    initialTheme: KeyboardTheme? = null,
 ) : View(context, attrs), ClipboardViewGateway, CapsuleHostSurface {
 
     /**
@@ -109,8 +118,13 @@ class KeyboardView @JvmOverloads constructor(
     var onBeforeShowToast: (() -> Unit)? = null
     /** Invoked when window width or screen cutout offset updates [metrics] without a parent relayout. */
     var onMetricsUpdated: (() -> Unit)? = null
-    var theme: KeyboardTheme = KeyboardTheme.from(context)
+
+    /** Invoked when the user expands or scrolls near the tail of Chinese candidates for lazy pagination. */
+    var onExpandCandidatesRequested: (() -> Unit)? = null
+
+    var theme: KeyboardTheme = initialTheme ?: KeyboardTheme.from(context)
         set(value) {
+            if (field == value) return
             field = value
             touch.syncPackOverlay()
             syncBackdrop()
@@ -120,7 +134,7 @@ class KeyboardView @JvmOverloads constructor(
     private var registry: HostKeyboardPackRegistry = packRegistry
     private val packExtensions = HashMap<KeyboardPackId, PackSurfaceExtension?>()
 
-    var activePack: HostKeyboardPack = packRegistry.defaultPack()
+    var activePack: HostKeyboardPack = initialPackId?.let(packRegistry::packOf) ?: packRegistry.defaultPack()
         private set
 
     val activePackId: KeyboardPackId
@@ -128,6 +142,11 @@ class KeyboardView @JvmOverloads constructor(
 
     var activePackExtension: PackSurfaceExtension? = null
         private set
+
+    internal val activeLayoutFacet: PackLayoutFacet? get() = activePackExtension
+    internal val activeAuxiliaryFacet: PackAuxiliaryPanelFacet? get() = activePackExtension
+    internal val activeGridGestureFacet: PackGridGestureFacet? get() = activePackExtension
+    internal val activeRenderFacet: PackRenderFacet? get() = activePackExtension
 
     var pageId: KeyPageId = activePack.defaultPageId
         private set
@@ -149,7 +168,7 @@ class KeyboardView @JvmOverloads constructor(
 
     private var editorFieldConfig: KeyboardFieldConfig = KeyboardFieldConfig.Default
 
-    internal val geometry = KeyboardGeometryStore(this)
+    internal val geometry = KeyboardGeometryStore(this, initialSettings)
     internal val strip = KeyboardStripState(this)
     private val renderer = KeyboardCanvasRenderer(this)
     private val touch = KeyboardTouchHost(this)
@@ -250,6 +269,14 @@ class KeyboardView @JvmOverloads constructor(
         durationMs = tuning.animation.trackpadFadeMs,
         invalidate = ::invalidate,
     )
+    internal val spaceHint = SpaceHintController(
+        holdMs = tuning.animation.spaceHintHoldMs,
+        fadeOutMs = tuning.animation.spaceHintFadeOutMs,
+        gapMs = tuning.animation.spaceHintGapMs,
+        fadeInMs = tuning.animation.spaceHintFadeInMs,
+        handler = handler,
+        invalidate = ::invalidate,
+    )
     private val feedbackController = run {
         val audioManager = context.getSystemService(AudioManager::class.java)
         KeyboardFeedback(
@@ -310,6 +337,7 @@ class KeyboardView @JvmOverloads constructor(
         override fun preserveExpandedPanelOnNextUpdate() {
             strip.preserveExpandedPanelOnNextUpdate = true
         }
+        override fun requestMoreCandidates() = strip.requestCandidateExpansion()
         override fun dispatchStripCandidate(index: Int) = strip.dispatchPackCandidate(index)
         override fun emitPackCustomEvent(payload: PackCustomEvent) {
             listener?.onPackEvent(PackKeyEvent.Custom(payload))
@@ -352,6 +380,7 @@ class KeyboardView @JvmOverloads constructor(
     init {
         isClickable = true
         isFocusable = false
+        feedbackController.updateSettings(geometry.settings.feedbackSettings)
         activePackExtension = extensionFor(activePack)
         activePackExtension?.onActivated()
         geometry.recomputeMetrics(rebuildKeys = true)
@@ -365,6 +394,7 @@ class KeyboardView @JvmOverloads constructor(
         val hadFrameOverride = activePackExtension?.frameOverride != null
         editorFieldConfig = fieldConfig
         quickTypeFade.reset()
+        spaceHint.clear()
         touch.resetInteractiveState(resetCandidateEditor = true, revertPlane = false, resetTrackpadFade = true)
         fullPageHost.close(detaching = false)
         strip.resetForEditor()
@@ -383,12 +413,13 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     /** Switches the active keyboard pack mounted in this host view. */
-    fun setPack(packId: KeyboardPackId) {
+    fun setPack(packId: KeyboardPackId, showSpaceHint: Boolean = false) {
         val nextPack = registry.packOf(packId) ?: return
         if (activePack.id == nextPack.id) return
         val previousExtension = activePackExtension
         val hadTopSuggestionBar = geometry.usesTopSuggestionBar
         quickTypeFade.reset()
+        spaceHint.clear()
         touch.resetInteractiveState(resetCandidateEditor = true, revertPlane = false, resetTrackpadFade = true)
         val leavingPage = fullPageHost.close(detaching = false) != null
         previousExtension?.onDeactivated()
@@ -409,7 +440,18 @@ class KeyboardView @JvmOverloads constructor(
             geometry.rebuildKeys()
         }
         shift.reset()
+        if (showSpaceHint) {
+            spaceHint.show(
+                hintLabel = nextPack.spaceHintLabel(pageId),
+                mergedSpanKeyId = nextPack.spaceHintSpanKeyId(pageId),
+            )
+        }
         invalidate()
+    }
+
+    /** Clears any active transient Space-key keyboard-name hint. */
+    fun clearSpaceHint() {
+        spaceHint.clear()
     }
 
     fun setEmojiData(data: EmojiData) {
@@ -446,6 +488,7 @@ class KeyboardView @JvmOverloads constructor(
             activePackExtension?.onConfirmTransientInput()
         }
         quickTypeFade.reset()
+        spaceHint.clear()
         cancelTouch()
         activePackExtension?.cancelAuxiliaryPanels()
         if (!fullPageHost.open(pageId, metrics)) return
@@ -641,10 +684,12 @@ class KeyboardView @JvmOverloads constructor(
         geometry.environmentDirty = true
         feedbackController.attach()
         syncBackdrop()
+        requestApplyInsets()
     }
 
     override fun onDetachedFromWindow() {
         toastPopup?.dismiss()
+        spaceHint.clear()
         touch.resetInteractiveState(
             resetCandidateEditor = false,
             revertPlane = false,
@@ -653,6 +698,7 @@ class KeyboardView @JvmOverloads constructor(
         )
         feedbackController.detach()
         removeCallbacks(syncWindowPositionRunnable)
+        removeCallbacks(relayoutAfterInsetsRunnable)
         handler.removeCallbacksAndMessages(null)
         KeyboardBackdrop.release(this)
         super.onDetachedFromWindow()
@@ -661,6 +707,7 @@ class KeyboardView @JvmOverloads constructor(
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         toastPopup?.dismiss()
+        spaceHint.clear()
         val wasTrackpad = trackpad.isActive
         val wasDeleteRepeating = isDeleteRepeating
         cancelTouch()
@@ -716,17 +763,16 @@ class KeyboardView @JvmOverloads constructor(
         } else {
             MeasureSpec.getSize(widthMeasureSpec)
         }
-        // Pull the freshest system bar inset from the view's window insets before
-        // deciding whether the cached environment still holds; the system does
-        // not always re-dispatch insets after a navigation-mode change.
-        val latestInset = currentBottomSystemBarInsetPx()
-        if (latestInset != geometry.navigationBarBottomInsetPx) {
-            geometry.syncNavigationBarBottomInset(latestInset)
-        }
-        if (!geometry.matchesCachedEnvironment(width)) {
+        // Pull navigation mode and bottom system-bar inset once per measure
+        // pass; the system does not always re-dispatch insets after a mode switch.
+        val isButtonNav = KeyboardEnvironment.isButtonNavigation(context)
+        val latestInset = currentBottomSystemBarInsetPx(isButtonNav)
+        geometry.syncNavigationBarBottomInset(latestInset, isButtonNav)
+        if (!geometry.matchesCachedEnvironment(width, isButtonNav, latestInset)) {
             geometry.applyEnvironment(
                 windowWidthPx = width,
                 windowLeftPx = geometry.environment.windowLeftPx,
+                isButtonNav = isButtonNav,
             )
         }
         setMeasuredDimension(width, geometry.measuredHeightPx())
@@ -734,7 +780,8 @@ class KeyboardView @JvmOverloads constructor(
 
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
         val result = super.onApplyWindowInsets(insets)
-        applyBottomSystemBarInset(bottomSystemBarInsetPx(insets))
+        val isButtonNav = KeyboardEnvironment.isButtonNavigation(context)
+        applyBottomSystemBarInset(bottomSystemBarInsetPx(insets, isButtonNav), isButtonNav)
         post(syncWindowPositionRunnable)
         return result
     }
@@ -774,6 +821,78 @@ class KeyboardView @JvmOverloads constructor(
     internal fun currentBottomSystemBarInsetPx(): Int =
         rootWindowInsets?.let { bottomSystemBarInsetPx(it) } ?: geometry.navigationBarBottomInsetPx
 
+
+    private fun applyBottomSystemBarInset(insetPx: Int, isButtonNav: Boolean) {
+        val previousMeasuredHeight = geometry.measuredHeightPx()
+        if (!geometry.updateNavigationBarBottomInset(insetPx, isButtonNav)) return
+        val newMeasuredHeight = geometry.measuredHeightPx()
+        requestLayout()
+        // When onApplyWindowInsets fires after relayoutWindow() in the same
+        // traversal, a synchronous requestLayout() gets measured against the
+        // old window height (AT_MOST mHeight) and cleared by performLayout().
+        // Post a next-frame relayout only when target height actually differs
+        // so WRAP_CONTENT IME windows re-expand cleanly without adding an extra
+        // layout pass on no-op gesture absorptions.
+        if (newMeasuredHeight != previousMeasuredHeight || (height > 0 && newMeasuredHeight != height)) {
+            removeCallbacks(relayoutAfterInsetsRunnable)
+            post(relayoutAfterInsetsRunnable)
+        }
+        invalidate()
+        // An inset change can rescale keys while the window keeps the same
+        // total height (so onSizeChanged never fires); notify top floating
+        // overlays directly so they stay aligned with the updated metrics.
+        onMetricsUpdated?.invoke()
+    }
+
+    private val relayoutAfterInsetsRunnable = Runnable {
+        if (isAttachedToWindow) requestLayout()
+    }
+
+    /**
+     * Bottom system-bar inset currently reported to this view's window, in
+     * pixels. Falls back to the last value recorded in [geometry] while the
+     * view is detached.
+     */
+    internal fun currentBottomSystemBarInsetPx(
+        isButtonNav: Boolean = KeyboardEnvironment.isButtonNavigation(context),
+    ): Int =
+        rootWindowInsets?.let { bottomSystemBarInsetPx(it, isButtonNav) }
+            ?: geometry.navigationBarBottomInsetPx
+
+    /**
+     * Height of the system navigation bar / IME navigation strip overlapping
+     * the bottom edge of the edge-to-edge IME window. Queries both
+     * `navigationBars()` and `captionBar()` on API 30+ so the Android 13+/15+
+     * IME-drawn navigation bar (`mImeDrawsImeNavBar`) is deduplicated cleanly
+     * via `WindowInsets.getInsets(a | b)` component-wise max.
+     *
+     * In 3-button navigation on API 30+, some OEMs briefly deliver the prior
+     * gesture-bar height (`> 0`) in `rootWindowInsets` right after switching
+     * navigation modes while `WindowManager.currentWindowMetrics` already
+     * exposes the real navigation-bar height; merging both only when
+     * `bottom > 0` eliminates that stale first-frame overlap without
+     * fabricating a duplicate strip on non-edge-to-edge or multi-window IMEs.
+     */
+    private fun bottomSystemBarInsetPx(insets: WindowInsets, isButtonNav: Boolean): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            @Suppress("DEPRECATION")
+            return insets.systemWindowInsetBottom.coerceAtLeast(0)
+        }
+        val barTypes = WindowInsets.Type.navigationBars() or WindowInsets.Type.captionBar()
+        var bottom = insets.getInsets(barTypes).bottom.coerceAtLeast(0)
+        if (bottom > 0 && isAttachedToWindow && isButtonNav) {
+            val wmNavBottom = runCatching {
+                context.getSystemService(WindowManager::class.java)
+                    ?.currentWindowMetrics
+                    ?.windowInsets
+                    ?.getInsets(WindowInsets.Type.navigationBars())
+                    ?.bottom
+                    ?: 0
+            }.getOrDefault(0).coerceAtLeast(0)
+            bottom = maxOf(bottom, wmNavBottom)
+        }
+        return bottom
+    }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
@@ -1001,6 +1120,18 @@ class KeyboardView @JvmOverloads constructor(
 
     @VisibleForTesting
     fun trackpadFadeProgressForTest(): Float = trackpadFade.progress
+
+    @VisibleForTesting
+    fun spaceHintLabelForTest(): String? = spaceHint.label
+
+    @VisibleForTesting
+    fun spaceHintSpanKeyIdForTest(): String? = spaceHint.spanKeyId
+
+    @VisibleForTesting
+    fun spaceHintTextAlphaForTest(): Float = spaceHint.hintTextAlpha
+
+    @VisibleForTesting
+    fun spaceHintNormalAlphaForTest(): Float = spaceHint.normalLabelAlpha
 
     @VisibleForTesting
     fun chineseCellRectForTest(index: Int, barHeight: Float): RectF? =

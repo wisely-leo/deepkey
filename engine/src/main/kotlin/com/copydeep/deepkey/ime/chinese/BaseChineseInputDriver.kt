@@ -22,7 +22,7 @@ interface ChineseDriverHost {
     fun moveCursor(direction: Int): Boolean
     fun resetLearning()
     fun onPredictionCommitted(text: String, contextBefore: CharSequence?)
-    fun onBeforeCandidateSelect()
+    fun onBeforeCandidateSelect() = Unit
     fun exitKaomoji()
     fun openKaomojiStrip(): Boolean
     fun recordKaomoji(text: String)
@@ -172,7 +172,9 @@ abstract class BaseChineseInputDriver(
         }
         is PackKeyEvent.SuggestionSelected -> false
         is PackKeyEvent.CandidateSelected -> {
-            chineseHost.onBeforeCandidateSelect()
+            // ChineseInputController.selectCandidate() resets the observed
+            // composing span via onComposingSpanEnded() only after the pick
+            // succeeds, so a failed selection leaves external-cancel tracking intact.
             val selected = chineseHost.chineseInput.selectCandidate(event.index)
             if (selected) chineseHost.refreshSuggestions()
             selected

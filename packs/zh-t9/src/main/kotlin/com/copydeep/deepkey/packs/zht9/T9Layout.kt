@@ -18,6 +18,8 @@ import com.copydeep.deepkey.core.tuning.KeyboardStrings
  */
 object T9Layout {
 
+    const val KEY_ID_SELECT_PINYIN = "t9:select_pinyin"
+
     private class Columns(
         val width: Float,
         val doubleWidth: Float,
@@ -52,15 +54,28 @@ object T9Layout {
         ".", "_",
     )
 
+    // Fixed 12-slot cache: 3 grid pages × 2 composing states × 2 orientations.
+    private val keySpecCache = arrayOfNulls<List<KeySpec>>(12)
+
     /** Builds the key specs for a T9 grid page (`LETTERS`, `NUMBERS`, or `NUMBERS_MORE`). */
     fun keys(page: T9Page, composing: Boolean, landscape: Boolean = false): List<KeySpec> {
+        val pageIndex = when (page) {
+            T9Page.LETTERS -> 0
+            T9Page.NUMBERS -> 1
+            T9Page.NUMBERS_MORE -> 2
+            T9Page.SYMBOLS_PRIMARY, T9Page.SYMBOLS_SECONDARY -> return emptyList()
+        }
+        val slot = (pageIndex shl 2) or (if (composing) 2 else 0) or (if (landscape) 1 else 0)
+        keySpecCache[slot]?.let { return it }
         val cols = if (landscape) LANDSCAPE_COLUMNS else PORTRAIT_COLUMNS
-        return when (page) {
+        val built = when (page) {
             T9Page.LETTERS -> letterKeys(composing, cols)
             T9Page.NUMBERS -> numberKeys(composing, more = false, cols = cols)
             T9Page.NUMBERS_MORE -> numberKeys(composing, more = true, cols = cols)
             T9Page.SYMBOLS_PRIMARY, T9Page.SYMBOLS_SECONDARY -> emptyList()
         }
+        keySpecCache[slot] = built
+        return built
     }
 
     private fun letterKeys(composing: Boolean, cols: Columns): List<KeySpec> = buildList(17) {
@@ -79,7 +94,7 @@ object T9Layout {
             KeySpec(
                 id = "t9:switch_symbols",
                 type = KeyType.SWITCH_SYMBOLS,
-                label = KeyboardStrings.SYMBOLS_T9,
+                label = T9Strings.SYMBOLS,
                 xRef = cols.x(0),
                 widthRef = cols.width,
                 row = 1,
@@ -120,9 +135,9 @@ object T9Layout {
         // Row 3 middle: 选拼音 (1 col) + 空格/选定 (2 cols)
         add(
             KeySpec(
-                id = "t9:select_pinyin",
+                id = KEY_ID_SELECT_PINYIN,
                 type = KeyType.T9_PINYIN_SELECT,
-                label = KeyboardStrings.PINYIN_SELECT_ZH,
+                label = T9Strings.PINYIN_SELECT,
                 xRef = cols.x(1),
                 widthRef = cols.width,
                 row = 3,
@@ -154,7 +169,7 @@ object T9Layout {
                 KeySpec(
                     id = "t9:delimiter",
                     type = KeyType.T9_DELIMITER,
-                    label = KeyboardStrings.DELIMITER_ZH,
+                    label = T9Strings.DELIMITER,
                     xRef = cols.x(4),
                     widthRef = cols.width,
                     row = 1,
@@ -200,7 +215,7 @@ object T9Layout {
             KeySpec(
                 id = "t9:switch_symbols",
                 type = KeyType.SWITCH_SYMBOLS,
-                label = KeyboardStrings.SYMBOLS_T9,
+                label = T9Strings.SYMBOLS,
                 xRef = cols.x(0),
                 widthRef = cols.width,
                 row = 1,
@@ -298,7 +313,7 @@ object T9Layout {
             KeySpec(
                 id = "t9:more",
                 type = KeyType.T9_MORE,
-                label = KeyboardStrings.MORE_ZH,
+                label = T9Strings.MORE,
                 xRef = cols.x(4),
                 widthRef = cols.width,
                 row = 1,

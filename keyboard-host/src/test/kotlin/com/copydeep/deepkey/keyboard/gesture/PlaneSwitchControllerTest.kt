@@ -413,4 +413,68 @@ class PlaneSwitchControllerTest {
 
         assertEquals(listOf(4 to 36f, 4 to 42f), accentUpdates)
     }
+
+    @Test
+    fun wideOriginSwitchKeyPreventsBounceBackWhileAllowingSlideToOverlappingChar() {
+        val pageHistory = mutableListOf<KeyPageId>()
+        val performed = mutableListOf<Int>()
+        // Layout on target page: [0..50) is T9_MORE (excluded switch key), [50..100) is CHAR ('/').
+        val types = listOf(KeyType.T9_MORE, KeyType.CHAR)
+        val host = object : PlaneSwitchController.Host<KeyPageId> {
+            override val moveSlopPx = 10f
+            var active = KeyPageId.NUMBERS
+            override val currentPage: KeyPageId get() = active
+            override fun keyIndexAt(x: Float, y: Float): Int = if (x < 50f) 0 else 1
+            override fun keyTypeAt(index: Int): KeyType = types[index]
+            override fun dismissPopup() = Unit
+            override fun setPage(page: KeyPageId) {
+                active = page
+                pageHistory += page
+            }
+            override fun previewCharKey(pointerId: Int, keyIndex: Int, x: Float, y: Float) = Unit
+            override fun clearPreview(pointerId: Int) = Unit
+            override fun performKey(keyIndex: Int) {
+                performed += keyIndex
+            }
+            override fun invalidate() = Unit
+        }
+        val controller = PlaneSwitchController(host)
+
+        // Wide origin key [0..100]: jitter > 10px staying on T9_MORE (switch key) remains PENDING -> stays on NUMBERS_MORE.
+        controller.begin(
+            pointerId = 1,
+            targetPage = KeyPageId.NUMBERS_MORE,
+            x = 15f,
+            y = 20f,
+            originLeftPx = 0f,
+            originTopPx = 0f,
+            originRightPx = 100f,
+            originBottomPx = 50f,
+        )
+        controller.update(1, 35f, 20f)
+        assertEquals(PlaneSwitchController.Mode.PENDING, controller.mode)
+        controller.commit(1)
+        assertEquals(KeyPageId.NUMBERS_MORE, host.active)
+        assertTrue(performed.isEmpty())
+
+        // Sliding past slop inside the wide origin bounds onto overlapping CHAR ('/') still enters SLIDE and commits.
+        host.active = KeyPageId.LETTERS
+        pageHistory.clear()
+        controller.begin(
+            pointerId = 2,
+            targetPage = KeyPageId.SYMBOLS_PRIMARY,
+            x = 20f,
+            y = 20f,
+            originLeftPx = 0f,
+            originTopPx = 0f,
+            originRightPx = 100f,
+            originBottomPx = 50f,
+        )
+        controller.update(2, 65f, 20f)
+        assertEquals(PlaneSwitchController.Mode.SLIDE, controller.mode)
+        assertEquals(1, controller.targetKeyIndex)
+        controller.commit(2)
+        assertEquals(listOf(1), performed)
+        assertEquals(KeyPageId.LETTERS, host.active)
+    }
 }

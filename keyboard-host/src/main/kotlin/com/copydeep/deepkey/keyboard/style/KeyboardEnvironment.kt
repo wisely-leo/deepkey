@@ -1,5 +1,6 @@
 package com.copydeep.deepkey.keyboard.style
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
@@ -27,23 +28,21 @@ data class KeyboardEnvironment(
     val orientation: KeyboardOrientation,
     /**
      * True when the system uses traditional 3-button or 2-button navigation,
-     * where Android already places the IME above the ~48dp navigation bar.
+     * where the keyboard keeps a compact net gap above the bar and appends a
+     * background-only strip behind it ([navigationBarBottomInsetPx]).
      */
     val isButtonNavigation: Boolean = false,
     /**
-     * Height of the system navigation bar / gesture area along the bottom
-     * edge, in pixels, when the keyboard window draws edge-to-edge behind it.
+     * Height of the system navigation bar / gesture strip along the bottom
+     * edge, in pixels, when the IME window draws edge-to-edge behind it.
      * Zero when the window still ends above the system bar.
      *
-     * How styles consume it depends on [isButtonNavigation]:
+     * Consumed via [AdaptivePolicy.navigationBarExtensionPx] and
+     * [AdaptivePolicy.resolvedBottomAreaHeightPx]:
      * - 3-button / 2-button navigation appends it as a background-only strip
-     *   below the regular keyboard (the compact bottom blank area stays the
-     *   net gap above the bar).
-     * - Gesture navigation absorbs it into its regular bottom blank area
-     *   (`max(bottom, inset)`), so the gesture strip is not counted twice.
-     *
-     * See `AdaptivePolicy.navigationBarExtensionPx` and
-     * `AdaptivePolicy.resolvedBottomAreaHeightPx`.
+     *   below the regular keyboard.
+     * - Gesture navigation absorbs it into the regular bottom blank area
+     *   (`max(bottom, inset)`), avoiding double-counting.
      */
     val navigationBarBottomInsetPx: Int = 0,
     /** User-adjustable language, bottom-spacing, and typography preferences. */
@@ -77,6 +76,7 @@ data class KeyboardEnvironment(
             windowLeftPx: Float = 0f,
             settings: KeyboardSettings = KeyboardSettings.Default,
             navigationBarBottomInsetPx: Int = 0,
+            isButtonNavigation: Boolean = isButtonNavigation(context),
         ): KeyboardEnvironment {
             val resources = context.resources
             val metrics = resources.displayMetrics
@@ -90,7 +90,7 @@ data class KeyboardEnvironment(
                 density = sanitizeDensity(metrics.density),
                 windowLeftPx = windowLeftPx,
                 orientation = orientationOf(configuration, displayWidth, displayHeight),
-                isButtonNavigation = isButtonNavigation(context),
+                isButtonNavigation = isButtonNavigation,
                 navigationBarBottomInsetPx = navigationBarBottomInsetPx.coerceAtLeast(0),
                 settings = settings,
             )
@@ -171,41 +171,87 @@ data class KeyboardEnvironment(
             return max(fallback.widthPixels, 1) to max(fallback.heightPixels, 1)
         }
 
+        private const val RES_ID_UNINITIALIZED = -1
+
+        @Volatile
+        private var cachedNavBarInteractionModeResId: Int = RES_ID_UNINITIALIZED
+
         /**
-         * Android 10+ exposes navigation mode via Secure.navigation_mode
-         * (0 = 3-button, 1 = 2-button, 2 = gesture) and the framework integer
-         * resource `config_navBarInteractionMode`. Reading either works inside
-         * an IME window even when the OEM places the IME above the nav bar.
-         * Android 9 (API 28) predates edge-to-edge gesture navigation and
-         * always uses a button/pill navigation bar beneath the IME.
+         * Android 10+ exposes navigation mode via `Settings.Secure.navigation_mode`
+         * (0 = 3-button, 1 = 2-button, 2 = gesture). Short-circuits immediately
+         * when standard values are present so hot paths avoid extra IPCs and
+         * framework resource lookups. When an OEM omits or uses proprietary
+         * values (e.g. Huawei/Honor 101/105), falls back to known OEM gesture
+         * settings before `config_navBarInteractionMode`. Android 9 (API 28)
+         * predates edge-to-edge gesture navigation and defaults to button nav.
          */
-        fun isButtonNavigation(context: Context): Boolean =
-            resolveButtonNavigation(
+        fun isButtonNavigation(context: Context): Boolean {
+            val secureMode = readSecureInt(context, "navigation_mode")
+            if (secureMode in 0..2) {
+                return resolveButtonNavigation(
+                    sdkInt = Build.VERSION.SDK_INT,
+                    secureMode = secureMode,
+                    resourceMode = -1,
+                )
+            }
+            val oemGesture = isOemGestureNavigationEnabled(context)
+            val resourceMode = if (oemGesture) -1 else readNavBarInteractionModeResource(context)
+            return resolveButtonNavigation(
                 sdkInt = Build.VERSION.SDK_INT,
-                secureMode = runCatching {
-                    Settings.Secure.getInt(context.contentResolver, "navigation_mode", -1)
-                }.getOrDefault(-1),
-                resourceMode = runCatching {
-                    val resId = context.resources.getIdentifier(
-                        "config_navBarInteractionMode",
-                        "integer",
-                        "android",
-                    )
-                    if (resId != 0) context.resources.getInteger(resId) else -1
-                }.getOrDefault(-1),
+                secureMode = secureMode,
+                resourceMode = resourceMode,
+                oemGestureEnabled = oemGesture,
             )
+        }
 
         internal fun resolveButtonNavigation(
             sdkInt: Int,
             secureMode: Int,
             resourceMode: Int,
+            oemGestureEnabled: Boolean = false,
         ): Boolean {
             if (secureMode == 0 || secureMode == 1) return true
             if (secureMode == 2) return false
+            if (oemGestureEnabled) return false
             if (resourceMode == 0 || resourceMode == 1) return true
             if (resourceMode == 2) return false
             return sdkInt < Build.VERSION_CODES.Q
         }
+
+        private fun readSecureInt(context: Context, key: String): Int =
+            runCatching { Settings.Secure.getInt(context.contentResolver, key, -1) }
+                .getOrDefault(-1)
+
+        private fun readGlobalInt(context: Context, key: String): Int =
+            runCatching { Settings.Global.getInt(context.contentResolver, key, -1) }
+                .getOrDefault(-1)
+
+        /**
+         * Fallback for OEM ROMs whose `navigation_mode` is absent or proprietary
+         * while `config_navBarInteractionMode` stays statically at 0:
+         * - Huawei / Honor (EMUI / MagicOS): `secure_gesture_navigation == 1` or `navigationbar_is_min == 1`
+         * - Xiaomi (MIUI / HyperOS): `force_fsg_nav_bar == 1`
+         * - Vivo / Samsung: `navigation_gesture_on > 0`
+         */
+        private fun isOemGestureNavigationEnabled(context: Context): Boolean =
+            readSecureInt(context, "secure_gesture_navigation") == 1 ||
+                readGlobalInt(context, "navigationbar_is_min") == 1 ||
+                readGlobalInt(context, "force_fsg_nav_bar") == 1 ||
+                readSecureInt(context, "navigation_gesture_on") > 0
+
+        @SuppressLint("DiscouragedApi")
+        private fun readNavBarInteractionModeResource(context: Context): Int = runCatching {
+            var resId = cachedNavBarInteractionModeResId
+            if (resId == RES_ID_UNINITIALIZED) {
+                resId = context.resources.getIdentifier(
+                    "config_navBarInteractionMode",
+                    "integer",
+                    "android",
+                )
+                cachedNavBarInteractionModeResId = resId
+            }
+            if (resId != 0) context.resources.getInteger(resId) else -1
+        }.getOrDefault(-1)
 
         private fun sanitizeDensity(density: Float): Float =
             if (density.isFinite() && density > 0f) density else 1f

@@ -19,11 +19,13 @@ import com.copydeep.deepkey.core.spi.KeyboardFieldConfig
  *   or `IME_FLAG_NO_PERSONALIZED_LEARNING` disables local learning; password
  *   fields also hide QuickType, AutoCaps, and the clipboard paste capsule.
  * - **Language switching fails open**: only hidden-text passwords (`PASSWORD` /
- *   `WEB_PASSWORD`) and numeric/phone/datetime classes (in Pinyin mode) use
- *   [EnglishFallback.HARD] to lock out Chinese. Fields that prefer English on
- *   entry yet may legitimately accept Chinese or suffer third-party misuse
- *   (email, `VISIBLE_PASSWORD`, `IME_FLAG_FORCE_ASCII`) use [EnglishFallback.SOFT]
- *   so the user always retains manual Globe control.
+ *   `WEB_PASSWORD`) and numeric/phone/datetime classes (across every non-ASCII
+ *   pack, including both Chinese QWERTY and T9) use [EnglishFallback.HARD] to
+ *   lock out Chinese and unify numeric input onto the English QWERTY number
+ *   page. Fields that prefer English on entry yet may legitimately accept
+ *   Chinese or suffer third-party misuse (email, `VISIBLE_PASSWORD`,
+ *   `IME_FLAG_FORCE_ASCII`) use [EnglishFallback.SOFT] so the user always
+ *   retains manual Globe control.
  * - **Malformed classless text normalization**: apps that set text-exclusive
  *   flags without `TYPE_CLASS_TEXT` (e.g. `TYPE_TEXT_FLAG_MULTI_LINE` =
  *   `0x20000`) are classified as [FieldKind.IMPLICIT_TEXT] and treated
@@ -174,18 +176,13 @@ data class EditorFieldProfile(
 
     /**
      * Resolves whether a pack with [capabilities] should temporarily fall back
-     * to an ASCII-safe keyboard for this field.
+     * to an ASCII-safe keyboard for this field. Numeric/phone/datetime fields
+     * and hidden passwords unconditionally [EnglishFallback.HARD]-fall back
+     * every non-ASCII pack to the ASCII-safe pack.
      */
     fun fallbackFor(capabilities: KeyboardCapabilities): EnglishFallback {
         if (capabilities.isAsciiSafe) return EnglishFallback.NONE
-        if (kind == FieldKind.NUMERIC) {
-            return when {
-                !capabilities.usesT9Grid -> EnglishFallback.HARD
-                isForceAscii -> EnglishFallback.SOFT
-                else -> EnglishFallback.NONE
-            }
-        }
-        if (isHiddenPassword) return EnglishFallback.HARD
+        if (kind == FieldKind.NUMERIC || isHiddenPassword) return EnglishFallback.HARD
         if (isVisiblePassword || isForceAscii || isEmail) return EnglishFallback.SOFT
         return EnglishFallback.NONE
     }

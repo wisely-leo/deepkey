@@ -9,7 +9,7 @@ data class KeyboardTheme(
     val isDark: Boolean,
     // Base surfaces
     val background: Int,
-    /** Expanded Chinese candidate panel surface (lifted slightly in dark mode). */
+    /** Expanded Chinese candidate panel surface (matches [background] across light and dark themes). */
     val panelBackground: Int,
     /** Full-page picker surface (Emoji & Clipboard); matches [background] for a seamless switch. */
     val emojiBackground: Int,
@@ -28,6 +28,11 @@ data class KeyboardTheme(
     /** Muted secondary/disabled foreground color (empty states, disabled buttons/menu items). */
     val disabledText: Int = 0xFF8E8E93.toInt(),
     val suggestionDivider: Int,
+    /**
+     * Hairline horizontal divider for expanded Chinese candidate grids and the
+     * portrait T9 pinyin bar. Dark mode uses iOS `rgba(0,0,0,70%)` (`0xB3000000`),
+     * resolving to `#0D0D0D` over `#2B2B2B`.
+     */
     val panelDivider: Int,
     // Candidate bar & generic press highlights
     /** Pressed English QuickType suggestion pill (brighter than [background] in both themes). */
@@ -35,7 +40,7 @@ data class KeyboardTheme(
     /**
      * Chinese/Kaomoji candidate selection & press pill. Dark mode uses iOS
      * `secondarySystemFill` (`rgba(118,118,128,32%)`), resolving to `#434346`
-     * over [background] (`#2B2B2B`) and `#4B4B4E` over [panelBackground] (`#363636`).
+     * over [background] / [panelBackground] (`#2B2B2B`).
      */
     val candidateSelected: Int,
     /** Translucent press overlay shared by emoji tiles, floating menus, and the expand chevron. */
@@ -58,12 +63,18 @@ data class KeyboardTheme(
     val onAccent: Int = 0xFFFFFFFF.toInt(),
     /** iOS destructive action red (delete menu item, inline delete confirmation, target ring). */
     val destructive: Int,
-    // Landscape T9 split-pane candidate & vertical pinyin panel
-    val t9LandscapeFirstCandidate: Int,
-    val t9LandscapePinyinSelected: Int,
-    val t9LandscapePinyinUnselected: Int,
-    val t9LandscapeVerticalDivider: Int,
-    val t9LandscapeHorizontalDivider: Int,
+    // Legacy landscape T9 panel colors retained with defaults for SPI source compatibility;
+    // canonical definitions live in T9ThemeColors (:packs:zh-t9).
+    @Deprecated("Moved to T9ThemeColors in :packs:zh-t9.")
+    val t9LandscapeFirstCandidate: Int = if (isDark) 0xFF3C3C41.toInt() else 0xFFE1E3E8.toInt(),
+    @Deprecated("Moved to T9ThemeColors in :packs:zh-t9.")
+    val t9LandscapePinyinSelected: Int = if (isDark) 0xFFFFFFFF.toInt() else 0xFF007AFF.toInt(),
+    @Deprecated("Moved to T9ThemeColors in :packs:zh-t9.")
+    val t9LandscapePinyinUnselected: Int = if (isDark) 0xFFC3C3C3.toInt() else 0xFF707A8C.toInt(),
+    @Deprecated("Moved to T9ThemeColors in :packs:zh-t9.")
+    val t9LandscapeVerticalDivider: Int = if (isDark) 0xFF202020.toInt() else 0xFF8C8C8C.toInt(),
+    @Deprecated("Moved to T9ThemeColors in :packs:zh-t9.")
+    val t9LandscapeHorizontalDivider: Int = if (isDark) 0xFF121213.toInt() else 0xFF8C8C8C.toInt(),
 ) {
     /** Blends [currentColor] toward the faded trackpad cap color derived from [baseColor]. */
     fun trackpadSurfaceColor(currentColor: Int, baseColor: Int, fade: Float): Int {
@@ -74,8 +85,11 @@ data class KeyboardTheme(
     }
 
     companion object {
-        /** Opacity factor applied to non-active keys while a T9 cross popup is open. */
-        const val T9_DIMMED_KEY_ALPHA = 0.50f
+        /** Opacity factor applied to non-active keys while a pack grid overlay (e.g. cross popup) is open. */
+        const val DIMMED_KEY_ALPHA = 0.50f
+
+        @Deprecated("Use DIMMED_KEY_ALPHA.", ReplaceWith("DIMMED_KEY_ALPHA"))
+        const val T9_DIMMED_KEY_ALPHA = DIMMED_KEY_ALPHA
 
         /** iOS 系统蓝：候选选中色与预览光标的兜底色（主题缺省 accentSelected）。 */
         const val DEFAULT_ACCENT: Int = 0xFF007AFF.toInt()
@@ -126,18 +140,13 @@ data class KeyboardTheme(
             returnActivePressed = 0xFF2C65D0.toInt(),
             onAccent = 0xFFFFFFFF.toInt(),
             destructive = 0xFFFF3B30.toInt(),
-            t9LandscapeFirstCandidate = 0xFFE1E3E8.toInt(),
-            t9LandscapePinyinSelected = DEFAULT_ACCENT,
-            t9LandscapePinyinUnselected = 0xFF707A8C.toInt(),
-            t9LandscapeVerticalDivider = 0xFF8C8C8C.toInt(),
-            t9LandscapeHorizontalDivider = 0xFF8C8C8C.toInt(),
         )
 
         /** Measured from iPhone 16 Pro Max, iOS 18.7.8, dark mode. */
         val Dark = KeyboardTheme(
             isDark = true,
             background = 0xFF2B2B2B.toInt(),
-            panelBackground = 0xFF363636.toInt(),
+            panelBackground = 0xFF2B2B2B.toInt(),
             emojiBackground = 0xFF2B2B2B.toInt(),
             key = 0xFF6B6B6B.toInt(),
             keyPressed = 0xFF464646.toInt(),
@@ -150,7 +159,7 @@ data class KeyboardTheme(
             emojiIcon = 0xFFFFFFFF.toInt(),
             disabledText = 0xFF8E8E93.toInt(),
             suggestionDivider = 0xFF404040.toInt(),
-            panelDivider = 0xFF101010.toInt(),
+            panelDivider = 0xB3000000.toInt(),
             suggestionPressed = 0xFF737373.toInt(),
             candidateSelected = 0x52767680,
             pressOverlay = 0x1AFFFFFF,
@@ -164,11 +173,6 @@ data class KeyboardTheme(
             returnActivePressed = 0xFF0A6FDB.toInt(),
             onAccent = 0xFFFFFFFF.toInt(),
             destructive = 0xFFFF453A.toInt(),
-            t9LandscapeFirstCandidate = 0xFF3C3C41.toInt(),
-            t9LandscapePinyinSelected = 0xFFFFFFFF.toInt(),
-            t9LandscapePinyinUnselected = 0xFFC3C3C3.toInt(),
-            t9LandscapeVerticalDivider = 0xFF202020.toInt(),
-            t9LandscapeHorizontalDivider = 0xFF121213.toInt(),
         )
     }
 }

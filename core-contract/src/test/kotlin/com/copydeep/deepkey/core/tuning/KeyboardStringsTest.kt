@@ -61,4 +61,19 @@ class KeyboardStringsTest {
         }
         assertSame(KeyboardStrings.ENGLISH, KeyboardStrings.locale("de"))
     }
+
+    @Test
+    fun normalizeTagUsesRootLocaleSoTurkishDefaultLocaleNeverBreaksLookup() {
+        val original = java.util.Locale.getDefault()
+        val italian = KeyboardStrings.ENGLISH.copy(space = "spazio")
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"))
+            KeyboardStrings.registerLocale("IT", italian)
+            assertSame(italian, KeyboardStrings.locale("it"))
+            assertSame(italian, KeyboardStrings.locale("IT-IT"))
+        } finally {
+            KeyboardStrings.unregisterLocale("it")
+            java.util.Locale.setDefault(original)
+        }
+    }
 }

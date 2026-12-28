@@ -1,6 +1,7 @@
 package com.copydeep.deepkey.keyboard.candidate
 
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import com.copydeep.deepkey.keyboard.KeyboardMetrics
@@ -54,16 +55,19 @@ internal class ChinesePanelPainter(
 
         // The expanded panel covers the candidate bar and key area inside the
         // content block, using theme.panelBackground; side gutters keep the
-        // keyboard background.
-        paints.fill.style = Paint.Style.FILL
-        paints.fill.color = KeyboardBackdrop.withAlpha(theme.panelBackground, backgroundAlpha)
-        canvas.drawRect(
-            metrics.contentLeftPx,
-            0f,
-            metrics.contentLeftPx + metrics.contentWidthPx,
-            panelHeight,
-            paints.fill,
-        )
+        // keyboard background. Skip the redundant fill when both colors match.
+        if (theme.panelBackground != theme.background) {
+            paints.fill.style = Paint.Style.FILL
+            paints.fill.color = KeyboardBackdrop.withAlpha(theme.panelBackground, backgroundAlpha)
+            canvas.drawRect(
+                metrics.contentLeftPx,
+                0f,
+                metrics.contentLeftPx + metrics.contentWidthPx,
+                panelHeight,
+                paints.fill,
+            )
+            paints.fill.alpha = 255
+        }
 
         prepareText(metrics)
         paints.text.color = theme.text
@@ -99,8 +103,10 @@ internal class ChinesePanelPainter(
             if (revealHeight > 0f) {
                 val revealBottom = header + revealHeight
                 val alpha = (255f * progress).toInt().coerceIn(0, 255)
+                val dividerAlpha = (Color.alpha(theme.panelDivider) * alpha + 127) / 255
+                paints.fill.style = Paint.Style.FILL
                 paints.fill.color = theme.panelDivider
-                paints.fill.alpha = alpha
+                paints.fill.alpha = dividerAlpha
                 canvas.drawRect(
                     left,
                     header - divider / 2f,
@@ -111,23 +117,14 @@ internal class ChinesePanelPainter(
                 paints.fill.alpha = 255
 
                 val contentRight = metrics.contentLeftPx + metrics.contentWidthPx
-                val layer = if (progress < 1f) {
-                    canvas.saveLayerAlpha(
-                        metrics.contentLeftPx,
-                        header,
-                        contentRight,
-                        revealBottom,
-                        alpha,
-                    )
-                } else {
-                    canvas.save()
-                }
+                val save = canvas.save()
                 canvas.clipRect(
                     metrics.contentLeftPx,
                     header,
                     contentRight,
                     revealBottom,
                 )
+                paints.text.alpha = alpha
                 val firstVisibleRow = (1 + (scrollPx / rowHeight).toInt())
                     .coerceIn(1, layout.gridRows)
                 val lastVisibleRow = (1 + ((scrollPx + revealHeight) / rowHeight).toInt())
@@ -145,14 +142,17 @@ internal class ChinesePanelPainter(
                             fm,
                             metrics,
                             theme,
+                            alpha,
                         )
                     }
                 }
+                paints.fill.style = Paint.Style.FILL
+                paints.fill.color = theme.panelDivider
+                paints.fill.alpha = dividerAlpha
                 for (row in firstVisibleRow..lastVisibleRow) {
                     if (row == layout.gridRows) continue
                     val y = header + row * rowHeight - scrollPx
                     if (y > header && y < revealBottom) {
-                        paints.fill.color = theme.panelDivider
                         canvas.drawRect(
                             left,
                             y - divider / 2f,
@@ -162,7 +162,9 @@ internal class ChinesePanelPainter(
                         )
                     }
                 }
-                canvas.restoreToCount(layer)
+                paints.fill.alpha = 255
+                paints.text.alpha = 255
+                canvas.restoreToCount(save)
             }
         }
 
@@ -189,6 +191,7 @@ internal class ChinesePanelPainter(
         fm: Paint.FontMetrics,
         metrics: KeyboardMetrics,
         theme: KeyboardTheme,
+        cellAlpha: Int = 255,
     ) {
         val rect = panelCellRect(cell, layout, scrollPx)
         val display = layout.displayTexts[cell.index]
@@ -207,6 +210,7 @@ internal class ChinesePanelPainter(
                 textWidth,
                 theme.candidateSelected,
                 metrics,
+                cellAlpha,
             )
         }
         val baseline = rect.centerY() - (fm.ascent + fm.descent) / 2f
@@ -259,6 +263,7 @@ internal class ChinesePanelPainter(
             control = highlight.cornerControl,
         )
         canvas.drawPath(paints.capPath, paints.fill)
+        paints.fill.alpha = 255
     }
 
     private fun drawPanelCellBackground(
@@ -270,6 +275,7 @@ internal class ChinesePanelPainter(
         textWidth: Float,
         color: Int,
         metrics: KeyboardMetrics,
+        alphaScale: Int = 255,
     ) {
         // Keep the rounded selection around the whole label. A fixed gap made
         // three-character candidates overflow their own highlight.
@@ -287,6 +293,7 @@ internal class ChinesePanelPainter(
         )
         paints.fill.style = Paint.Style.FILL
         paints.fill.color = color
+        paints.fill.alpha = (Color.alpha(color) * alphaScale + 127) / 255
         val highlight = metrics.appearance.candidateHighlight
         KeyShapePaths.buildSquircleRect(
             path = paints.capPath,
@@ -298,6 +305,7 @@ internal class ChinesePanelPainter(
             control = highlight.cornerControl,
         )
         canvas.drawPath(paints.capPath, paints.fill)
+        paints.fill.alpha = 255
     }
 
     private fun prepareText(metrics: KeyboardMetrics) {

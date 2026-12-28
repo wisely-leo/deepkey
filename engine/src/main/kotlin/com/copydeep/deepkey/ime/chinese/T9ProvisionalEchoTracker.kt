@@ -17,6 +17,7 @@ internal class T9ProvisionalEchoTracker {
         data object PinyinChange : EditHint
         data object Flush : EditHint
         data object Restore : EditHint
+        data object Expand : EditHint
         data object PrefixRemaining : EditHint
     }
 
@@ -69,6 +70,9 @@ internal class T9ProvisionalEchoTracker {
             }
             EditHint.PinyinChange, EditHint.Flush, EditHint.Restore -> {
                 pendingEcho = ""
+                prevText ?: t9Buffer.formatDisplayText(firstComment = null, firstEnd = 0)
+            }
+            EditHint.Expand -> {
                 prevText ?: t9Buffer.formatDisplayText(firstComment = null, firstEnd = 0)
             }
             EditHint.PrefixRemaining -> {

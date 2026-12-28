@@ -1,5 +1,6 @@
 package com.copydeep.deepkey.core.tuning
 
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -73,18 +74,24 @@ object KeyboardStrings {
     // Key face constants (universal & built-in pack labels)
     const val SPACE_ZH = "空格"
     const val SPACE_EN = "space"
+    const val SPACE_HINT_EN_US = "English (US)"
+    const val SPACE_HINT_ZH_CN = "简体拼音"
     const val SELECT_ZH = "选定"
     const val RETURN_ZH = "换行"
     const val RETURN_EN = "return"
     const val CONFIRM_ZH = "确认"
+    @Deprecated("Moved to T9Strings in :packs:zh-t9.")
     const val DELIMITER_ZH = "分隔"
     const val SYLLABLE_BREAK_ZH = "分词"
     const val PINYIN_ZH = "拼音"
+    @Deprecated("Moved to T9Strings in :packs:zh-t9.")
     const val PINYIN_SELECT_ZH = "选拼音"
+    @Deprecated("Moved to T9Strings in :packs:zh-t9.")
     const val MORE_ZH = "更多"
     const val ABC = "ABC"
     const val NUMBERS = "123"
     const val SYMBOLS_QWERTY = "#+="
+    @Deprecated("Moved to T9Strings in :packs:zh-t9.")
     const val SYMBOLS_T9 = "#@¥"
     const val KAOMOJI = "^_^"
 
@@ -194,18 +201,25 @@ object KeyboardStrings {
     }
 
     private fun normalizeTag(raw: String): String =
-        raw.trim().replace('_', '-').lowercase()
+        raw.trim().replace('_', '-').lowercase(Locale.ROOT)
 
     private fun primarySubtag(normalized: String): String {
         val sep = normalized.indexOf('-')
         return if (sep < 0) normalized else normalized.substring(0, sep)
     }
 
-    // Rime initialization error toasts (always Chinese mode)
+    // Legacy Rime initialization error copy retained for SPI source compatibility;
+    // canonical definitions live in RimeErrorMessages (:engine).
+    @Deprecated("Moved to RimeErrorMessages in :engine.")
     fun rimeNoSpace(requiredMb: Int): String =
         "存储空间不足，无法准备中文引擎（需要约 ${requiredMb}MB）"
 
+    @Deprecated("Moved to RimeErrorMessages in :engine.")
     const val RIME_UNSUPPORTED = "当前设备不支持中文引擎"
+
+    @Deprecated("Moved to RimeErrorMessages in :engine.")
     const val RIME_VERSION_MISMATCH = "中文引擎资源版本不匹配，请更新应用"
+
+    @Deprecated("Moved to RimeErrorMessages in :engine.")
     const val RIME_EXTRACT_FAILED = "中文引擎初始化失败，请稍后重试"
 }

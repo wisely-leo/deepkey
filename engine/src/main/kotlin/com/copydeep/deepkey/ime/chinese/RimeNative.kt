@@ -3,7 +3,7 @@ package com.copydeep.deepkey.ime.chinese
 import android.util.Log
 
 /**
- * librime 1.18.0 and its dependencies behind the JNI bridge in
+ * librime 1.19.0 and its dependencies behind the JNI bridge in
  * `native/rime/`. The library is built by `tools/rime/build_android.py` and
  * packaged from `app/src/main/jniLibs/`.
  *
@@ -52,8 +52,8 @@ object RimeNative {
      * Up to [limit] candidates of the segment being composed. [spans] holds
      * limit + 1 ints: `spans[0]` is the segment start, `spans[i + 1]` where
      * candidate i ends, in UTF-8 bytes of the session input. [comments], when
-     * non-null, gets spelling comments for up to `min(limit, comments.size, 8)`
-     * leading candidates.
+     * non-null, gets spelling comments for up to `min(limit, comments.size, 2)`
+     * leading candidates and clears any remaining trailing slots to null.
      */
     @JvmStatic external fun nativeMenu(
         session: Long,

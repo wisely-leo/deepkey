@@ -131,9 +131,9 @@ data class CrossPopupCells(
         cancelThresholds: ResolvedCancelThresholds,
     ): CrossPopupSelection {
         if (center.contains(x, y)) return CrossPopupSelection.CENTER
-        if (left.contains(x, y)) return CrossPopupSelection.LEFT
+        if (left.width > 0f && left.contains(x, y)) return CrossPopupSelection.LEFT
         if (up.contains(x, y)) return CrossPopupSelection.UP
-        if (right.contains(x, y)) return CrossPopupSelection.RIGHT
+        if (right.width > 0f && right.contains(x, y)) return CrossPopupSelection.RIGHT
         if (down != null && down.contains(x, y)) return CrossPopupSelection.DOWN
 
         var bestNearest = CrossPopupSelection.CENTER
@@ -166,7 +166,7 @@ data class CrossPopupCells(
                     rect = down
                 }
             }
-            if (rect == null) continue
+            if (rect == null || rect.width <= 0f || rect.height <= 0f) continue
             val d = rect.squaredDistanceTo(x, y)
             if (d < bestDistSq) {
                 bestDistSq = d
@@ -196,8 +196,9 @@ data class CrossPopupCells(
     companion object {
         /**
          * Builds the fused cross / inverted-T cell geometry aligned to the grid
-         * pitch (`colPitchPx` horizontally, `rowPitchPx` vertically), clamped
-         * horizontally inside `[contentLeftPx, contentRightPx]`.
+         * pitch (`colPitchPx` horizontally, `rowPitchPx` vertically), shifting
+         * horizontally into `[contentLeftPx, contentRightPx]` when a flick key
+         * sits near the first/last column so side arms never collapse to zero width.
          */
         fun compute(
             keyBounds: GridRect,
@@ -207,18 +208,40 @@ data class CrossPopupCells(
             contentLeftPx: Float,
             contentRightPx: Float,
         ): CrossPopupCells {
-            val leftArmLeft = max(contentLeftPx, keyBounds.left - colPitchPx)
-            val rightArmRight = min(contentRightPx, keyBounds.right + colPitchPx)
-            val leftRect = GridRect(leftArmLeft, keyBounds.top, keyBounds.left, keyBounds.bottom)
-            val rightRect = GridRect(keyBounds.right, keyBounds.top, rightArmRight, keyBounds.bottom)
-            val upRect = GridRect(keyBounds.left, keyBounds.top - rowPitchPx, keyBounds.right, keyBounds.top)
+            val safePitch = max(0f, colPitchPx)
+            val availableWidth = max(0f, contentRightPx - contentLeftPx)
+            val armWidth = if (availableWidth > 0f) {
+                min(safePitch, max(0f, (availableWidth - keyBounds.width) * 0.5f))
+            } else {
+                safePitch
+            }
+            val rawLeft = keyBounds.left - armWidth
+            val rawRight = keyBounds.right + armWidth
+            val shiftX = when {
+                rawLeft < contentLeftPx -> contentLeftPx - rawLeft
+                rawRight > contentRightPx -> contentRightPx - rawRight
+                else -> 0f
+            }
+            val centerRect = if (shiftX == 0f) {
+                keyBounds
+            } else {
+                GridRect(
+                    left = keyBounds.left + shiftX,
+                    top = keyBounds.top,
+                    right = keyBounds.right + shiftX,
+                    bottom = keyBounds.bottom,
+                )
+            }
+            val leftRect = GridRect(centerRect.left - armWidth, centerRect.top, centerRect.left, centerRect.bottom)
+            val rightRect = GridRect(centerRect.right, centerRect.top, centerRect.right + armWidth, centerRect.bottom)
+            val upRect = GridRect(centerRect.left, centerRect.top - rowPitchPx, centerRect.right, centerRect.top)
             val downRect = if (directions.down != null) {
-                GridRect(keyBounds.left, keyBounds.bottom, keyBounds.right, keyBounds.bottom + rowPitchPx)
+                GridRect(centerRect.left, centerRect.bottom, centerRect.right, centerRect.bottom + rowPitchPx)
             } else {
                 null
             }
             return CrossPopupCells(
-                center = keyBounds,
+                center = centerRect,
                 left = leftRect,
                 up = upRect,
                 right = rightRect,
@@ -318,6 +341,9 @@ open class FlickGridController(
             val cells: CrossPopupCells,
             val cancelThresholds: ResolvedCancelThresholds,
             var selection: CrossPopupSelection,
+            val anchorX: Float,
+            val anchorY: Float,
+            var trackingStarted: Boolean,
         ) : Phase
     }
 
@@ -334,6 +360,8 @@ open class FlickGridController(
         val downY: Float,
         var phase: Phase,
         var longPressArmed: Boolean,
+        var lastX: Float = downX,
+        var lastY: Float = downY,
     )
 
     private class PendingSlideCrossPopup(
@@ -348,18 +376,65 @@ open class FlickGridController(
         var lastY: Float,
     )
 
-    private val entries = LinkedHashMap<Int, Entry>()
-    private val pendingSlidePopups = LinkedHashMap<Int, PendingSlideCrossPopup>()
+    private val entries = ArrayList<Entry>(4)
+    private val pendingSlidePopups = ArrayList<PendingSlideCrossPopup>(2)
     private var crossPopupPointerId = -1
     private var popupCacheDirty = true
     private var cachedCrossPopupState: CrossPopupState? = null
     private var cachedFlickBubbleState: FlickBubbleState? = null
 
+    private fun findEntryIndex(pointerId: Int): Int {
+        for (i in 0 until entries.size) {
+            if (entries[i].pointerId == pointerId) return i
+        }
+        return -1
+    }
+
+    private fun findEntry(pointerId: Int): Entry? {
+        val index = findEntryIndex(pointerId)
+        return if (index >= 0) entries[index] else null
+    }
+
+    private fun putEntry(entry: Entry) {
+        val index = findEntryIndex(entry.pointerId)
+        if (index >= 0) {
+            entries[index] = entry
+        } else {
+            entries.add(entry)
+        }
+    }
+
+    private fun removeEntry(pointerId: Int): Entry? {
+        val index = findEntryIndex(pointerId)
+        return if (index >= 0) entries.removeAt(index) else null
+    }
+
+    private fun findPendingSlideIndex(pointerId: Int): Int {
+        for (i in 0 until pendingSlidePopups.size) {
+            if (pendingSlidePopups[i].pointerId == pointerId) return i
+        }
+        return -1
+    }
+
+    private fun putPendingSlide(pending: PendingSlideCrossPopup) {
+        val index = findPendingSlideIndex(pending.pointerId)
+        if (index >= 0) {
+            pendingSlidePopups[index] = pending
+        } else {
+            pendingSlidePopups.add(pending)
+        }
+    }
+
+    private fun removePendingSlide(pointerId: Int): PendingSlideCrossPopup? {
+        val index = findPendingSlideIndex(pointerId)
+        return if (index >= 0) pendingSlidePopups.removeAt(index) else null
+    }
+
     val isCrossPopupActive: Boolean
-        get() = crossPopupPointerId >= 0 && entries[crossPopupPointerId]?.phase is Phase.CrossPopup
+        get() = crossPopupPointerId >= 0 && findEntry(crossPopupPointerId)?.phase is Phase.CrossPopup
 
     fun isCrossPopupActiveFor(pointerId: Int): Boolean =
-        crossPopupPointerId == pointerId && entries[pointerId]?.phase is Phase.CrossPopup
+        crossPopupPointerId == pointerId && findEntry(pointerId)?.phase is Phase.CrossPopup
 
     val crossPopupState: CrossPopupState?
         get() {
@@ -376,7 +451,7 @@ open class FlickGridController(
     private fun ensurePopupCache() {
         if (!popupCacheDirty) return
         popupCacheDirty = false
-        val crossEntry = entries[crossPopupPointerId]
+        val crossEntry = if (crossPopupPointerId >= 0) findEntry(crossPopupPointerId) else null
         val crossPhase = crossEntry?.phase as? Phase.CrossPopup
         val crossDirs = crossEntry?.directions
         if (crossEntry != null && crossPhase != null && crossDirs != null) {
@@ -392,7 +467,8 @@ open class FlickGridController(
         }
         cachedCrossPopupState = null
         var flickResult: FlickBubbleState? = null
-        for (entry in entries.values) {
+        for (i in 0 until entries.size) {
+            val entry = entries[i]
             val flick = entry.phase as? Phase.Flicking ?: continue
             val option = entry.directions?.get(flick.direction) ?: continue
             flickResult = FlickBubbleState(
@@ -417,7 +493,10 @@ open class FlickGridController(
 
     /** True when [keyId] should paint its pressed highlight. */
     fun isKeyHighlighted(keyId: String): Boolean {
-        for (entry in entries.values) {
+        val count = entries.size
+        if (count == 0) return false
+        for (i in 0 until count) {
+            val entry = entries[i]
             if (entry.keyId != keyId) continue
             when (entry.phase) {
                 Phase.LockedChar,
@@ -432,18 +511,19 @@ open class FlickGridController(
         return false
     }
 
-    fun ownsPointer(pointerId: Int): Boolean = pointerId in entries
+    fun ownsPointer(pointerId: Int): Boolean = findEntryIndex(pointerId) >= 0
 
     /** Invokes [action] for each active pointer ID; returns true if [action] short-circuited. */
     fun forEachActivePointer(action: (Int) -> Boolean): Boolean {
-        for (pointerId in entries.keys) {
-            if (action(pointerId)) return true
+        for (i in 0 until entries.size) {
+            if (action(entries[i].pointerId)) return true
         }
         return false
     }
 
     private fun hasOtherFlickingPointer(pointerId: Int): Boolean {
-        for (entry in entries.values) {
+        for (i in 0 until entries.size) {
+            val entry = entries[i]
             if (entry.pointerId != pointerId && entry.phase is Phase.Flicking) return true
         }
         return false
@@ -484,7 +564,7 @@ open class FlickGridController(
             phase = phase,
             longPressArmed = !lockOn,
         )
-        entries[pointerId] = entry
+        putEntry(entry)
         host.onPressFeedback(keyType)
 
         if (!lockOn && directions != null) {
@@ -497,11 +577,19 @@ open class FlickGridController(
     }
 
     fun onPointerMove(pointerId: Int, x: Float, y: Float) {
-        val entry = entries[pointerId] ?: return
+        val entry = findEntry(pointerId) ?: return
+        entry.lastX = x
+        entry.lastY = y
         when (val phase = entry.phase) {
             Phase.LockedChar -> return
 
             is Phase.CrossPopup -> {
+                if (!phase.trackingStarted) {
+                    if (hypot(x - phase.anchorX, y - phase.anchorY) < host.moveSlopPx) {
+                        return
+                    }
+                    phase.trackingStarted = true
+                }
                 val next = phase.cells.hitTest(
                     x = x,
                     y = y,
@@ -572,7 +660,7 @@ open class FlickGridController(
     }
 
     fun onPointerUp(pointerId: Int): Boolean {
-        val entry = entries.remove(pointerId) ?: return false
+        val entry = removeEntry(pointerId) ?: return false
         popupCacheDirty = true
         disarmLongPress(entry)
         if (crossPopupPointerId == pointerId) {
@@ -629,16 +717,18 @@ open class FlickGridController(
         cancelSlideCrossPopup(pointerId)
         if (isCrossPopupActive) return
         val directions = spec.directionsFor(keyType, keyId) ?: return
-        pendingSlidePopups[pointerId] = PendingSlideCrossPopup(
-            pointerId = pointerId,
-            keyId = keyId,
-            keyType = keyType,
-            keyLabel = keyLabel,
-            tapCommitText = tapCommitText,
-            bounds = bounds,
-            directions = directions,
-            lastX = x,
-            lastY = y,
+        putPendingSlide(
+            PendingSlideCrossPopup(
+                pointerId = pointerId,
+                keyId = keyId,
+                keyType = keyType,
+                keyLabel = keyLabel,
+                tapCommitText = tapCommitText,
+                bounds = bounds,
+                directions = directions,
+                lastX = x,
+                lastY = y,
+            ),
         )
         host.scheduleLongPress(pointerId, longPressMs) {
             openSlideCrossPopup(pointerId)
@@ -646,36 +736,35 @@ open class FlickGridController(
     }
 
     fun updateSlideCrossPopupPosition(pointerId: Int, x: Float, y: Float) {
-        val pending = pendingSlidePopups[pointerId] ?: return
+        val idx = findPendingSlideIndex(pointerId)
+        if (idx < 0) return
+        val pending = pendingSlidePopups[idx]
         pending.lastX = x
         pending.lastY = y
     }
 
     fun cancelSlideCrossPopup(pointerId: Int) {
-        if (pendingSlidePopups.remove(pointerId) != null) {
+        if (removePendingSlide(pointerId) != null) {
             host.cancelLongPress(pointerId)
         }
     }
 
     fun clearOtherPointers(keepPointerId: Int = -1) {
         var changed = false
-        if (pendingSlidePopups.isNotEmpty()) {
-            val pendingIt = pendingSlidePopups.entries.iterator()
-            while (pendingIt.hasNext()) {
-                val (id, _) = pendingIt.next()
-                if (id == keepPointerId) continue
-                host.cancelLongPress(id)
-                pendingIt.remove()
-            }
+        for (i in pendingSlidePopups.size - 1 downTo 0) {
+            val id = pendingSlidePopups[i].pointerId
+            if (id == keepPointerId) continue
+            host.cancelLongPress(id)
+            pendingSlidePopups.removeAt(i)
         }
         if (entries.isEmpty()) return
-        val iterator = entries.entries.iterator()
-        while (iterator.hasNext()) {
-            val (id, entry) = iterator.next()
+        for (i in entries.size - 1 downTo 0) {
+            val entry = entries[i]
+            val id = entry.pointerId
             if (id == keepPointerId) continue
             disarmLongPress(entry)
             if (crossPopupPointerId == id) crossPopupPointerId = -1
-            iterator.remove()
+            entries.removeAt(i)
             changed = true
         }
         if (changed) invalidatePopupState()
@@ -686,7 +775,7 @@ open class FlickGridController(
     }
 
     private fun openSlideCrossPopup(pointerId: Int) {
-        val pending = pendingSlidePopups.remove(pointerId) ?: return
+        val pending = removePendingSlide(pointerId) ?: return
         if (!host.canOpenCrossPopup()) return
         if (!host.isSlideCrossPopupStillTargeted(pointerId, pending.keyId)) return
         val entry = Entry(
@@ -703,12 +792,12 @@ open class FlickGridController(
             phase = Phase.PressedInside,
             longPressArmed = false,
         )
-        entries[pointerId] = entry
+        putEntry(entry)
         activateCrossPopup(pointerId, entry, pending.directions)
     }
 
     private fun openCrossPopup(pointerId: Int) {
-        val entry = entries[pointerId] ?: return
+        val entry = findEntry(pointerId) ?: return
         if (entry.phase != Phase.PressedInside) return
         val dirs = entry.directions ?: return
         if (!host.canOpenCrossPopup()) return
@@ -725,11 +814,16 @@ open class FlickGridController(
             contentLeftPx = host.contentLeftPx,
             contentRightPx = host.contentRightPx,
         )
+        val anchorX = entry.lastX
+        val anchorY = entry.lastY
         crossPopupPointerId = pointerId
         entry.phase = Phase.CrossPopup(
             cells = cells,
             cancelThresholds = host.crossPopupCancelThresholds(entry.bounds),
             selection = CrossPopupSelection.CENTER,
+            anchorX = anchorX,
+            anchorY = anchorY,
+            trackingStarted = cells.center.contains(anchorX, anchorY),
         )
         popupCacheDirty = true
         clearOtherPointers(keepPointerId = pointerId)
@@ -745,7 +839,7 @@ open class FlickGridController(
     }
 
     private fun cancelEntryTimer(pointerId: Int) {
-        entries[pointerId]?.let(::disarmLongPress)
+        findEntry(pointerId)?.let(::disarmLongPress)
     }
 
     companion object {

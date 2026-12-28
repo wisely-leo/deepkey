@@ -50,9 +50,13 @@ object GesturePolicy {
     fun allowsCandidatePanelExpand(planeSwitchMode: PlaneSwitchController.Mode?): Boolean =
         planeSwitchMode == null
 
-    /** Portrait T9 top pinyin bar taps/scrolls are allowed normally and during chord hold, never during slide. */
-    fun allowsPinyinBar(planeSwitchMode: PlaneSwitchController.Mode?): Boolean =
+    /** Pack-owned auxiliary bars (e.g. T9 pinyin bar) allow taps/scrolls normally and during chord hold, never during slide. */
+    fun allowsAuxiliaryBar(planeSwitchMode: PlaneSwitchController.Mode?): Boolean =
         planeSwitchMode != PlaneSwitchController.Mode.SLIDE
+
+    @Deprecated("Use allowsAuxiliaryBar.", ReplaceWith("allowsAuxiliaryBar(planeSwitchMode)"))
+    fun allowsPinyinBar(planeSwitchMode: PlaneSwitchController.Mode?): Boolean =
+        allowsAuxiliaryBar(planeSwitchMode)
 
     fun isShiftSlideTarget(type: KeyType): Boolean = type.isShiftSlideTarget
 }

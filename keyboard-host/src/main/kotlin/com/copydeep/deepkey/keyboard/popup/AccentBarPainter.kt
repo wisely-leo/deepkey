@@ -115,7 +115,6 @@ internal class AccentBarPainter(
         }
         shadows.ensure(theme, appearance.elevation)
         fillPaint.color = theme.popupKeyShadow
-        fillPaint.alpha = 255
         canvas.drawPath(keyShadowPath, fillPaint)
         shadows.drawAmbient(canvas, ambientPath)
         shadows.drawContact(canvas, fullPath)

@@ -2,7 +2,7 @@ package com.copydeep.deepkey.keyboard.candidate
 
 import android.view.MotionEvent
 import com.copydeep.deepkey.keyboard.core.FlingScroller
-import kotlin.math.abs
+import com.copydeep.deepkey.keyboard.core.ScrollableStripTouchHelper
 import kotlin.math.max
 
 /**
@@ -14,33 +14,22 @@ internal class ExpandedPanelController(
     private val onSyncStripScrollOnCollapse: (Float) -> Unit,
     private val onClearExpandTouch: () -> Unit,
 ) {
-
-    var expanded = false
-        private set
-    var scrollPx = 0f
-        private set
-    private var pointer = -1
-    var pressedIndex = -1
-        private set
-    var chevronPressed = false
-        private set
-    private var startedOnChevron = false
-    private var downX = 0f
-    private var downY = 0f
-    private var scrolled = false
-    private var vertical = false
-
-    private val fling = FlingScroller(
+    private val panelTouch = ScrollableStripTouchHelper(
         view = host.hostView,
         handler = host.handler,
         axis = FlingScroller.Axis.VERTICAL,
-        fallbackFrameMs = host.tuning.animation.flingFrameMs,
-        gestures = host.tuning.gestures,
-        onScrollUpdate = { scroll ->
-            scrollPx = scroll
-            host.invalidate()
-        },
+        tuning = host.tuning,
+        onScrollChanged = { host.invalidate() },
     )
+
+    var expanded = false
+        private set
+    val scrollPx: Float get() = panelTouch.scrollPx
+    val pressedIndex: Int get() = panelTouch.pressedIndex
+
+    private var chevronPointer = -1
+    var chevronPressed = false
+        private set
 
     private val animation = PanelAnimationController(
         durationMs = host.tuning.animation.chinesePanelRevealMs,
@@ -52,21 +41,29 @@ internal class ExpandedPanelController(
 
     private val layouts: CandidateLayoutStore get() = host.candidateLayouts
 
-    fun forEachActivePointer(action: (Int) -> Boolean): Boolean =
-        pointer >= 0 && action(pointer)
+    fun forEachActivePointer(action: (Int) -> Boolean): Boolean {
+        if (chevronPointer >= 0 && action(chevronPointer)) return true
+        if (panelTouch.pointerId >= 0 && action(panelTouch.pointerId)) return true
+        return false
+    }
 
     fun handleDown(event: MotionEvent, index: Int, pointerId: Int) {
         if (animation.progress < 1f) animation.finishReveal()
-        if (pointer >= 0) return
+        if (chevronPointer >= 0 || panelTouch.isActive) return
 
         val x = event.getX(index)
         val localY = event.getY(index) - host.candidateStripTopPx
-        if (localY < 0f || event.getY(index) > host.candidatePanelBottomPx) return
-        fling.stop()
+        val contentLeft = host.metrics.contentLeftPx
+        val contentRight = contentLeft + host.metrics.contentWidthPx
+        if (localY < 0f || event.getY(index) > host.candidatePanelBottomPx ||
+            x < contentLeft || x > contentRight
+        ) {
+            return
+        }
+        panelTouch.stopFling()
 
         if (chevronHit(x, localY)) {
-            pointer = pointerId
-            startedOnChevron = true
+            chevronPointer = pointerId
             chevronPressed = true
             host.invalidate()
             return
@@ -75,136 +72,106 @@ internal class ExpandedPanelController(
         if (hit < 0 &&
             (localY < host.candidateStripHeightPx || (layouts.panelLayout?.gridRows ?: 0) <= 0)
         ) {
-            fling.springBackIfOverscrolled(scrollPx, layouts.maxPanelScroll())
+            panelTouch.springBackIfOverscrolled(layouts.maxPanelScroll())
             return
         }
 
-        pointer = pointerId
-        pressedIndex = hit
-        downX = x
-        downY = localY
-        scrolled = false
-        vertical = false
-        fling.startTracking(event)
+        panelTouch.beginPress(
+            event = event,
+            pointerId = pointerId,
+            x = x,
+            y = localY,
+            hitIndex = hit,
+        )
         host.invalidate()
     }
 
     fun handleMove(event: MotionEvent) {
-        if (pointer < 0) return
-        val idx = event.findPointerIndex(pointer)
-        if (idx < 0) return
-
-        fling.addMovement(event)
-        val x = event.getX(idx)
-        val y = event.getY(idx) - host.candidateStripTopPx
-        if (startedOnChevron) {
-            val pressed = chevronHit(x, y)
-            if (pressed != chevronPressed) {
-                chevronPressed = pressed
-                host.invalidate()
+        if (chevronPointer >= 0) {
+            val idx = event.findPointerIndex(chevronPointer)
+            if (idx >= 0) {
+                val x = event.getX(idx)
+                val y = event.getY(idx) - host.candidateStripTopPx
+                val pressed = chevronHit(x, y)
+                if (pressed != chevronPressed) {
+                    chevronPressed = pressed
+                    host.invalidate()
+                }
             }
             return
         }
+        if (!panelTouch.isActive) return
+        val idx = event.findPointerIndex(panelTouch.pointerId)
+        if (idx < 0) return
 
-        val dx = x - downX
-        val dy = y - downY
-        val slop = host.moveSlopPx
-        var dirty = false
-        if (!scrolled) {
-            if (abs(dy) >= slop && abs(dy) > abs(dx)) {
-                scrolled = true
-                vertical = true
-                fling.beginDrag(
-                    currentScrollPx = scrollPx,
-                    downCoordPx = downY,
-                    currentCoordPx = y,
-                    slopPx = slop,
-                    maxScrollPx = layouts.maxPanelScroll(),
-                    viewportSpanPx = viewportHeightPx(),
-                )
-                if (pressedIndex != -1) {
-                    pressedIndex = -1
-                    dirty = true
-                }
-            } else if (abs(dx) >= slop) {
-                scrolled = true
-                vertical = false
-                if (pressedIndex != -1) {
-                    pressedIndex = -1
-                    dirty = true
-                }
-            }
-        }
-        if (scrolled) {
-            if (vertical) {
-                val nextScroll = fling.dragTo(
-                    coordPx = y,
-                    maxScrollPx = layouts.maxPanelScroll(),
-                    viewportSpanPx = viewportHeightPx(),
-                )
-                if (nextScroll != scrollPx) {
-                    scrollPx = nextScroll
-                    dirty = true
-                }
-            }
-        } else {
-            val hit = panelIndexAt(x, y)
-            val next = if (hit >= 0) hit else -1
-            if (next != pressedIndex) {
-                pressedIndex = next
-                dirty = true
-            }
-        }
+        val x = event.getX(idx)
+        val y = event.getY(idx) - host.candidateStripTopPx
+        val dirty = panelTouch.onMove(
+            event = event,
+            x = x,
+            y = y,
+            moveSlopPx = host.moveSlopPx,
+            maxScrollPx = layouts::maxPanelScroll,
+            viewportSpanPx = ::viewportHeightPx,
+            inBounds = true,
+            cancelOnLeaveBounds = false,
+            hitAt = { panelIndexAt(x, y) },
+        )
         if (dirty) host.invalidate()
     }
 
     fun handleUp(event: MotionEvent, pointerId: Int) {
-        if (pointerId != pointer) return
-        val hitIndex = pressedIndex
-        val chevron = chevronPressed
-        val wasScrolled = scrolled
-        val wasVertical = vertical
-        fling.addMovement(event)
-        val velocity = fling.dominantAxisVelocity(pointerId)
-        resetTouch()
-        host.invalidate()
-
-        if (chevron) {
-            collapse(animated = true, syncStripScroll = true)
-            return
-        } else if (!wasScrolled && hitIndex in host.suggestions.indices) {
-            val mode = host.stripMode
-            val text = host.suggestions[hitIndex]
-            collapse(animated = false, syncStripScroll = true)
-            host.dispatchStripItemSelected(mode, hitIndex, text)
+        if (pointerId == chevronPointer) {
+            val chevron = chevronPressed
+            clearChevronTouch()
+            host.invalidate()
+            if (chevron) {
+                collapse(animated = true, syncStripScroll = true)
+            } else if (expanded && !animation.closing) {
+                panelTouch.springBackIfOverscrolled(layouts.maxPanelScroll())
+            }
             return
         }
-        if (wasScrolled && wasVertical) {
-            fling.endDrag(
-                currentScrollPx = scrollPx,
-                velocityPxPerSec = velocity,
+        if (pointerId != panelTouch.pointerId) return
+
+        val release = panelTouch.finishPress(event, pointerId)
+        host.invalidate()
+
+        if (release.tappedIndex in host.suggestions.indices) {
+            val mode = host.stripMode
+            val text = host.suggestions[release.tappedIndex]
+            collapse(animated = false, syncStripScroll = true)
+            host.dispatchStripItemSelected(mode, release.tappedIndex, text)
+            return
+        }
+        if (release.wasScrolled) {
+            panelTouch.endDrag(
+                velocityPxPerSec = release.velocityPxPerSec,
                 maxScrollPx = layouts.maxPanelScroll(),
                 viewportSpanPx = viewportHeightPx(),
             )
         } else if (expanded && !animation.closing) {
-            fling.springBackIfOverscrolled(scrollPx, layouts.maxPanelScroll())
+            panelTouch.springBackIfOverscrolled(layouts.maxPanelScroll())
         }
     }
 
     fun expand() {
-        scrollPx = 0f
+        panelTouch.setScrollPx(0f)
         expanded = true
         rebuildLayout()
         onClearExpandTouch()
         resetTouch()
         host.onCandidatePanelExpandedChanged(true)
+        if (host.stripMode == StripMode.CHINESE) {
+            host.requestMoreCandidates()
+        }
         animation.reveal()
         host.invalidate()
     }
 
     fun collapse(animated: Boolean, syncStripScroll: Boolean) {
         if (!expanded) return
-        fling.stop()
+        panelTouch.stopFling()
         if (animated) {
             animation.collapse(animation.progress) { finishCollapse(syncStripScroll = syncStripScroll) }
             return
@@ -234,7 +201,7 @@ internal class ExpandedPanelController(
         } else if (!syncStripScroll) {
             onSyncStripScrollOnCollapse(0f)
         }
-        scrollPx = 0f
+        panelTouch.setScrollPx(0f)
         layouts.clearPanel()
         onClearExpandTouch()
         resetTouch()
@@ -242,48 +209,47 @@ internal class ExpandedPanelController(
         host.invalidate()
     }
 
-    fun refreshInPlaceForUpdatedItems() {
+    fun refreshInPlaceForUpdatedItems(preserveScroll: Boolean = false) {
         if (animation.closing) animation.finishReveal()
-        fling.reset()
-        pointer = -1
-        startedOnChevron = false
-        chevronPressed = false
-        scrolled = false
-        vertical = false
-        scrollPx = 0f
-        pressedIndex = -1
+        if (preserveScroll) {
+            rebuildLayout()
+            panelTouch.clampScroll(layouts.maxPanelScroll())
+            return
+        }
+        panelTouch.resetFling()
+        clearChevronTouch()
+        panelTouch.resetTouch()
+        panelTouch.setScrollPx(0f)
         rebuildLayout()
     }
 
     fun onMetricsChanged() {
         if (!expanded) return
         rebuildLayout()
-        scrollPx = scrollPx.coerceIn(0f, layouts.maxPanelScroll())
+        panelTouch.clampScroll(layouts.maxPanelScroll())
     }
 
     fun onDetached() {
-        fling.stop()
+        panelTouch.stopFling()
         animation.reset()
         layouts.clearPanel()
         expanded = false
-        scrollPx = 0f
+        panelTouch.setScrollPx(0f)
         resetTouch()
     }
 
     fun stopFling() {
-        fling.stop()
+        panelTouch.stopFling()
+    }
+
+    private fun clearChevronTouch() {
+        chevronPointer = -1
+        chevronPressed = false
     }
 
     private fun resetTouch() {
-        pointer = -1
-        pressedIndex = -1
-        startedOnChevron = false
-        chevronPressed = false
-        scrolled = false
-        downX = 0f
-        downY = 0f
-        vertical = false
-        fling.recycleTracker()
+        clearChevronTouch()
+        panelTouch.resetTouch()
     }
 
     private fun rebuildLayout() {

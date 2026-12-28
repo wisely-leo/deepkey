@@ -383,6 +383,31 @@ class ClipboardHistoryStoreTest {
         assertTrue(texts.sumOf { it.length } <= ClipboardHistoryStore.MAX_TOTAL_CHARS)
         store.close()
     }
+    @Test
+    fun streamingV2WriteRoundTripsMaxLengthUnicodeAndSurrogateBoundaryCleanly() {
+        val file = File.createTempFile("clipboard-stream-max", ".tsv").apply { delete() }
+        try {
+            // Build a max-length payload crossing multi-KB chunk boundaries with CJK + 4-byte emoji.
+            val unit = "你好世界😀\n\t"
+            val large = buildString(ClipboardHistoryStore.MAX_TEXT_LENGTH) {
+                while (length + unit.length <= ClipboardHistoryStore.MAX_TEXT_LENGTH) {
+                    append(unit)
+                }
+            }
+            val store = ClipboardHistoryStore.load(file)
+            store.addFavorite(large, now = 111L)
+            store.record(large, now = 222L)
+            store.close()
+
+            assertEquals("v2", file.bufferedReader(Charsets.UTF_8).use { it.readLine() })
+            val reloaded = ClipboardHistoryStore.load(file)
+            assertEquals(listOf(large), reloaded.favoriteEntries().map { it.text })
+            assertEquals(listOf(large), reloaded.recentEntries().map { it.text })
+            reloaded.close()
+        } finally {
+            file.delete()
+        }
+    }
 
     private fun newStore(): ClipboardHistoryStore {
         val file = File.createTempFile("clipboard-history", ".tsv").apply { delete() }

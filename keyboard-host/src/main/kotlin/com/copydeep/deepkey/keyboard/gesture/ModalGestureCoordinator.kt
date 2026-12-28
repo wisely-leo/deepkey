@@ -62,6 +62,14 @@ internal class ModalGestureCoordinator(
             host.isDeleteRepeating
 
     /**
+     * True when any touch/gesture controller still tracks at least one active
+     * pointer ID (`>= 0`). On a fresh `ACTION_DOWN` this indicates a previous
+     * gesture lost its `ACTION_UP`/`ACTION_CANCEL` (e.g. OS edge-back swipe
+     * while `planeSwitch.isSliding` or while a hold timer was still arming).
+     */
+    fun hasAnyActivePointer(): Boolean = host.forEachActivePointer { it >= 0 }
+
+    /**
      * Returns true once at least [limit] distinct active pointers are owned by
      * keyboard controllers. Used only to reject incoming `ACTION_POINTER_DOWN`
      * touches so 3rd+ accidental fingers never disturb 1- or 2-finger input.

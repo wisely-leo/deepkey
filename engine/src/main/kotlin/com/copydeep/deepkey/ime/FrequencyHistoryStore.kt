@@ -1,20 +1,21 @@
 package com.copydeep.deepkey.ime
 
 import java.io.File
-import java.io.IOException
 import java.util.concurrent.Executor
 
 /**
  * On-device frequency + recency store shared by emoji and kaomoji history.
  *
- * Entries are ordered by use count descending and then by last-used timestamp
- * descending, capped at [maxEntries], debounced on disk, and stored atomically
- * as UTF-8 TSV (`v1` header + `<key>\t<count>\t<lastUsed>`). Nothing leaves
- * the device.
+ * Entries are ranked and evicted using [HistoryRetention] (exponential time
+ * decay + quota-bounded new-entry probation window), capped at [maxEntries],
+ * debounced on disk, and stored atomically as UTF-8 TSV (`v1` header +
+ * `<key>\t<count>\t<lastUsed>`). Nothing leaves the device.
  */
 class FrequencyHistoryStore private constructor(
     private val file: File,
     private val maxEntries: Int,
+    private val clockMillis: () -> Long = { System.currentTimeMillis() },
+    private val hasCustomClock: Boolean = false,
     initiallyHydrated: Boolean = true,
 ) {
 
@@ -22,24 +23,40 @@ class FrequencyHistoryStore private constructor(
 
     private data class DiskEntry(val key: String, val count: Int, val lastUsed: Long)
 
+    private data class ScoredEntry(val key: String, val entry: Entry, val score: Double)
+
     private val entries = HashMap<String, Entry>()
-    private var clearedBeforeHydrate = false
-    private val saveController = DebouncedSaveController(
+    private var lastRecordedAtMs = 0L
+    private val persistence = FileHistoryPersistence<Map<String, Entry>, List<DiskEntry>>(
         lock = this,
+        file = file,
         delaySeconds = SAVE_DELAY_SECONDS,
+        initiallyHydrated = initiallyHydrated,
+        logTag = TAG,
+        clearInMemoryLocked = {
+            entries.clear()
+            lastRecordedAtMs = 0L
+        },
+        pruneLocked = { prune(nowMs = effectiveNowMs()) },
+        readLoadedFromDisk = {
+            val loaded = HashMap<String, Entry>()
+            readInto(file, loaded)
+            loaded.ifEmpty { null }
+        },
+        mergeLoadedLocked = ::mergeLoadedLocked,
         snapshotLocked = ::snapshotForDiskLocked,
         writeSnapshot = ::writeDiskSnapshot,
-        initiallyHydrated = initiallyHydrated,
     )
 
     @Synchronized
-    fun record(key: String, now: Long = System.currentTimeMillis()) {
-        if (saveController.isClosed || key.isEmpty() || !isSafeTsvKey(key)) return
+    fun record(key: String, now: Long = clockMillis()) {
+        if (persistence.isClosed || key.isEmpty() || !isSafeTsvKey(key)) return
         val entry = entries.getOrPut(key) { Entry(0, 0L) }
         entry.count = saturatingAdd(entry.count, 1)
-        entry.lastUsed = now
-        prune(protectedKey = key)
-        saveController.markDirtyLocked()
+        entry.lastUsed = maxOf(entry.lastUsed, now)
+        if (now > lastRecordedAtMs) lastRecordedAtMs = now
+        prune(nowMs = now)
+        persistence.markDirtyLocked()
     }
 
     private fun isSafeTsvKey(key: String): Boolean {
@@ -50,14 +67,14 @@ class FrequencyHistoryStore private constructor(
         return true
     }
 
-    /** Frequency first, most recently used first when counts tie. */
+    /** Time-decayed frequency first, most recently used first when scores tie. */
     @Synchronized
     fun sorted(): List<String> = snapshot().map { it.first }
 
     /**
      * Places recorded items that exist in [catalog] ahead of the rest in
-     * frequency-then-recency order, preserving [catalog]'s curated order for
-     * every unused item.
+     * decayed-frequency-then-recency order, preserving [catalog]'s curated order
+     * for every unused item.
      */
     fun orderCatalog(catalog: List<String>): List<String> {
         val used = sorted()
@@ -75,21 +92,14 @@ class FrequencyHistoryStore private constructor(
         return ordered
     }
 
-    /** Frequency-ordered keys with their local use counts. */
+    /** Decayed-score-ordered keys paired with their raw local integer use counts. */
     @Synchronized
-    fun snapshot(): List<Pair<String, Int>> = snapshotOf(entries, maxEntries)
+    fun snapshot(): List<Pair<String, Int>> = snapshotOf(entries, maxEntries, effectiveNowMs())
 
-    fun clear(): Boolean {
-        val prepared = synchronized(this) {
-            entries.clear()
-            clearedBeforeHydrate = true
-            saveController.prepareClearLocked()
-        }
-        return saveController.commitPrepared(prepared)
-    }
+    fun clear(): Boolean = persistence.clearAndConfirm()
 
     private fun snapshotForDiskLocked(): List<DiskEntry> {
-        prune()
+        prune(nowMs = effectiveNowMs())
         if (entries.isEmpty()) return emptyList()
         val list = ArrayList<DiskEntry>(entries.size)
         entries.forEach { (key, entry) ->
@@ -110,69 +120,86 @@ class FrequencyHistoryStore private constructor(
         }
     }
 
-    private fun prune(protectedKey: String? = null) {
+    private fun effectiveNowMs(): Long {
+        val wall = clockMillis()
+        if (hasCustomClock) return wall
+        val observed = lastRecordedAtMs
+        // Callers passing synthetic low-epoch timestamps directly to record(key, now)
+        // without injecting clockMillis keep decay/grace windows relative to that clock.
+        if (observed > 0L && (wall - observed) > SYNTHETIC_CLOCK_GAP_MS) {
+            return observed
+        }
+        return wall
+    }
+
+    private fun prune(nowMs: Long = effectiveNowMs()) {
         if (entries.size <= maxEntries) return
-        val protectedEntry = protectedKey?.let { key -> entries[key]?.let { key to it } }
-        val remainingLimit = (maxEntries - if (protectedEntry != null) 1 else 0).coerceAtLeast(0)
-        val retained = ArrayList<Pair<String, Entry>>(maxEntries)
-        if (protectedEntry != null) retained += protectedEntry
-        entries.entries
-            .asSequence()
-            .filter { it.key != protectedKey }
-            .sortedWith(
-                compareByDescending<Map.Entry<String, Entry>> { it.value.count }
-                    .thenByDescending { it.value.lastUsed },
+        val scored = entries.entries.map { (key, entry) ->
+            ScoredEntry(
+                key = key,
+                entry = entry,
+                score = HistoryRetention.decayedScore(entry.count, entry.lastUsed, nowMs, HALF_LIFE_MILLIS),
             )
-            .take(remainingLimit)
-            .forEach { retained += it.key to it.value }
+        }
+        val retained = HistoryRetention.selectRetained(
+            items = scored,
+            maxEntries = maxEntries,
+            now = nowMs,
+            graceWindow = GRACE_WINDOW_MILLIS,
+            lastUsedOf = { it.entry.lastUsed },
+            scoreComparator = SCORED_COMPARATOR,
+            recencyComparator = RECENT_COMPARATOR,
+        )
         entries.clear()
-        for ((key, value) in retained) {
-            entries[key] = value
+        for (item in retained) {
+            entries[item.key] = item.entry
         }
     }
 
     /** Cancels any pending debounce timer and flushes once if dirty. */
-    fun close(async: Boolean = false) {
-        val prepared = synchronized(this) { saveController.prepareCloseLocked() }
-        saveController.flushPrepared(prepared, async = async)
-    }
+    fun close(async: Boolean = false) = persistence.close(async = async)
 
-    private fun read() {
-        if (!file.isFile) return
-        try {
-            readInto(file, entries)
-            prune()
-        } catch (_: IOException) {
-            entries.clear()
-        }
-    }
-
-    private fun mergeLoaded(loaded: Map<String, Entry>) {
-        val prepared = synchronized(this) {
-            if (!clearedBeforeHydrate && loaded.isNotEmpty()) {
-                for ((key, disk) in loaded) {
-                    val existing = entries[key]
-                    if (existing == null) {
-                        entries[key] = Entry(disk.count, disk.lastUsed)
-                    } else {
-                        existing.count = saturatingAdd(existing.count, disk.count)
-                        existing.lastUsed = maxOf(existing.lastUsed, disk.lastUsed)
-                    }
-                }
-                prune()
+    private fun mergeLoadedLocked(loaded: Map<String, Entry>) {
+        for ((key, disk) in loaded) {
+            val existing = entries[key]
+            if (existing == null) {
+                entries[key] = Entry(disk.count, disk.lastUsed)
+            } else {
+                existing.count = saturatingAdd(existing.count, disk.count)
+                existing.lastUsed = maxOf(existing.lastUsed, disk.lastUsed)
             }
-            saveController.markHydratedLocked()
         }
-        saveController.commitPrepared(prepared)
     }
 
     companion object {
+        private const val TAG = "FrequencyHistoryStore"
         private const val SAVE_DELAY_SECONDS = 1L
         private const val SAVE_VERSION = 1
+        private const val HALF_LIFE_MILLIS = HistoryRetention.DEFAULT_HALF_LIFE_MILLIS
+        private const val GRACE_WINDOW_MILLIS = HistoryRetention.DEFAULT_GRACE_WINDOW_MILLIS
+        private const val SYNTHETIC_CLOCK_GAP_MS = 365L * 24L * 60L * 60L * 1000L
+
+        private val SCORED_COMPARATOR = compareByDescending<ScoredEntry> { it.score }
+            .thenByDescending { it.entry.lastUsed }
+            .thenBy { it.key }
+
+        private val RECENT_COMPARATOR = compareByDescending<ScoredEntry> { it.entry.lastUsed }
+            .thenByDescending { it.score }
+            .thenBy { it.key }
 
         fun load(file: File, maxEntries: Int): FrequencyHistoryStore {
             val store = FrequencyHistoryStore(file, maxEntries)
-            store.read()
+            store.persistence.readSync()
+            return store
+        }
+
+        fun load(
+            file: File,
+            maxEntries: Int,
+            clockMillis: () -> Long,
+        ): FrequencyHistoryStore {
+            val store = FrequencyHistoryStore(file, maxEntries, clockMillis, hasCustomClock = true)
+            store.persistence.readSync()
             return store
         }
 
@@ -187,43 +214,69 @@ class FrequencyHistoryStore private constructor(
             onLoaded: () -> Unit = {},
         ): FrequencyHistoryStore {
             val store = FrequencyHistoryStore(file, maxEntries, initiallyHydrated = false)
-            executor.execute {
-                val loaded = HashMap<String, Entry>()
-                if (file.isFile) {
-                    try {
-                        readInto(file, loaded)
-                    } catch (_: IOException) {
-                        loaded.clear()
-                    }
-                }
-                store.mergeLoaded(loaded)
-                onLoaded()
-            }
+            store.persistence.hydrateAsync(executor, onLoaded)
             return store
         }
 
-        /** Reads a frequency-ordered snapshot without starting a writer thread. */
-        fun readSnapshot(file: File, maxEntries: Int): List<Pair<String, Int>> {
+        fun loadAsync(
+            file: File,
+            maxEntries: Int,
+            executor: Executor,
+            onLoaded: () -> Unit = {},
+            clockMillis: () -> Long,
+        ): FrequencyHistoryStore {
+            val store = FrequencyHistoryStore(
+                file = file,
+                maxEntries = maxEntries,
+                clockMillis = clockMillis,
+                hasCustomClock = true,
+                initiallyHydrated = false,
+            )
+            store.persistence.hydrateAsync(executor, onLoaded)
+            return store
+        }
+
+        /** Reads a decayed-frequency-sorted snapshot without starting a writer thread. */
+        fun readSnapshot(
+            file: File,
+            maxEntries: Int,
+            nowMillis: Long = System.currentTimeMillis(),
+        ): List<Pair<String, Int>> {
             if (!file.isFile) return emptyList()
             val loaded = HashMap<String, Entry>()
             try {
                 readInto(file, loaded)
-            } catch (_: IOException) {
+            } catch (error: Throwable) {
+                runCatching { android.util.Log.w(TAG, "failed reading snapshot ${file.name}", error) }
                 return emptyList()
             }
-            return snapshotOf(loaded, maxEntries)
+            return snapshotOf(loaded, maxEntries, nowMillis)
         }
 
         private fun readInto(file: File, target: MutableMap<String, Entry>) {
             file.bufferedReader(Charsets.UTF_8).useLines { lines ->
-                lines.forEach { line ->
+                var firstLine = true
+                lines.forEach { rawLine ->
+                    val line = if (firstLine) {
+                        firstLine = false
+                        rawLine.removePrefix("\uFEFF")
+                    } else {
+                        rawLine
+                    }
                     if (line == "v$SAVE_VERSION") return@forEach
                     val parts = line.split('\t')
                     if (parts.size != 3) return@forEach
+                    val key = parts[0]
                     val count = parts[1].toIntOrNull() ?: return@forEach
                     val lastUsed = parts[2].toLongOrNull() ?: return@forEach
-                    if (count <= 0 || parts[0].isEmpty()) return@forEach
-                    target[parts[0]] = Entry(count, lastUsed)
+                    if (count <= 0 || lastUsed <= 0L || key.isEmpty()) return@forEach
+                    val existing = target[key]
+                    if (existing == null) {
+                        target[key] = Entry(count, lastUsed)
+                    } else {
+                        existing.count = saturatingAdd(existing.count, count)
+                        existing.lastUsed = maxOf(existing.lastUsed, lastUsed)
+                    }
                 }
             }
         }
@@ -231,13 +284,21 @@ class FrequencyHistoryStore private constructor(
         private fun snapshotOf(
             map: Map<String, Entry>,
             maxEntries: Int,
+            nowMs: Long,
         ): List<Pair<String, Int>> =
             map.entries
-                .sortedWith(
-                    compareByDescending<Map.Entry<String, Entry>> { it.value.count }
-                        .thenByDescending { it.value.lastUsed },
-                )
+                .asSequence()
+                .filter { it.value.count > 0 }
+                .map { (key, entry) ->
+                    ScoredEntry(
+                        key = key,
+                        entry = entry,
+                        score = HistoryRetention.decayedScore(entry.count, entry.lastUsed, nowMs, HALF_LIFE_MILLIS),
+                    )
+                }
+                .sortedWith(SCORED_COMPARATOR)
                 .take(maxEntries)
-                .map { it.key to it.value.count }
+                .map { it.key to it.entry.count }
+                .toList()
     }
 }

@@ -214,7 +214,7 @@ class EditorFieldProfileTest {
     }
 
     @Test
-    fun forceAsciiUsesSoftFallbackOnTextAndRawNullAndT9Numeric() {
+    fun forceAsciiUsesSoftFallbackOnTextAndRawNullAndHardFallbackOnNumeric() {
         val forceAscii = EditorInfo.IME_FLAG_FORCE_ASCII
         val textCases = listOf(
             InputType.TYPE_CLASS_TEXT,
@@ -239,16 +239,20 @@ class EditorFieldProfileTest {
             )
         }
 
-        // Numeric + FORCE_ASCII: Pinyin stays HARD (numeric cannot compose Chinese);
-        // T9 falls back SOFT to English numbers while keeping numeric guards if toggled back.
+        // Numeric + FORCE_ASCII: every non-ASCII pack (QWERTY and T9) unconditionally
+        // HARD-falls back to the English QWERTY number page.
         val numericForceAscii = EditorFieldProfile.from(InputType.TYPE_CLASS_NUMBER, forceAscii)
         assertFalse(numericForceAscii.allowsChinese)
+        assertEquals(
+            EditorFieldProfile.EnglishFallback.NONE,
+            numericForceAscii.fallbackFor(enCaps),
+        )
         assertEquals(
             EditorFieldProfile.EnglishFallback.HARD,
             numericForceAscii.fallbackFor(zhQwertyCaps),
         )
         assertEquals(
-            EditorFieldProfile.EnglishFallback.SOFT,
+            EditorFieldProfile.EnglishFallback.HARD,
             numericForceAscii.fallbackFor(zhT9Caps),
         )
     }
@@ -323,11 +327,15 @@ class EditorFieldProfileTest {
             assertFalse(profile.allowsAutoCaps)
             assertFalse(profile.isRawKeyInput)
             assertEquals(
+                EditorFieldProfile.EnglishFallback.NONE,
+                profile.fallbackFor(enCaps),
+            )
+            assertEquals(
                 EditorFieldProfile.EnglishFallback.HARD,
                 profile.fallbackFor(zhQwertyCaps),
             )
             assertEquals(
-                EditorFieldProfile.EnglishFallback.NONE,
+                EditorFieldProfile.EnglishFallback.HARD,
                 profile.fallbackFor(zhT9Caps),
             )
         }

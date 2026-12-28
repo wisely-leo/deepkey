@@ -15,6 +15,7 @@ class SpaceTrackpadControllerTest {
         private var now = 0L
 
         override val stepPx = 10f
+        var allowMove: (Int) -> Boolean = { true }
         val activeChanges = mutableListOf<Boolean>()
         val cursorMoves = mutableListOf<Int>()
         var feedbacks = 0
@@ -32,8 +33,9 @@ class SpaceTrackpadControllerTest {
             activeChanges += active
         }
 
-        override fun moveCursor(direction: Int) {
+        override fun moveCursor(direction: Int): Boolean {
             cursorMoves += direction
+            return allowMove(direction)
         }
 
         override fun feedback() {
@@ -175,5 +177,39 @@ class SpaceTrackpadControllerTest {
         controller.cancel(notifyDeactivated = false)
         assertFalse(controller.isActive)
         assertEquals(before, host.activeChanges.size)
+    }
+
+    @Test
+    fun hittingBoundaryStopsSpinningInSameDirectionAndUnlocksOnReverse() {
+        val host = FakeHost()
+        var stepsRemainingLeft = 1
+        host.allowMove = { dir ->
+            if (dir < 0) {
+                if (stepsRemainingLeft > 0) {
+                    stepsRemainingLeft--
+                    true
+                } else {
+                    false
+                }
+            } else {
+                true
+            }
+        }
+        val controller = SpaceTrackpadController(host)
+
+        controller.start(1, 0f)
+        host.advance(GestureTuning().longPressMs)
+
+        // Large single swipe left (100px = 10 steps) stops immediately after hitting boundary.
+        controller.move(-100f)
+        assertEquals(listOf(-1, -1), host.cursorMoves)
+
+        // Continuing to push left into the boundary emits ZERO additional IPCs.
+        controller.move(-200f)
+        assertEquals(listOf(-1, -1), host.cursorMoves)
+
+        // Reversing direction immediately unlocks movement right.
+        controller.move(-185f) // +15px right -> 1 step right
+        assertEquals(listOf(-1, -1, 1), host.cursorMoves)
     }
 }

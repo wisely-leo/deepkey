@@ -32,11 +32,19 @@ class ChineseInputControllerTest {
             composing = text
         }
 
+        var failReplace = false
+
         override fun replaceWithComposing(text: String, existingText: String) {
             if (composing.isEmpty() && committed.endsWith(existingText)) {
                 committed.setLength(committed.length - existingText.length)
             }
             composing = text
+        }
+
+        override fun tryReplaceWithComposing(text: String, existingText: String): Boolean {
+            if (failReplace) return false
+            replaceWithComposing(text, existingText)
+            return true
         }
 
         override fun clearComposing() {
@@ -286,5 +294,78 @@ class ChineseInputControllerTest {
         // to the purely automatic reading.
         assertTrue(controller.toggleSyllableBreak())
         assertEquals("ni'hao'ma", editor.composing)
+    }
+
+    @Test
+    fun activityRecreationRotationCallingOnFinishInputPreservesChineseComposition() {
+        val editor = FakeEditorGateway()
+        val scheduler = FakeScheduler()
+        val engine = FakeChineseEngine()
+        val session = InputSession(chinese = engine)
+        val fieldKey = EditorFieldKey("com.app", 1, 1, null)
+        val controller = ChineseInputController(
+            editor = editor,
+            onClearCandidates = {},
+            sessionProvider = { session },
+            scheduler = scheduler,
+            settleMs = 1500L,
+            isChineseMode = { true },
+            canCompose = { true },
+        )
+
+        controller.onStartInputView(fieldKey)
+        assertTrue(controller.inputChar("n"))
+        assertTrue(controller.inputChar("i"))
+        assertEquals("ni", editor.composing)
+
+        // Standard Activity recreation order on rotation:
+        // onConfigurationChanged -> onFinishInputView -> onFinishInput -> onStartInputView.
+        controller.onConfigurationChanged()
+        controller.onFinishInputView()
+        controller.onFinishInput()
+        editor.finishComposing()
+        assertEquals("ni", editor.committed.toString())
+
+        controller.onStartInputView(fieldKey, restarting = false)
+        assertTrue("composition must survive onFinishInput during rotation", controller.isComposing)
+        assertEquals("ni", editor.composing)
+        assertEquals("", editor.committed.toString())
+
+        // Non-rotation onFinishInput clears the active Rime session cleanly.
+        controller.reset()
+        assertTrue(controller.inputChar("n"))
+        assertTrue(controller.isComposing)
+        controller.onFinishInput()
+        assertFalse("non-rotation onFinishInput must reset active composing session", controller.isComposing)
+    }
+
+    @Test
+    fun rotationRestoreResetsChineseSessionWhenReplaceWithComposingFails() {
+        val editor = FakeEditorGateway()
+        val scheduler = FakeScheduler()
+        val engine = FakeChineseEngine()
+        val session = InputSession(chinese = engine)
+        val fieldKey = EditorFieldKey("com.app", 1, 1, null)
+        val controller = ChineseInputController(
+            editor = editor,
+            onClearCandidates = {},
+            sessionProvider = { session },
+            scheduler = scheduler,
+            settleMs = 1500L,
+            isChineseMode = { true },
+            canCompose = { true },
+        )
+
+        controller.onStartInputView(fieldKey)
+        assertTrue(controller.inputChar("n"))
+        assertTrue(controller.inputChar("i"))
+        controller.onConfigurationChanged()
+        controller.onFinishInputView()
+        editor.finishComposing()
+
+        editor.failReplace = true
+        controller.onStartInputView(fieldKey, restarting = false)
+        assertFalse("failed replaceWithComposing must reset composing instead of risking duplicate text", controller.isComposing)
+        assertEquals("", editor.composing)
     }
 }

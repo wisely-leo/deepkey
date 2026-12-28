@@ -45,29 +45,72 @@ class EnglishPredictor(
     }
 
     /** Records a suggestion the user accepted. */
-    fun recordCommitted(text: String, previousWord: String?) {
-        val word = normalizeWord(text)
+    fun recordCommitted(
+        text: String,
+        previousWord: String?,
+        allowAllCapsDisplay: Boolean = true,
+        displayText: String? = null,
+    ) {
+        val rawWord = extractRawWord(displayText ?: text)
+        val word = rawWord?.let(::asciiLower) ?: normalizeWord(text)
         if (word.isEmpty() || word.length > MAX_LEARNABLE_WORD_LENGTH || containsDigit(word)) return
-        history?.record(sanitizePreviousWord(previousWord), word)
+        recordWithCasing(
+            previousWord = sanitizePreviousWord(previousWord),
+            lowerWord = word,
+            rawForm = rawWord?.takeIf { !containsDigit(it) && it.length <= MAX_LEARNABLE_WORD_LENGTH },
+            allowAllCapsDisplay = allowAllCapsDisplay,
+        )
     }
 
     /** Records the trailing word when the user commits a space. */
-    fun recordWordBefore(before: CharSequence?) {
+    fun recordWordBefore(
+        before: CharSequence?,
+        allowAllCapsDisplay: Boolean = true,
+    ) {
         val context = parse(before?.toString().orEmpty())
-        val word = learnableWord(context.currentToken) ?: return
-        if (containsDigit(word)) return
-        history?.record(sanitizePreviousWord(context.previousWord), word)
+        val rawWord = rawLearnableWord(context.currentToken) ?: return
+        if (containsDigit(rawWord)) return
+        val word = asciiLower(rawWord)
+        recordWithCasing(
+            previousWord = sanitizePreviousWord(context.previousWord),
+            lowerWord = word,
+            rawForm = rawWord,
+            allowAllCapsDisplay = allowAllCapsDisplay,
+        )
+    }
+
+    private fun recordWithCasing(
+        previousWord: String?,
+        lowerWord: String,
+        rawForm: String?,
+        allowAllCapsDisplay: Boolean,
+    ) {
+        val hist = history ?: return
+        if (rawForm == null || lexicon.containsWord(lowerWord)) {
+            hist.record(previousWord, lowerWord, display = null, clearNonCamelDisplay = false)
+            return
+        }
+        val display = rawForm.takeIf { isEligibleOovDisplay(it, allowAllCapsDisplay) }
+        val clearNonCamel = display == null && isAllLowerLetters(rawForm)
+        hist.record(
+            previousWord = previousWord,
+            word = lowerWord,
+            display = display,
+            clearNonCamelDisplay = clearNonCamel,
+        )
     }
 
     private fun addLiteral(context: Context, out: MutableList<Suggestion>) {
         val token = context.currentToken
+        val rawLearnable = if (containsDigit(token)) null else rawLearnableWord(token)
         out += Suggestion(
             label = "“$token”",
             commitText = "",
             kind = SuggestionKind.LITERAL,
             replacePrefix = 0,
-            learnWord = if (containsDigit(token)) null else learnableWord(token),
+            learnWord = rawLearnable?.let(::asciiLower),
             previousWord = context.previousWord,
+            learnDisplay = rawLearnable,
         )
     }
 
@@ -83,43 +126,114 @@ class EnglishPredictor(
         val lowerPrevious = context.previousWord?.let(::normalizePreviousLookupKey)
         val prefixLength = token.codePointCount(0, token.length)
         val seen = HashSet<String>()
-        val candidates = rankCandidates(lexicon.completions(lowerToken, limit * 6), lowerPrevious)
-        for (entry in candidates) {
-            if (out.size >= limit) break
-            val display = displayCompletion(entry.display, token, capitalization)
-            if (display == token) continue
-            val key = asciiLower(entry.word)
-            if (!seen.add(key)) continue
+
+        val staticRaw = lexicon.completions(lowerToken, limit * 6)
+        val historyHits = if (lowerToken.length >= MIN_HISTORY_COMPLETION_PREFIX_LENGTH && !containsDigit(token)) {
+            history?.completions(lowerToken, limit * 2, MIN_HISTORY_RECALL_COUNT).orEmpty()
+        } else {
+            emptyList()
+        }
+
+        val oovHits = ArrayList<EnglishHistoryEntry>()
+        val staticPool: List<WordEntry> = if (historyHits.isEmpty()) {
+            staticRaw
+        } else {
+            val staticKeys = HashSet<String>(staticRaw.size * 2)
+            for (entry in staticRaw) staticKeys.add(asciiLower(entry.word))
+            var merged: ArrayList<WordEntry>? = null
+            for (hit in historyHits) {
+                val exactStatic = lexicon.lookupExact(hit.word)
+                if (exactStatic != null) {
+                    if (staticKeys.add(asciiLower(exactStatic.word))) {
+                        if (merged == null) merged = ArrayList(staticRaw)
+                        merged.add(exactStatic)
+                    }
+                } else {
+                    oovHits.add(hit)
+                }
+            }
+            merged ?: staticRaw
+        }
+
+        val staticCandidates = rankCandidates(staticPool, lowerPrevious)
+
+        fun tryAppendCompletion(wordKey: String, canonicalDisplay: String, learnDisplay: String? = null): Boolean {
+            if (out.size >= limit) return false
+            val display = displayCompletion(canonicalDisplay, token, capitalization)
+            if (display == token) return false
+            val key = asciiLower(wordKey)
+            if (!seen.add(key)) return false
             out += Suggestion(
                 label = display,
                 commitText = display,
                 kind = SuggestionKind.COMPLETION,
                 replacePrefix = prefixLength,
-                learnWord = asciiLower(display),
+                learnWord = key,
                 previousWord = context.previousWord,
+                learnDisplay = learnDisplay,
             )
+            return true
         }
+
+        if (oovHits.isEmpty()) {
+            for (entry in staticCandidates) {
+                if (out.size >= limit) break
+                tryAppendCompletion(entry.word, entry.display)
+            }
+        } else if (staticCandidates.isEmpty()) {
+            for (hit in oovHits) {
+                if (out.size >= limit) break
+                tryAppendCompletion(hit.word, hit.display ?: hit.word, hit.display)
+            }
+        } else if (lowerToken.length >= MIN_OOV_COMPETE_PREFIX_LENGTH) {
+            // Keep Slot 1 for the top static completion; allow at most 1 OOV slot
+            // to surface alongside static candidates once prefix length >= 3.
+            val remainingSlots = limit - out.size
+            val staticLeadSlots = (remainingSlots - 1).coerceAtLeast(1)
+            var staticIdx = 0
+            var staticAdded = 0
+            while (staticIdx < staticCandidates.size && staticAdded < staticLeadSlots && out.size < limit) {
+                val entry = staticCandidates[staticIdx++]
+                if (tryAppendCompletion(entry.word, entry.display)) staticAdded++
+            }
+            var oovIdx = 0
+            while (oovIdx < oovHits.size && out.size < limit) {
+                val hit = oovHits[oovIdx++]
+                if (tryAppendCompletion(hit.word, hit.display ?: hit.word, hit.display)) break
+            }
+            while (staticIdx < staticCandidates.size && out.size < limit) {
+                val entry = staticCandidates[staticIdx++]
+                tryAppendCompletion(entry.word, entry.display)
+            }
+            while (oovIdx < oovHits.size && out.size < limit) {
+                val hit = oovHits[oovIdx++]
+                tryAppendCompletion(hit.word, hit.display ?: hit.word, hit.display)
+            }
+        } else {
+            // Short 2-char prefixes: keep core static completions intact; OOV only backfills empty slots.
+            for (entry in staticCandidates) {
+                if (out.size >= limit) break
+                tryAppendCompletion(entry.word, entry.display)
+            }
+            for (hit in oovHits) {
+                if (out.size >= limit) break
+                tryAppendCompletion(hit.word, hit.display ?: hit.word, hit.display)
+            }
+        }
+
         // Fallback 1-edit spelling suggestions only when exact prefix
-        // completions leave empty slots and the token is not already a valid word.
-        if (out.size < limit && !containsDigit(token) && !lexicon.containsWord(lowerToken)) {
+        // completions leave empty slots and the token is not already a known
+        // static or learned (`count >= 2`) word.
+        val isKnownWord = lexicon.containsWord(lowerToken) ||
+            history?.isLearnedWord(lowerToken, MIN_HISTORY_RECALL_COUNT) == true
+        if (out.size < limit && !containsDigit(token) && !isKnownWord) {
             val corrections = rankCorrections(
                 raw = lexicon.corrections(lowerToken, limit * 6),
                 lowerPreviousWord = lowerPrevious,
             )
             for (entry in corrections) {
                 if (out.size >= limit) break
-                val display = displayCompletion(entry.display, token, capitalization)
-                if (display == token) continue
-                val key = asciiLower(entry.word)
-                if (!seen.add(key)) continue
-                out += Suggestion(
-                    label = display,
-                    commitText = display,
-                    kind = SuggestionKind.COMPLETION,
-                    replacePrefix = prefixLength,
-                    learnWord = asciiLower(display),
-                    previousWord = context.previousWord,
-                )
+                tryAppendCompletion(entry.word, entry.display)
             }
         }
     }
@@ -134,14 +248,48 @@ class EnglishPredictor(
         val lowerPrevious = previous?.let(::normalizePreviousLookupKey)
         val seen = HashSet<String>()
 
+        fun tryAppendPrediction(wordKey: String, canonicalDisplay: String, learnDisplay: String? = null): Boolean {
+            if (out.size >= limit) return false
+            val key = asciiLower(wordKey)
+            if (!seen.add(key)) return false
+            val display = displayPrediction(canonicalDisplay, capitalization, context.sentenceStart)
+            out += predictionSuggestion(display, context, previous, learnDisplay)
+            return true
+        }
+
         if (lowerPrevious != null) {
-            val candidates = rankCandidates(lexicon.nextWords(lowerPrevious, limit * 6), lowerPrevious)
-            for (entry in candidates) {
-                if (out.size >= limit) break
-                val key = asciiLower(entry.word)
-                if (!seen.add(key)) continue
-                val display = displayPrediction(entry.display, capitalization, context.sentenceStart)
-                out += predictionSuggestion(display, context, previous)
+            val staticCandidates = rankCandidates(lexicon.nextWords(lowerPrevious, limit * 6), lowerPrevious)
+            val historyCandidates = history?.nextWords(lowerPrevious, limit * 2, MIN_HISTORY_RECALL_COUNT).orEmpty()
+
+            if (historyCandidates.isEmpty()) {
+                for (entry in staticCandidates) {
+                    if (out.size >= limit) break
+                    tryAppendPrediction(entry.word, entry.display)
+                }
+            } else if (staticCandidates.isEmpty()) {
+                for (hit in historyCandidates) {
+                    if (out.size >= limit) break
+                    val canonical = lexicon.lookupExact(hit.word)?.display ?: hit.display ?: hit.word
+                    tryAppendPrediction(hit.word, canonical, hit.display)
+                }
+            } else {
+                val topHistoryCap = minOf(MAX_HISTORY_PREDICTION_TOP_SLOTS, (limit - 1).coerceAtLeast(1))
+                var histIdx = 0
+                var promoted = 0
+                while (histIdx < historyCandidates.size && promoted < topHistoryCap && out.size < limit) {
+                    val hit = historyCandidates[histIdx++]
+                    val canonical = lexicon.lookupExact(hit.word)?.display ?: hit.display ?: hit.word
+                    if (tryAppendPrediction(hit.word, canonical, hit.display)) promoted++
+                }
+                for (entry in staticCandidates) {
+                    if (out.size >= limit) break
+                    tryAppendPrediction(entry.word, entry.display)
+                }
+                while (histIdx < historyCandidates.size && out.size < limit) {
+                    val hit = historyCandidates[histIdx++]
+                    val canonical = lexicon.lookupExact(hit.word)?.display ?: hit.display ?: hit.word
+                    tryAppendPrediction(hit.word, canonical, hit.display)
+                }
             }
         }
 
@@ -159,14 +307,16 @@ class EnglishPredictor(
         display: String,
         context: Context,
         previousWord: String?,
+        learnDisplay: String? = null,
     ): Suggestion = Suggestion(
         label = display,
         commitText = display,
         kind = SuggestionKind.PREDICTION,
         replacePrefix = 0,
-        leadingSpace = context.hasText && !context.endsWithWhitespace,
+        leadingSpace = context.needsLeadingSpace,
         learnWord = display.lowercase(Locale.ROOT),
         previousWord = previousWord,
+        learnDisplay = learnDisplay,
     )
 
     private fun rankCandidates(
@@ -221,14 +371,14 @@ class EnglishPredictor(
     ) {
         val hist = history ?: return
         val n = entries.size
-        val wordCounts = IntArray(n)
-        val bigramCounts = IntArray(n)
-        hist.batchCounts(lowerPreviousWord, entries, wordCounts, bigramCounts)
+        val wordScores = DoubleArray(n)
+        val bigramScores = DoubleArray(n)
+        hist.batchDecayedCounts(lowerPreviousWord, entries, wordScores, bigramScores)
         for (i in 0 until n) {
-            val wc = wordCounts[i]
-            val bc = bigramCounts[i]
-            if (wc > 0 || bc > 0) {
-                scores[i] *= 1.0 + 0.15 * ln(1.0 + wc + 2.0 * bc)
+            val ws = wordScores[i]
+            val bs = bigramScores[i]
+            if (ws > 0.0 || bs > 0.0) {
+                scores[i] *= 1.0 + 0.15 * ln(1.0 + ws + 2.0 * bs)
             }
         }
     }
@@ -253,8 +403,7 @@ class EnglishPredictor(
         val currentToken: String,
         val previousWord: String?,
         val sentenceStart: Boolean,
-        val endsWithWhitespace: Boolean,
-        val hasText: Boolean,
+        val needsLeadingSpace: Boolean,
     )
 
     private fun parse(raw: String): Context {
@@ -268,7 +417,7 @@ class EnglishPredictor(
         var tokenStart = index + 1
         while (tokenStart < text.length && isApostrophe(text[tokenStart])) tokenStart++
         val currentToken = text.substring(tokenStart)
-        val endsWithWhitespace = text.isNotEmpty() && text.last().isWhitespace()
+        val needsLeadingSpace = requiresLeadingSpace(text)
 
         var previousEnd = index
         var crossedBoundary = tokenStart > index + 1
@@ -304,10 +453,42 @@ class EnglishPredictor(
             currentToken = currentToken,
             previousWord = previousWord,
             sentenceStart = sentenceStart,
-            endsWithWhitespace = endsWithWhitespace,
-            hasText = text.isNotEmpty(),
+            needsLeadingSpace = needsLeadingSpace,
         )
     }
+
+    /**
+     * Returns whether a next-word prediction committed after [text] needs a
+     * leading space. Suppresses spaces after whitespace, unambiguous opening
+     * brackets/quotes and attaching prefix punctuation, and distinguishes
+     * opening vs closing ambiguous quotes (`"`, `'`, `’`) via lookbehind.
+     */
+    private fun requiresLeadingSpace(text: String): Boolean {
+        if (text.isEmpty()) return false
+        val last = text[text.length - 1]
+        if (last.isWhitespace() || isNoLeadingSpaceChar(last)) return false
+        if (isAmbiguousQuote(last)) {
+            var i = text.length - 2
+            while (i >= 0 && isAmbiguousQuote(text[i])) i--
+            if (i < 0) return false
+            val prev = text[i]
+            return !(prev.isWhitespace() || isNoLeadingSpaceChar(prev))
+        }
+        return true
+    }
+
+    private fun isNoLeadingSpaceChar(character: Char): Boolean = when (character) {
+        '(', '[', '{',
+        '“', '‘', '«', '「', '『', '（', '【', '《',
+        '¡', '¿',
+        '-', '–', '—', '/', '\\',
+        '#', '@', '$',
+        -> true
+        else -> false
+    }
+
+    private fun isAmbiguousQuote(character: Char): Boolean =
+        character == '"' || character == '\'' || character == '’'
 
     private fun displayCompletion(
         word: String,
@@ -365,27 +546,27 @@ class EnglishPredictor(
     private fun capitalize(word: String): String =
         word.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
 
-    private fun normalizeWord(text: String): String {
+    private fun extractRawWord(text: String): String? {
         var start = 0
         var end = text.length
         while (start < end && !isTokenCharacter(text[start])) start++
         while (end > start && !isTokenCharacter(text[end - 1])) end--
-        return if (start < end) {
-            normalizeApostrophes(text.substring(start, end)).trim('\'').lowercase(Locale.ROOT)
-        } else {
-            ""
-        }
+        if (start >= end) return null
+        val cleaned = normalizeApostrophes(text.substring(start, end)).trim('\'')
+        return cleaned.ifEmpty { null }
     }
 
+    private fun normalizeWord(text: String): String =
+        extractRawWord(text)?.lowercase(Locale.ROOT).orEmpty()
+
     /**
-     * A token may start or end with a straight or curly apostrophe; outer
-     * quote/apostrophe characters are not part of the learned word, so quoting
-     * `'hello'` or tapping the literal cell for `the’` never pollutes history.
+     * Trims outer straight/curly apostrophes while preserving internal letter
+     * case so Scheme-B OOV casing (`DeepKey`, `ColorOS`, `LGTM`) can be
+     * evaluated before lowercasing the storage key.
      */
-    private fun learnableWord(text: String): String? =
+    private fun rawLearnableWord(text: String): String? =
         normalizeApostrophes(text)
             .trim('\'')
-            .lowercase(Locale.ROOT)
             .takeIf { it.isNotEmpty() && it.length <= MAX_LEARNABLE_WORD_LENGTH }
 
     /**
@@ -419,7 +600,10 @@ class EnglishPredictor(
         character in 'a'..'z' ||
             character in 'A'..'Z' ||
             character.isDigit() ||
-            isApostrophe(character)
+            isApostrophe(character) ||
+            (character.code >= 0x80 &&
+                character.isLetter() &&
+                Character.UnicodeScript.of(character.code) == Character.UnicodeScript.LATIN)
 
     private fun containsDigit(text: String): Boolean = text.any { it.isDigit() }
 
@@ -428,5 +612,9 @@ class EnglishPredictor(
         const val MAX_LEARNABLE_WORD_LENGTH = 32
         const val BIGRAM_BOOST_WINDOW = 8
         const val STATIC_BIGRAM_CORRECTION_BOOST = 1.6
+        const val MIN_HISTORY_RECALL_COUNT = 2
+        const val MIN_HISTORY_COMPLETION_PREFIX_LENGTH = 2
+        const val MIN_OOV_COMPETE_PREFIX_LENGTH = 3
+        const val MAX_HISTORY_PREDICTION_TOP_SLOTS = 2
     }
 }

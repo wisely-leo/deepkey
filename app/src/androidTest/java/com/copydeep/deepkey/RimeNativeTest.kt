@@ -14,6 +14,6 @@ class RimeNativeTest {
     @Test
     fun libraryLoadsAndReportsVersion() {
         assertTrue("libdeepkey_rime.so did not load", RimeNative.available)
-        assertEquals("1.18.0", RimeNative.nativeVersion())
+        assertEquals("1.19.0", RimeNative.nativeVersion())
     }
 }

@@ -2,6 +2,7 @@ package com.copydeep.deepkey.keyboard.candidate
 
 import android.view.MotionEvent
 import com.copydeep.deepkey.keyboard.core.FlingScroller
+import com.copydeep.deepkey.keyboard.core.ScrollableStripTouchHelper
 import com.copydeep.deepkey.keyboard.gesture.GesturePolicy
 import kotlin.math.abs
 
@@ -13,19 +14,21 @@ internal class CollapsedStripController(
     private val host: CandidateHost,
     private val onExpandRequested: () -> Unit,
 ) {
+    private val stripTouch = ScrollableStripTouchHelper(
+        view = host.hostView,
+        handler = host.handler,
+        axis = FlingScroller.Axis.HORIZONTAL,
+        tuning = host.tuning,
+        onScrollChanged = {
+            maybeRequestMoreCandidates()
+            host.invalidate()
+        },
+    )
 
-    private var suggestionPointer = -1
-    var pressedSuggestion = -1
-        private set
+    val pressedSuggestion: Int get() = stripTouch.pressedIndex
     var selectedChineseCandidate = -1
         private set
-    private var scrolled = false
-    private var cancelledByVerticalDrag = false
-    private var downX = 0f
-    private var downY = 0f
-
-    var scrollPx = 0f
-        private set
+    val scrollPx: Float get() = stripTouch.scrollPx
 
     private var expandPointer = -1
     var expandPressed = false
@@ -33,22 +36,10 @@ internal class CollapsedStripController(
     private var expandDownX = 0f
     private var expandDownY = 0f
 
-    private val fling = FlingScroller(
-        view = host.hostView,
-        handler = host.handler,
-        axis = FlingScroller.Axis.HORIZONTAL,
-        fallbackFrameMs = host.tuning.animation.flingFrameMs,
-        gestures = host.tuning.gestures,
-        onScrollUpdate = { scroll ->
-            scrollPx = scroll
-            host.invalidate()
-        },
-    )
-
     private val layouts: CandidateLayoutStore get() = host.candidateLayouts
 
     fun forEachActivePointer(action: (Int) -> Boolean): Boolean {
-        if (suggestionPointer >= 0 && action(suggestionPointer)) return true
+        if (stripTouch.pointerId >= 0 && action(stripTouch.pointerId)) return true
         if (expandPointer >= 0 && action(expandPointer)) return true
         return false
     }
@@ -65,18 +56,23 @@ internal class CollapsedStripController(
         if (!host.suggestionBarVisible || localY < 0f || localY >= stripHeight) {
             return false
         }
-        if (suggestionPointer >= 0 || expandPointer >= 0) return true
-        fling.stop()
+        val x = event.getX(index)
+        val contentLeft = host.metrics.contentLeftPx
+        val contentRight = contentLeft + host.metrics.contentWidthPx
+        if (x < contentLeft || x > contentRight) {
+            return false
+        }
+        if (stripTouch.isActive || expandPointer >= 0) return true
+        stripTouch.stopFling()
         host.clearQuickTypeFadeArm()
 
-        val x = event.getX(index)
         val y = localY
         // No chevron while the chip owns the strip (there is nothing to expand),
         // but a snippet wider than the bar still scrolls.
         if (!host.hasClipboardPeek && host.suggestions.isNotEmpty() && chevronHit(x, y)) {
             if (!GesturePolicy.allowsCandidatePanelExpand(host.planeSwitchMode)) {
                 if (host.stripMode.isScrollable) {
-                    fling.springBackIfOverscrolled(scrollPx, maxScroll())
+                    stripTouch.springBackIfOverscrolled(maxScroll())
                 }
                 return true
             }
@@ -90,22 +86,17 @@ internal class CollapsedStripController(
         if (host.suggestions.isNotEmpty() && host.isPlaneSwitchChordEligible(pointerId)) {
             host.onPlaneSwitchChordInteraction()
         }
-        suggestionPointer = pointerId
-        scrolled = false
-        cancelledByVerticalDrag = false
-        downX = x
-        downY = y
-        if (host.stripMode.isScrollable || host.hasClipboardPeek) {
-            fling.startTracking(event)
-        } else {
-            fling.recycleTracker()
-        }
-        val cell = if (host.stripMode.isScrollable || host.hasClipboardPeek) {
-            stripIndexAt(x)
-        } else {
-            quickTypeIndexAt(x)
-        }
-        pressedSuggestion = if (cell in host.suggestions.indices) cell else -1
+        val scrollable = host.stripMode.isScrollable || host.hasClipboardPeek
+        val cell = if (scrollable) stripIndexAt(x) else quickTypeIndexAt(x)
+        val hit = if (cell in host.suggestions.indices) cell else -1
+        stripTouch.beginPress(
+            event = event,
+            pointerId = pointerId,
+            x = x,
+            y = y,
+            hitIndex = hit,
+            trackVelocity = scrollable,
+        )
         host.invalidate()
         return true
     }
@@ -135,78 +126,37 @@ internal class CollapsedStripController(
             }
             return true
         }
-        if (suggestionPointer < 0) return false
+        if (!stripTouch.isActive) return false
 
-        val idx = event.findPointerIndex(suggestionPointer)
+        val idx = event.findPointerIndex(stripTouch.pointerId)
         if (idx >= 0) {
-            fling.addMovement(event)
             val x = event.getX(idx)
-            var dirty = false
-            if (host.stripMode.isScrollable || host.hasClipboardPeek) {
-                if (cancelledByVerticalDrag) return true
-                val y = event.getY(idx) - host.candidateStripTopPx
-                val dx = x - downX
-                val dy = y - downY
-                val slop = host.moveSlopPx
-                if (!scrolled) {
-                    if (abs(dy) >= slop && abs(dy) > abs(dx)) {
-                        cancelledByVerticalDrag = true
-                        if (pressedSuggestion != -1) {
-                            pressedSuggestion = -1
-                            dirty = true
-                        }
-                    } else if (abs(dx) >= slop) {
-                        scrolled = true
-                        fling.beginDrag(
-                            currentScrollPx = scrollPx,
-                            downCoordPx = downX,
-                            currentCoordPx = x,
-                            slopPx = slop,
-                            maxScrollPx = maxScroll(),
-                            viewportSpanPx = layouts.stripViewportWidth(host.metrics),
-                        )
-                        if (pressedSuggestion != -1) {
-                            pressedSuggestion = -1
-                            dirty = true
-                        }
-                    }
-                }
-                if (scrolled) {
-                    val nextScroll = fling.dragTo(
-                        coordPx = x,
-                        maxScrollPx = maxScroll(),
-                        viewportSpanPx = layouts.stripViewportWidth(host.metrics),
-                    )
-                    if (nextScroll != scrollPx) {
-                        scrollPx = nextScroll
-                        dirty = true
-                    }
-                } else if (!cancelledByVerticalDrag) {
-                    val cell = if (y >= 0f && y < host.candidateStripHeightPx) {
-                        stripIndexAt(x)
-                    } else {
-                        -1
-                    }
-                    val next = if (cell in host.suggestions.indices) cell else -1
-                    if (next != pressedSuggestion) {
-                        pressedSuggestion = next
-                        dirty = true
-                    }
-                }
+            val y = event.getY(idx) - host.candidateStripTopPx
+            val inVerticalBounds = y >= 0f && y < host.candidateStripHeightPx
+            val dirty = if (host.stripMode.isScrollable || host.hasClipboardPeek) {
+                stripTouch.onMove(
+                    event = event,
+                    x = x,
+                    y = y,
+                    moveSlopPx = host.moveSlopPx,
+                    maxScrollPx = ::maxScroll,
+                    viewportSpanPx = { layouts.stripViewportWidth(host.metrics) },
+                    inBounds = inVerticalBounds,
+                    cancelOnLeaveBounds = false,
+                    hitAt = {
+                        val cell = stripIndexAt(x)
+                        if (cell in host.suggestions.indices) cell else -1
+                    },
+                )
             } else {
-                val y = event.getY(idx) - host.candidateStripTopPx
-                val cell = if (y >= 0f && y < host.candidateStripHeightPx) {
-                    quickTypeIndexAt(x)
-                } else {
-                    -1
-                }
+                val cell = if (inVerticalBounds) quickTypeIndexAt(x) else -1
                 val next = if (cell in host.suggestions.indices) cell else -1
-                if (next != pressedSuggestion) {
-                    pressedSuggestion = next
-                    dirty = true
-                }
+                stripTouch.updatePressedIndex(next)
             }
-            if (dirty) host.invalidate()
+            if (dirty) {
+                if (stripTouch.isScrolling) maybeRequestMoreCandidates()
+                host.invalidate()
+            }
         }
         return true
     }
@@ -219,72 +169,84 @@ internal class CollapsedStripController(
             if (expand) {
                 onExpandRequested()
             } else if (host.stripMode.isScrollable) {
-                fling.springBackIfOverscrolled(scrollPx, maxScroll())
+                stripTouch.springBackIfOverscrolled(maxScroll())
             }
             return true
         }
-        if (pointerId != suggestionPointer) return false
+        if (pointerId != stripTouch.pointerId) return false
 
-        val commitIndex = pressedSuggestion
         val mode = host.stripMode
-        val wasScrolled = scrolled
-        val wasCancelled = cancelledByVerticalDrag
-        fling.addMovement(event)
-        val velocity = fling.dominantAxisVelocity(pointerId)
-        resetTouch()
+        val release = stripTouch.finishPress(event, pointerId)
         host.invalidate()
-        if (!wasScrolled && !wasCancelled && commitIndex in host.suggestions.indices) {
-            if (host.hasClipboardPeek && commitIndex == 0) {
+        if (release.tappedIndex in host.suggestions.indices) {
+            if (host.hasClipboardPeek && release.tappedIndex == 0) {
                 host.onClipboardPeekSelected()
                 return true
             }
-            host.dispatchStripItemSelected(mode, commitIndex, host.suggestions[commitIndex])
+            host.dispatchStripItemSelected(mode, release.tappedIndex, host.suggestions[release.tappedIndex])
         }
-        if (wasScrolled) {
-            fling.endDrag(
-                currentScrollPx = scrollPx,
-                velocityPxPerSec = velocity,
+        if (release.wasScrolled) {
+            stripTouch.endDrag(
+                velocityPxPerSec = release.velocityPxPerSec,
                 maxScrollPx = maxScroll(),
                 viewportSpanPx = layouts.stripViewportWidth(host.metrics),
             )
         } else if (host.stripMode.isScrollable) {
-            fling.springBackIfOverscrolled(scrollPx, maxScroll())
+            stripTouch.springBackIfOverscrolled(maxScroll())
         }
         return true
     }
 
-    fun onItemsChanged(selectFirst: Boolean, changed: Boolean): Boolean {
+    fun onItemsChanged(
+        selectFirst: Boolean,
+        changed: Boolean,
+        preserveScroll: Boolean = false,
+    ): Boolean {
         var invalidateNeeded = false
         if (changed) {
-            clearExpandTouch()
-            resetTouch()
-            scrollPx = 0f
+            if (!preserveScroll) {
+                clearExpandTouch()
+                resetTouch()
+                stripTouch.setScrollPx(0f)
+            }
             selectedChineseCandidate =
                 if (selectFirst && host.suggestions.isNotEmpty()) 0 else -1
             invalidateNeeded = true
         }
         if (host.stripMode.isScrollable) {
-            layouts.stripLayout(host.metrics, host.stripMode, host.suggestions)
+            val layout = layouts.stripLayout(host.metrics, host.stripMode, host.suggestions)
+            if (preserveScroll) {
+                stripTouch.clampScroll(layout.maxScrollPx)
+            }
         }
-        if (pressedSuggestion >= host.suggestions.size) {
-            pressedSuggestion = -1
+        if (pressedSuggestion >= host.suggestions.size && stripTouch.clearPressedIndex()) {
             invalidateNeeded = true
         }
         return invalidateNeeded
     }
 
+    private fun maybeRequestMoreCandidates() {
+        if (host.stripMode != StripMode.CHINESE || host.suggestions.isEmpty()) return
+        val max = maxScroll()
+        if (max <= 0f) return
+        val threshold = max - layouts.stripViewportWidth(host.metrics) * 0.75f
+        if (scrollPx >= threshold) {
+            host.requestMoreCandidates()
+        }
+    }
+
     fun clampScrollIfScrollable() {
         if (host.stripMode.isScrollable) {
-            scrollPx = scrollPx.coerceIn(0f, maxScroll())
+            stripTouch.clampScroll(maxScroll())
         }
     }
 
     fun setScrollPx(next: Float) {
-        scrollPx = next
+        stripTouch.setScrollPx(next)
     }
 
     fun stopFling() {
-        fling.stop()
+        stripTouch.stopFling()
     }
 
     fun clearExpandTouch() {
@@ -293,13 +255,7 @@ internal class CollapsedStripController(
     }
 
     fun resetTouch() {
-        suggestionPointer = -1
-        pressedSuggestion = -1
-        scrolled = false
-        cancelledByVerticalDrag = false
-        downX = 0f
-        downY = 0f
-        fling.recycleTracker()
+        stripTouch.resetTouch()
     }
 
     private fun maxScroll(): Float =

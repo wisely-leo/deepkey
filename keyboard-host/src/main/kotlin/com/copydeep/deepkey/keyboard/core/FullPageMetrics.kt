@@ -32,7 +32,11 @@ data class FullPageMetrics(
     val controlBarHeightPx: Float,
     val bottomAreaTopPx: Float,
     val bottomAreaHeightPx: Float,
-    /** Background-only strip below the keyboard behind the system navigation bar. */
+    /**
+     * Background-only strip below the full-page picker behind the system
+     * navigation bar (3-button navigation only). [totalHeightPx] includes this
+     * strip; [bottomAreaHeightPx] and overlay clamping stay above it.
+     */
     val bottomExtensionPx: Int = 0,
     val totalHeightPx: Int,
     val returnCenterXPx: Float,
@@ -264,13 +268,11 @@ data class FullPageMetrics(
                 .coerceIn(returnCenterX, deleteCenterX)
             val categoryRight = (anchorRight - spec.categoryBarInsetPt * scale)
                 .coerceIn(categoryLeft, deleteCenterX)
-            // The regular keyboard reserves a background-only strip for the system
-            // navigation bar. It sits below every control, so only the total
-            // height and the blank bottom area grow; grid and control positions
-            // keep matching the regular keyboard exactly.
+            // Keep bottomAreaHeightPx aligned with KeyboardMetrics/T9Metrics
+            // (regular bottom blank area above the navigation-bar strip), while
+            // extending totalHeightPx so the full-page background fills the strip.
             val extensionPx = targetVertical?.bottomExtensionPx?.coerceAtLeast(0) ?: 0
             val fullTotalHeightPx = totalHeightPx + extensionPx
-            val fullBottomAreaHeight = bottomAreaHeight + extensionPx
             val maxSelectedRadius = min(
                 controlBarHeight * 0.46f,
                 max(1f, (categoryRight - categoryLeft) / (EmojiCategory.entries.size * 2f)),
@@ -296,7 +298,7 @@ data class FullPageMetrics(
                 controlBarTopPx = controlBarTop,
                 controlBarHeightPx = controlBarHeight,
                 bottomAreaTopPx = bottomAreaTop,
-                bottomAreaHeightPx = fullBottomAreaHeight,
+                bottomAreaHeightPx = bottomAreaHeight,
                 bottomExtensionPx = extensionPx,
                 totalHeightPx = fullTotalHeightPx,
                 returnCenterXPx = returnCenterX,

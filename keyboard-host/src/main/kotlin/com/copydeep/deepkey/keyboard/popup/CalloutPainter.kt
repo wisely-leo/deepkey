@@ -5,8 +5,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Typeface
+import com.copydeep.deepkey.keyboard.theme.CalloutMetrics
 import com.copydeep.deepkey.keyboard.theme.FloatingSurfaceShadows
 import com.copydeep.deepkey.keyboard.theme.KeyAppearanceMetrics
+import com.copydeep.deepkey.keyboard.theme.KeyCapMetrics
 import com.copydeep.deepkey.keyboard.theme.KeyShapePaths
 import com.copydeep.deepkey.keyboard.theme.KeyboardGlyphs
 import com.copydeep.deepkey.keyboard.theme.KeyboardTheme
@@ -30,11 +32,24 @@ internal class CalloutPainter(
         textAlign = Paint.Align.CENTER
     }
 
-    private val path = Path()
+    private val keyShadowPath = Path()
+    private val ambientPath = Path()
+    private val fullPath = Path()
     private val textBounds = Rect()
     private val fontMetrics = Paint.FontMetrics()
     private val typefaceRegular: Typeface = SystemTypefaces.regular
     private val typefaceMedium: Typeface = SystemTypefaces.medium
+
+    private var cachedWidth = Float.NaN
+    private var cachedAboveKey = Float.NaN
+    private var cachedKeyHeight = Float.NaN
+    private var cachedKeyLeft = Float.NaN
+    private var cachedKeyRight = Float.NaN
+    private var cachedFlatLeft = false
+    private var cachedFlatRight = false
+    private var cachedAmbientCutoff = Float.NaN
+    private var cachedCap: KeyCapMetrics? = null
+    private var cachedCallout: CalloutMetrics? = null
 
     fun draw(
         canvas: Canvas,
@@ -55,20 +70,40 @@ internal class CalloutPainter(
         val keyBottom = keyTop + max(0f, keyHeight)
         val baseLeft = if (flatLeft) 0f else keyLeft.coerceIn(0f, width)
         val baseRight = if (flatRight) width else keyRight.coerceIn(baseLeft, width)
+        val ambientCutoff = shadows.ambientCutoffY(keyTop, keyBottom, appearance.elevation)
 
-        shadows.drawAnchoredSurface(
-            canvas = canvas,
-            keyLeft = baseLeft,
-            keyTop = keyTop,
-            keyRight = baseRight,
-            keyBottom = keyBottom,
-            cap = cap,
-            elevation = appearance.elevation,
-            theme = theme,
-            path = path,
-        ) { targetPath, bottomOverride ->
+        if (cachedWidth != width ||
+            cachedAboveKey != aboveKey ||
+            cachedKeyHeight != keyHeight ||
+            cachedKeyLeft != keyLeft ||
+            cachedKeyRight != keyRight ||
+            cachedFlatLeft != flatLeft ||
+            cachedFlatRight != flatRight ||
+            cachedAmbientCutoff != ambientCutoff ||
+            cachedCap != cap ||
+            cachedCallout != callout
+        ) {
+            cachedWidth = width
+            cachedAboveKey = aboveKey
+            cachedKeyHeight = keyHeight
+            cachedKeyLeft = keyLeft
+            cachedKeyRight = keyRight
+            cachedFlatLeft = flatLeft
+            cachedFlatRight = flatRight
+            cachedAmbientCutoff = ambientCutoff
+            cachedCap = cap
+            cachedCallout = callout
+            KeyShapePaths.buildSquircleRect(
+                path = keyShadowPath,
+                left = baseLeft,
+                top = keyTop + cap.shadowOffsetPx,
+                right = baseRight,
+                bottom = keyBottom + cap.shadowOffsetPx,
+                cornerExtent = cap.cornerExtentPx,
+                control = cap.cornerControl,
+            )
             KeyShapePaths.buildCalloutPath(
-                path = targetPath,
+                path = ambientPath,
                 width = width,
                 aboveKey = aboveKey,
                 keyHeight = keyHeight,
@@ -78,9 +113,28 @@ internal class CalloutPainter(
                 flatRight = flatRight,
                 cap = cap,
                 callout = callout,
-                bottomOverride = bottomOverride,
+                bottomOverride = ambientCutoff,
+            )
+            KeyShapePaths.buildCalloutPath(
+                path = fullPath,
+                width = width,
+                aboveKey = aboveKey,
+                keyHeight = keyHeight,
+                keyLeft = keyLeft,
+                keyRight = keyRight,
+                flatLeft = flatLeft,
+                flatRight = flatRight,
+                cap = cap,
+                callout = callout,
+                bottomOverride = null,
             )
         }
+
+        shadows.ensure(theme, appearance.elevation)
+        fillPaint.color = theme.popupKeyShadow
+        canvas.drawPath(keyShadowPath, fillPaint)
+        shadows.drawAmbient(canvas, ambientPath)
+        shadows.drawContact(canvas, fullPath)
 
         KeyboardGlyphs.drawOpticalGlyph(
             canvas = canvas,

@@ -17,10 +17,11 @@ import kotlin.math.min
  */
 internal class T9OverlayRenderer(
     private val overlayHost: SharedOverlayHost,
+    private val paints: KeyboardPaints,
     private val tuning: KeyboardTuning,
 ) {
-    private val overlayPaints = KeyboardPaints()
     private var painter: T9PopupPainter? = null
+    private var activeRenderer: OverlayRenderer? = null
 
     private var crossState: T9CrossPopupState? = null
     private var flickState: T9FlickBubbleState? = null
@@ -31,6 +32,7 @@ internal class T9OverlayRenderer(
     private val onPreempted: () -> Unit = {
         crossState = null
         flickState = null
+        activeRenderer = null
     }
 
     private val crossRenderer = OverlayRenderer { canvas, frame, _ ->
@@ -82,6 +84,7 @@ internal class T9OverlayRenderer(
     fun dismiss() {
         crossState = null
         flickState = null
+        activeRenderer = null
         overlayHost.dismiss(owner = this)
     }
 
@@ -91,7 +94,7 @@ internal class T9OverlayRenderer(
         renderer: OverlayRenderer,
     ) {
         if (painter == null) {
-            painter = T9PopupPainter(overlayPaints, tuning, overlayHost.sharedShadows)
+            painter = T9PopupPainter(paints, tuning, overlayHost.sharedShadows)
         }
         val pad = metrics.appearance.elevation.shadowPaddingPx
         val verticalOverhang = T9PopupPainter.maxVerticalOverhangPx(t9Metrics)
@@ -101,21 +104,43 @@ internal class T9OverlayRenderer(
             t9Metrics.keyContentRightPx + t9Metrics.colPitchPx,
         )
         val contentTop = t9Metrics.keyAreaTopPx - verticalOverhang
-        // The background-only navigation-bar strip below the keyboard never
-        // hosts popups, so keep the overlay window ending at the keyboard body.
+        // Exclude the background-only navigation-bar strip from the base window
+        // height while preserving bottom overhang headroom for downward flicks.
+        val bodyBottomPx = (t9Metrics.totalHeightPx - t9Metrics.bottomExtensionPx).coerceAtLeast(0)
         val contentBottom = max(
-            (t9Metrics.totalHeightPx - t9Metrics.bottomExtensionPx).toFloat(),
+            bodyBottomPx.toFloat(),
             t9Metrics.bottomAreaTopPx + verticalOverhang,
         )
-        overlayHost.show(
-            owner = this,
-            contentLeft = contentLeft,
-            contentTop = contentTop,
-            contentRight = contentRight,
-            contentBottom = contentBottom,
-            paddingPx = pad,
-            renderer = renderer,
-            onPreempted = onPreempted,
-        )
+        if (overlayHost.fitsCurrentWindow(
+                owner = this,
+                left = contentLeft,
+                top = contentTop,
+                right = contentRight,
+                bottom = contentBottom,
+                paddingPx = pad,
+            )
+        ) {
+            if (activeRenderer === renderer) {
+                overlayHost.invalidate(owner = this)
+            } else if (overlayHost.repaintInPlace(owner = this, renderer = renderer, onPreempted = onPreempted)) {
+                activeRenderer = renderer
+            }
+            return
+        }
+        if (overlayHost.show(
+                owner = this,
+                contentLeft = contentLeft,
+                contentTop = contentTop,
+                contentRight = contentRight,
+                contentBottom = contentBottom,
+                paddingPx = pad,
+                renderer = renderer,
+                onPreempted = onPreempted,
+            )
+        ) {
+            activeRenderer = renderer
+        } else {
+            activeRenderer = null
+        }
     }
 }

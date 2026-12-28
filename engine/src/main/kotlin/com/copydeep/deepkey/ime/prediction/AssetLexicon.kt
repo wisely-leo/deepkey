@@ -29,7 +29,27 @@ class AssetLexicon private constructor(
 ) : Lexicon {
 
     private val firstLetterBounds: IntArray = buildFirstLetterBounds(sortedWords)
-    private val maxContractionStrippedLength: Int = contractionLookup.keys.maxOfOrNull { it.length } ?: 0
+    private val contractionKeys: Array<String>
+    private val contractionValues: Array<Array<WordEntry>>
+    private val maxContractionStrippedLength: Int
+
+    init {
+        if (contractionLookup.isEmpty()) {
+            contractionKeys = emptyArray()
+            contractionValues = emptyArray()
+            maxContractionStrippedLength = 0
+        } else {
+            val sortedEntries = contractionLookup.entries.sortedBy { it.key }
+            var maxLen = 0
+            contractionKeys = Array(sortedEntries.size) { i ->
+                val key = sortedEntries[i].key
+                if (key.length > maxLen) maxLen = key.length
+                key
+            }
+            contractionValues = Array(sortedEntries.size) { i -> sortedEntries[i].value }
+            maxContractionStrippedLength = maxLen
+        }
+    }
 
     override val isEmpty: Boolean
         get() = sortedWords.isEmpty()
@@ -110,11 +130,11 @@ class AssetLexicon private constructor(
             }
         }
 
-        fun record(candidate: String, penalty: Double) {
-            if (candidate == lower) return
-            binarySearchExact(candidate)?.let { recordEntry(it, penalty) }
-            if (candidate.length <= maxContractionStrippedLength && '\'' !in candidate) {
-                contractionLookup[candidate]?.let { recordContractions(it, penalty) }
+        fun recordChars(buf: CharArray, bufLen: Int, penalty: Double) {
+            if (equalsLower(buf, bufLen, lower)) return
+            binarySearchExactChars(buf, bufLen)?.let { recordEntry(it, penalty) }
+            if (bufLen <= maxContractionStrippedLength && !containsApostrophe(buf, bufLen)) {
+                binarySearchContractionChars(buf, bufLen)?.let { recordContractions(it, penalty) }
             }
         }
 
@@ -126,22 +146,23 @@ class AssetLexicon private constructor(
             val tmp = chars[i]
             chars[i] = chars[i + 1]
             chars[i + 1] = tmp
-            record(String(chars), PENALTY_TRANSPOSITION)
+            recordChars(chars, len, PENALTY_TRANSPOSITION)
             chars[i + 1] = chars[i]
             chars[i] = tmp
         }
 
         // 2. Single-character deletions (double-tap dedup weighted higher than stray deletion).
         if (len >= 3) {
-            val sb = StringBuilder(len - 1)
+            val delLen = len - 1
+            val delBuf = CharArray(delLen)
             for (i in 0 until len) {
                 // Deleting any copy inside a run of identical letters yields the same word.
                 if (i > 0 && lower[i] == lower[i - 1]) continue
-                sb.setLength(0)
-                sb.append(lower, 0, i).append(lower, i + 1, len)
+                for (j in 0 until i) delBuf[j] = lower[j]
+                for (j in i + 1 until len) delBuf[j - 1] = lower[j]
                 val isDuplicate = i + 1 < len && lower[i] == lower[i + 1]
                 val penalty = if (isDuplicate) PENALTY_DUPLICATE_DELETION else PENALTY_DELETION
-                record(sb.toString(), penalty)
+                recordChars(delBuf, delLen, penalty)
             }
         }
 
@@ -152,7 +173,7 @@ class AssetLexicon private constructor(
             for (neighbor in QwertyNeighbors.of(orig)) {
                 chars[i] = neighbor.ch
                 val penalty = if (neighbor.sameRow) PENALTY_SAME_ROW_SUB else PENALTY_CROSS_ROW_SUB
-                record(String(chars), penalty)
+                recordChars(chars, len, penalty)
             }
             chars[i] = orig
         }
@@ -165,7 +186,7 @@ class AssetLexicon private constructor(
                 for (vowel in VOWELS) {
                     if (vowel == orig || QwertyNeighbors.areNeighbors(orig, vowel)) continue
                     chars[i] = vowel
-                    record(String(chars), PENALTY_VOWEL_SUB)
+                    recordChars(chars, len, PENALTY_VOWEL_SUB)
                 }
                 chars[i] = orig
             }
@@ -173,14 +194,15 @@ class AssetLexicon private constructor(
 
         // 5. Single-character insertions: double-letter insertion first (helo -> hello, tomorow -> tomorrow),
         //    then prefix-pruned general a-z insertion for words up to 14 chars (becuse -> because, ths -> this).
-        val insBuf = CharArray(len + 1)
+        val insLen = len + 1
+        val insBuf = CharArray(insLen)
         for (i in 0 until len) {
             val ch = lower[i]
             if (ch !in 'a'..'z' || (i > 0 && ch == lower[i - 1])) continue
             for (j in 0..i) insBuf[j] = lower[j]
             insBuf[i + 1] = ch
             for (j in i + 1 until len) insBuf[j + 1] = lower[j]
-            record(String(insBuf), PENALTY_DOUBLE_INSERTION)
+            recordChars(insBuf, insLen, PENALTY_DOUBLE_INSERTION)
         }
         if (len <= MAX_GENERAL_INSERTION_LENGTH) {
             // pos == 0 changes the first letter; skip duplicate of lower[0] (handled above).
@@ -188,7 +210,7 @@ class AssetLexicon private constructor(
             for (ch in 'a'..'z') {
                 if (ch == lower[0]) continue
                 insBuf[0] = ch
-                binarySearchExact(String(insBuf))?.let { recordEntry(it, PENALTY_GENERAL_INSERTION) }
+                binarySearchExactChars(insBuf, insLen)?.let { recordEntry(it, PENALTY_GENERAL_INSERTION) }
             }
 
             // pos >= 1 fixes prefix lower[0 until pos]: narrow the sorted range once per pos
@@ -198,9 +220,8 @@ class AssetLexicon private constructor(
                 val bucketLo = firstLetterBounds[firstIdx]
                 val bucketHi = firstLetterBounds[firstIdx + 1]
                 for (pos in 1..len) {
-                    val prefix = lower.substring(0, pos)
-                    var cursor = lowerBoundInRange(prefix, bucketLo, bucketHi)
-                    if (cursor >= bucketHi || !sortedWords[cursor].word.startsWith(prefix)) {
+                    var cursor = lowerBoundPrefixInRange(lower, pos, bucketLo, bucketHi)
+                    if (cursor >= bucketHi || !hasPrefix(sortedWords[cursor].word, lower, pos)) {
                         // Extending prefix further cannot match any word either.
                         break
                     }
@@ -211,12 +232,11 @@ class AssetLexicon private constructor(
                     for (ch in 'a'..'z') {
                         if (ch == prevCh || ch == nextCh) continue
                         val curWord = sortedWords[cursor].word
-                        if (!curWord.startsWith(prefix)) break
+                        if (!hasPrefix(curWord, lower, pos)) break
                         if (curWord.length > pos && curWord[pos] > ch) continue
                         insBuf[pos] = ch
-                        val candidate = String(insBuf)
-                        cursor = lowerBoundInRange(candidate, cursor, bucketHi)
-                        if (cursor < bucketHi && sortedWords[cursor].word == candidate) {
+                        cursor = lowerBoundCharsInRange(insBuf, insLen, cursor, bucketHi)
+                        if (cursor < bucketHi && equalsChars(sortedWords[cursor].word, insBuf, insLen)) {
                             recordEntry(sortedWords[cursor], PENALTY_GENERAL_INSERTION)
                         }
                         if (cursor >= bucketHi) break
@@ -226,9 +246,9 @@ class AssetLexicon private constructor(
 
             // Zero-allocation contraction scan for 1-character insertions (e.g. dnt -> don't, theyr -> they're).
             if (len + 1 <= maxContractionStrippedLength && '\'' !in lower) {
-                for ((stripped, contractions) in contractionLookup) {
-                    if (isSingleInsertionMatch(lower, stripped)) {
-                        recordContractions(contractions, PENALTY_GENERAL_INSERTION)
+                for (idx in contractionKeys.indices) {
+                    if (isSingleInsertionMatch(lower, contractionKeys[idx])) {
+                        recordContractions(contractionValues[idx], PENALTY_GENERAL_INSERTION)
                     }
                 }
             }
@@ -271,6 +291,119 @@ class AssetLexicon private constructor(
             }
         }
         return lo
+    }
+
+    private fun binarySearchExactChars(chars: CharArray, len: Int): WordEntry? {
+        if (len <= 0 || sortedWords.isEmpty()) return null
+        val firstIdx = chars[0] - 'a'
+        val loStart: Int
+        val hiEnd: Int
+        if (firstIdx in 0 until ALPHABET_SIZE) {
+            loStart = firstLetterBounds[firstIdx]
+            hiEnd = firstLetterBounds[firstIdx + 1]
+        } else {
+            loStart = 0
+            hiEnd = sortedWords.size
+        }
+        val idx = lowerBoundCharsInRange(chars, len, loStart, hiEnd)
+        if (idx < hiEnd && equalsChars(sortedWords[idx].word, chars, len)) {
+            return sortedWords[idx]
+        }
+        return null
+    }
+
+    private fun binarySearchContractionChars(chars: CharArray, len: Int): Array<WordEntry>? {
+        var lo = 0
+        var hi = contractionKeys.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            val cmp = compareStringToChars(contractionKeys[mid], chars, len)
+            when {
+                cmp < 0 -> lo = mid + 1
+                cmp > 0 -> hi = mid
+                else -> return contractionValues[mid]
+            }
+        }
+        return null
+    }
+
+    private fun lowerBoundCharsInRange(chars: CharArray, len: Int, loStart: Int, hiEnd: Int): Int {
+        var lo = loStart
+        var hi = hiEnd
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (compareStringToChars(sortedWords[mid].word, chars, len) < 0) {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        return lo
+    }
+
+    private fun lowerBoundPrefixInRange(source: String, prefixLen: Int, loStart: Int, hiEnd: Int): Int {
+        var lo = loStart
+        var hi = hiEnd
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (compareStringToPrefix(sortedWords[mid].word, source, prefixLen) < 0) {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        return lo
+    }
+
+    private fun compareStringToChars(word: String, chars: CharArray, len: Int): Int {
+        val wLen = word.length
+        val limit = if (wLen < len) wLen else len
+        for (i in 0 until limit) {
+            val diff = word[i].code - chars[i].code
+            if (diff != 0) return diff
+        }
+        return wLen - len
+    }
+
+    private fun compareStringToPrefix(word: String, source: String, prefixLen: Int): Int {
+        val wLen = word.length
+        val limit = if (wLen < prefixLen) wLen else prefixLen
+        for (i in 0 until limit) {
+            val diff = word[i].code - source[i].code
+            if (diff != 0) return diff
+        }
+        return wLen - prefixLen
+    }
+
+    private fun equalsChars(word: String, chars: CharArray, len: Int): Boolean {
+        if (word.length != len) return false
+        for (i in 0 until len) {
+            if (word[i] != chars[i]) return false
+        }
+        return true
+    }
+
+    private fun equalsLower(chars: CharArray, len: Int, lower: String): Boolean {
+        if (len != lower.length) return false
+        for (i in 0 until len) {
+            if (chars[i] != lower[i]) return false
+        }
+        return true
+    }
+
+    private fun containsApostrophe(chars: CharArray, len: Int): Boolean {
+        for (i in 0 until len) {
+            if (chars[i] == '\'') return true
+        }
+        return false
+    }
+
+    private fun hasPrefix(word: String, source: String, prefixLen: Int): Boolean {
+        if (word.length < prefixLen) return false
+        for (i in 0 until prefixLen) {
+            if (word[i] != source[i]) return false
+        }
+        return true
     }
 
     companion object {
@@ -525,8 +658,9 @@ class AssetLexicon private constructor(
             reader: BufferedReader,
             internPool: HashMap<String, String>,
         ): Map<String, Array<WordEntry>> {
-            val rawBigrams = HashMap<String, List<WordEntry>>(EXPECTED_BIGRAM_MAP_CAPACITY)
-            var dirtyKeys: HashSet<String>? = null
+            val bigrams = HashMap<String, Array<WordEntry>>(EXPECTED_BIGRAM_MAP_CAPACITY)
+            val scratch = ArrayList<WordEntry>(MAX_BIGRAMS_PER_WORD)
+            var dirtyLists: HashMap<String, ArrayList<WordEntry>>? = null
 
             var firstLine = true
             while (true) {
@@ -543,9 +677,8 @@ class AssetLexicon private constructor(
                 val previous = intern(internPool, asciiLower(line.substring(0, firstTab)))
 
                 // Fast path: pre-grouped line `prev\tdisp1\tscore1[\tdisp2\tscore2...]`.
+                scratch.clear()
                 var pos = firstTab + 1
-                var single: WordEntry? = null
-                var entries: ArrayList<WordEntry>? = null
                 var prevCount = Long.MAX_VALUE
                 var descending = true
 
@@ -559,55 +692,36 @@ class AssetLexicon private constructor(
                         val display = intern(internPool, line.substring(pos, dispEnd))
                         val rawLower = asciiLower(display)
                         val word = if (rawLower === display) display else intern(internPool, rawLower)
-                        val entry = WordEntry(word, count, display)
                         if (count > prevCount) descending = false
                         prevCount = count
-                        if (entries == null) {
-                            if (single == null) {
-                                single = entry
-                            } else {
-                                entries = ArrayList<WordEntry>(4).apply {
-                                    add(single)
-                                    add(entry)
-                                }
-                                single = null
-                            }
-                        } else {
-                            entries.add(entry)
-                        }
+                        scratch.add(WordEntry(word, count, display))
                     }
                     if (scoreEnd >= len) break
                     pos = scoreEnd + 1
                 }
+                if (scratch.isEmpty()) continue
 
-                val existing = rawBigrams[previous]
-                if (existing == null) {
-                    if (entries != null) {
-                        if (!descending) entries.sortByDescending { it.count }
-                        rawBigrams[previous] = if (entries.size > MAX_BIGRAMS_PER_WORD) {
-                            entries.subList(0, MAX_BIGRAMS_PER_WORD)
-                        } else {
-                            entries
-                        }
-                    } else if (single != null) {
-                        rawBigrams[previous] = listOf(single)
-                    }
+                val existingDirty = dirtyLists?.get(previous)
+                if (existingDirty != null) {
+                    existingDirty.addAll(scratch)
+                    continue
+                }
+                val existingArray = bigrams[previous]
+                if (existingArray == null) {
+                    if (!descending) scratch.sortByDescending { it.count }
+                    val takeCount = scratch.size.coerceAtMost(MAX_BIGRAMS_PER_WORD)
+                    bigrams[previous] = Array(takeCount) { i -> scratch[i] }
                 } else {
                     // Fallback merge for legacy ungrouped 3-column files.
-                    val merged = if (existing is ArrayList<WordEntry>) existing else ArrayList(existing)
-                    if (entries != null) {
-                        merged.addAll(entries)
-                    } else if (single != null) {
-                        merged.add(single)
-                    }
-                    rawBigrams[previous] = merged
-                    val dirty = dirtyKeys ?: HashSet<String>().also { dirtyKeys = it }
-                    dirty.add(previous)
+                    val merged = ArrayList<WordEntry>(existingArray.size + scratch.size)
+                    for (entry in existingArray) merged.add(entry)
+                    merged.addAll(scratch)
+                    val map = dirtyLists ?: HashMap<String, ArrayList<WordEntry>>().also { dirtyLists = it }
+                    map[previous] = merged
                 }
             }
 
-            dirtyKeys?.forEach { key ->
-                val list = rawBigrams[key] ?: return@forEach
+            dirtyLists?.forEach { (key, list) ->
                 val dedup = HashMap<String, WordEntry>(list.size)
                 for (entry in list) {
                     val prev = dedup[entry.word]
@@ -615,15 +729,12 @@ class AssetLexicon private constructor(
                         dedup[entry.word] = entry
                     }
                 }
-                rawBigrams[key] = dedup.values
+                bigrams[key] = dedup.values
                     .sortedByDescending { it.count }
                     .take(MAX_BIGRAMS_PER_WORD)
+                    .toTypedArray()
             }
-            val compact = HashMap<String, Array<WordEntry>>(rawBigrams.size)
-            rawBigrams.forEach { (key, list) ->
-                compact[key] = list.toTypedArray()
-            }
-            return compact
+            return bigrams
         }
 
         private fun buildContractionLookup(sortedWords: Array<WordEntry>): Map<String, Array<WordEntry>> {

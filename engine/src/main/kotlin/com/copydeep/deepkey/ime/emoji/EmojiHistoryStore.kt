@@ -12,7 +12,8 @@ import java.util.concurrent.Executor
 class EmojiHistoryStore private constructor(
     private val delegate: FrequencyHistoryStore,
 ) {
-    fun record(emoji: String, now: Long = System.currentTimeMillis()) = delegate.record(emoji, now)
+    fun record(emoji: String) = delegate.record(emoji)
+    fun record(emoji: String, now: Long) = delegate.record(emoji, now)
     fun sorted(): List<String> = delegate.sorted()
     fun snapshot(): List<Pair<String, Int>> = delegate.snapshot()
     fun clear(): Boolean = delegate.clear()
@@ -23,6 +24,9 @@ class EmojiHistoryStore private constructor(
 
         fun load(file: File): EmojiHistoryStore =
             EmojiHistoryStore(FrequencyHistoryStore.load(file, MAX_ENTRIES))
+
+        fun load(file: File, clockMillis: () -> Long): EmojiHistoryStore =
+            EmojiHistoryStore(FrequencyHistoryStore.load(file, MAX_ENTRIES, clockMillis))
 
         fun loadAsync(
             file: File,

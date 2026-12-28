@@ -43,7 +43,7 @@ class RimeRuleSyncTest {
             "fuzz/ing\$/in/",
         )
         assertEquals(
-            "rime_ice.custom.yaml fuzz rules changed; update PinyinCorrectionPlanner.FUZZY_STANDARD_SYLLABLES in lockstep",
+            "rime_ice.custom.yaml fuzz rules changed; update PinyinSyllableAnalyzer in lockstep",
             expectedFuzzRules,
             patchFuzzRules,
         )

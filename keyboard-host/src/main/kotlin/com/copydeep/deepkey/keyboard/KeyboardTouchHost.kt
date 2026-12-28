@@ -123,7 +123,11 @@ internal class KeyboardTouchHost(
             }
         }
         view.languageMenu.cancel()
-        view.fullPageHost.cancelAllTouches(detaching = detaching)
+        if (detaching) {
+            view.fullPageHost.onDetached()
+        } else {
+            view.fullPageHost.cancelAllTouches(detaching = false)
+        }
         view.gesture.clear()
         view.planeSwitch.cancel(revert = revertPlane)
         view.shift.cancelSlide()
@@ -136,7 +140,7 @@ internal class KeyboardTouchHost(
     }
 
     fun syncPackOverlay() {
-        view.activePackExtension?.syncOverlay()
+        view.activeRenderFacet?.syncOverlay()
     }
 
     fun isPointerOnKeyForAccent(pointerId: Int, key: KeyRect): Boolean {
@@ -148,7 +152,7 @@ internal class KeyboardTouchHost(
     }
 
     fun isKeyPressed(item: KeyRect): Boolean {
-        if (view.activePackExtension?.isKeyHighlighted(item.key.id) == true) {
+        if (view.activeRenderFacet?.isKeyHighlighted(item.key.id) == true) {
             return true
         }
         if (item === view.geometry.keyRects.getOrNull(view.planeSwitch.targetKeyIndex) &&
@@ -181,12 +185,16 @@ internal class KeyboardTouchHost(
         if (view.fullPageHost.dispatchTouchEvent(event, view.metrics, view::performClick)) {
             return true
         }
-        val extension = view.activePackExtension
+        val auxFacet = view.activeAuxiliaryFacet
+        val gridFacet = view.activeGridGestureFacet
+        val layoutFacet = view.activeLayoutFacet
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN,
             MotionEvent.ACTION_POINTER_DOWN,
             -> {
-                if (event.actionMasked == MotionEvent.ACTION_DOWN && hasExclusiveModalGesture()) {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN &&
+                    (hasExclusiveModalGesture() || modalCoordinator.hasAnyActivePointer() || view.planeSwitch.isActive)
+                ) {
                     val wasTrackpad = view.trackpad.isActive
                     val wasDeleteRepeating = view.isDeleteRepeating
                     resetInteractiveState(
@@ -205,15 +213,15 @@ internal class KeyboardTouchHost(
                 ) {
                     return true
                 }
-                if (extension != null && extension.onAuxiliaryPointerDown(event)) {
+                if (auxFacet != null && auxFacet.onAuxiliaryPointerDown(event)) {
                     return true
                 }
                 if (view.candidates.onTouchEvent(event)) return true
                 if (view.planeSwitch.isSliding) return true
-                if (extension != null && extension.isGridPageActive) {
+                if (layoutFacet?.isGridPageActive == true && gridFacet != null) {
                     val idx = event.actionIndex
                     val item = view.findKey(event.getX(idx), event.getY(idx))
-                    if (item != null && extension.onGridPointerDown(event, idx, item, view::labelOf)) {
+                    if (item != null && gridFacet.onGridPointerDown(event, idx, item, view::labelOf)) {
                         return true
                     }
                 }
@@ -221,13 +229,13 @@ internal class KeyboardTouchHost(
             }
 
             MotionEvent.ACTION_MOVE -> {
-                extension?.onAuxiliaryPointerMove(event)
+                auxFacet?.onAuxiliaryPointerMove(event)
                 if (view.candidates.chinesePanelExpanded) {
                     view.candidates.onTouchEvent(event)
                 } else {
-                    if (extension != null) {
+                    if (gridFacet != null) {
                         for (i in 0 until event.pointerCount) {
-                            extension.onGridPointerMove(
+                            gridFacet.onGridPointerMove(
                                 pointerId = event.getPointerId(i),
                                 x = event.getX(i),
                                 y = event.getY(i),
@@ -235,7 +243,7 @@ internal class KeyboardTouchHost(
                         }
                     }
                     view.candidates.onTouchEvent(event)
-                    if (extension?.isCrossPopupActive != true) {
+                    if (gridFacet?.isCrossPopupActive != true) {
                         view.gesture.onMove(event)
                     }
                 }
@@ -245,14 +253,14 @@ internal class KeyboardTouchHost(
             MotionEvent.ACTION_POINTER_UP,
             -> {
                 if (event.actionMasked == MotionEvent.ACTION_UP) view.performClick()
-                if (extension != null && extension.onAuxiliaryPointerUp(event)) {
+                if (auxFacet != null && auxFacet.onAuxiliaryPointerUp(event)) {
                     return true
                 }
                 if (view.candidates.onTouchEvent(event)) return true
                 val upPointerId = event.getPointerId(event.actionIndex)
-                val wasSlideCrossPopup = extension?.isCrossPopupActiveFor(upPointerId) == true &&
+                val wasSlideCrossPopup = gridFacet?.isCrossPopupActiveFor(upPointerId) == true &&
                     upPointerId == view.planeSwitch.activePointerId
-                if (extension != null && extension.onGridPointerUp(upPointerId)) {
+                if (gridFacet != null && gridFacet.onGridPointerUp(upPointerId)) {
                     if (wasSlideCrossPopup) {
                         view.planeSwitch.cancel(revert = true)
                     }
@@ -294,12 +302,11 @@ internal class KeyboardTouchHost(
             -> {
                 view.activePackExtension?.onSpecialKeyTap(key)
             }
-            KeyType.T9_MORE -> {
-                switchTargetFor(KeyType.T9_MORE)?.let { switchPage(it) }
-            }
+            KeyType.T9_MORE -> Unit // handled on press by PlaneSwitchController
             KeyType.SHIFT -> Unit // handled by ShiftController
             KeyType.DELETE -> Unit // handled on press by DeleteRepeatController
             KeyType.SPACE -> {
+                view.clearSpaceHint()
                 val shouldReturn = shouldSpaceReturnToLetters()
                 view.listener?.onPackEvent(PackKeyEvent.Space)
                 if (shouldReturn) returnToLetters()
@@ -331,6 +338,7 @@ internal class KeyboardTouchHost(
     ) {
         if (exitKaomoji) view.exitKaomoji()
         val changed = view.pageId != target
+        if (changed) view.clearSpaceHint()
         if (changed && view.strip.packPunctuationStripActive) {
             view.activePackExtension?.onConfirmTransientInput()
         }
@@ -430,14 +438,15 @@ internal class KeyboardTouchHost(
 
         override fun previewCharKey(pointerId: Int, keyIndex: Int, x: Float, y: Float) {
             val item = view.geometry.keyRects.getOrNull(keyIndex) ?: return
-            val extension = view.activePackExtension
-            if (extension != null && extension.isGridPageActive) {
+            val layoutFacet = view.activeLayoutFacet
+            val gridFacet = view.activeGridGestureFacet
+            if (layoutFacet?.isGridPageActive == true && gridFacet != null) {
                 val key = item.key
-                if (extension.isFlickableKey(key)) {
+                if (gridFacet.isFlickableKey(key)) {
                     val tapCommit = key.chars.firstOrNull().orEmpty()
-                    extension.scheduleSlideCrossPopup(pointerId, item, tapCommit, x, y)
+                    gridFacet.scheduleSlideCrossPopup(pointerId, item, tapCommit, x, y)
                 } else {
-                    extension.cancelSlideCrossPopup(pointerId)
+                    gridFacet.cancelSlideCrossPopup(pointerId)
                 }
                 return
             }
@@ -449,7 +458,7 @@ internal class KeyboardTouchHost(
         }
 
         override fun clearPreview(pointerId: Int) {
-            view.activePackExtension?.cancelSlideCrossPopup(pointerId)
+            view.activeGridGestureFacet?.cancelSlideCrossPopup(pointerId)
             view.popupController.clearPreview(pointerId)
         }
 
@@ -505,9 +514,10 @@ internal class KeyboardTouchHost(
                 view.listener?.onGlobalEvent(GlobalImeEvent.TrackpadStopped)
             }
         }
-        override fun moveCursor(direction: Int) {
-            view.listener?.onPackEvent(PackKeyEvent.MoveCursor(direction))
-        }
+
+        override fun moveCursor(direction: Int): Boolean =
+            view.listener?.onPackEvent(PackKeyEvent.MoveCursor(direction)) == true
+
         override fun drag(x: Float, y: Float): Boolean {
             if (!view.geometry.settings.trackpadDragMode.isActive) return false
             if (!view.trackpadCursorEnabled) return false
@@ -529,7 +539,7 @@ internal class KeyboardTouchHost(
         override val isAccentActive: Boolean get() = view.popupController.accentActive
         override val isTrackpadActive: Boolean get() = view.trackpad.isActive
         override val isGridCrossPopupActive: Boolean
-            get() = view.activePackExtension?.isCrossPopupActive == true
+            get() = view.activeGridGestureFacet?.isCrossPopupActive == true
         override val isDeleteRepeating: Boolean get() = view.deleteRepeat.isRepeating
         override val shiftSlidePointerId: Int get() = view.shift.slidePointerId
         override val shiftHoldPointerId: Int get() = view.shift.holdPointerId
@@ -548,7 +558,7 @@ internal class KeyboardTouchHost(
         }
 
         override fun cancelAuxiliaryPanels() {
-            view.activePackExtension?.cancelAuxiliaryPanels()
+            view.activeAuxiliaryFacet?.cancelAuxiliaryPanels()
         }
 
         override fun cancelCandidateTouch() = view.candidates.cancelTouch()
@@ -559,11 +569,11 @@ internal class KeyboardTouchHost(
         override fun clearLingeringKeyPresses() = view.gesture.clearLingeringPresses()
 
         override fun clearGridGesturesAndOverlay() {
-            view.activePackExtension?.clearGridGesturesAndOverlay()
+            view.activeGridGestureFacet?.clearGridGesturesAndOverlay()
         }
 
         override fun clearOtherGridPointers(keepPointerId: Int) {
-            view.activePackExtension?.clearOtherGridPointers(keepPointerId)
+            view.activeGridGestureFacet?.clearOtherGridPointers(keepPointerId)
         }
 
         override fun cancelPlaneSwitch(revert: Boolean) = view.planeSwitch.cancel(revert = revert)
@@ -585,7 +595,7 @@ internal class KeyboardTouchHost(
         override val languageMenuActivePointerId: Int get() = view.languageMenu.activePointerId
         override val isAccentActive: Boolean get() = view.popupController.accentActive
         override val isGridCrossPopupActive: Boolean
-            get() = view.activePackExtension?.isCrossPopupActive == true
+            get() = view.activeGridGestureFacet?.isCrossPopupActive == true
 
         override fun postDelayed(runnable: Runnable, delayMs: Long) {
             view.handler.postDelayed(runnable, delayMs)
@@ -601,6 +611,9 @@ internal class KeyboardTouchHost(
             this@KeyboardTouchHost.cancelCompetingGestures(except, keepPointerId)
 
         override fun clearQuickTypeFadeArm() = view.quickTypeFade.clearArm()
+        override fun onSpacePressed() {
+            view.clearSpaceHint()
+        }
         override fun findKey(x: Float, y: Float): KeyRect? = view.findKey(x, y)
         override fun findLetterTapHint(x: Float, y: Float, primary: KeyRect): PinyinTapHint? =
             view.findLetterTapHint(x, y, primary)
@@ -638,7 +651,7 @@ internal class KeyboardTouchHost(
             this@KeyboardTouchHost.commitAccentIfActive(pointerId)
 
         override fun isGridCrossPopupActiveFor(pointerId: Int): Boolean =
-            view.activePackExtension?.isCrossPopupActiveFor(pointerId) == true
+            view.activeGridGestureFacet?.isCrossPopupActiveFor(pointerId) == true
 
         override fun performKey(item: KeyRect, pendingChar: String?, tapHint: PinyinTapHint?) =
             this@KeyboardTouchHost.performKey(item, pendingChar, tapHint)
@@ -688,6 +701,8 @@ internal class KeyboardTouchHost(
         override fun clearQuickTypeFadeArm() = view.quickTypeFade.clearArm()
         override fun onCandidatePanelExpandedChanged(expanded: Boolean) =
             view.onCandidatePanelExpandedChanged(expanded)
+
+        override fun requestMoreCandidates() = view.strip.requestCandidateExpansion()
 
         override fun dispatchStripItemSelected(mode: StripMode, index: Int, text: String) =
             view.dispatchStripItemSelected(mode, index, text)

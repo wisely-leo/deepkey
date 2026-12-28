@@ -75,15 +75,13 @@ object EnAccentRows {
         "Z" to AccentRow(right = listOf("Ź", "Ž", "Ż")),
         "C" to AccentRow(right = listOf("Ç", "Ć", "Č", "Ċ")),
         "N" to AccentRow(left = listOf("Ň", "Ņ", "Ń", "Ñ")),
-    )
+    ).mapValues { (base, row) ->
+        if (row.anchor.isEmpty()) row.copy(anchor = base) else row
+    }
 
     val all: Map<String, AccentRow> = letterAccents + StandardSymbolAccents.asciiSymbols
 
     /** Fixed long-press row for [base], or null when the key has no variants. */
-    fun forBase(base: String): AccentRow? {
-        letterAccents[base]?.let { row ->
-            return if (row.anchor.isEmpty()) row.copy(anchor = base) else row
-        }
-        return StandardSymbolAccents.asciiForBase(base)
-    }
+    fun forBase(base: String): AccentRow? =
+        letterAccents[base] ?: StandardSymbolAccents.asciiForBase(base)
 }

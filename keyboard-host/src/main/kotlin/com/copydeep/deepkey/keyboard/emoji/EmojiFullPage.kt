@@ -149,7 +149,9 @@ class EmojiFullPage(
     override fun onExit(detaching: Boolean) {
         clearStripState()
         controller.cancel(notifyDeleteEnded = false)
-        painter.clearCaches()
+        if (detaching) {
+            painter.clearCaches()
+        }
         layout = null
     }
 

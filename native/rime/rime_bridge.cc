@@ -53,7 +53,7 @@ void FillTraits(RimeTraits* traits, const Paths& paths) {
     traits->distribution_code_name = "deepkey";
     traits->distribution_version = g_version.c_str();
     traits->app_name = "rime.deepkey";
-    // Logging (spdlog) is disabled in this build; keep these benign defaults.
+    // Logging is disabled in this build; keep these benign defaults.
     traits->min_log_level = 3;
     traits->log_dir = "";
 }
@@ -243,9 +243,24 @@ bool Select(uint64_t session, size_t index, std::string* committed) {
     // one leaves it confirmed and waits for a key. The keyboard has no such
     // key, so it commits here, which is also what makes the user dictionary
     // learn the phrase.
-    if (s->commit_text().empty() && !ctx->input().empty() &&
-        ctx->composition().GetConfirmedPosition() >= ctx->input().length()) {
-        s->CommitComposition();
+    if (s->commit_text().empty() && !ctx->input().empty()) {
+        const size_t confirmed = ctx->composition().GetConfirmedPosition();
+        const std::string& input = ctx->input();
+        if (confirmed > 0 && confirmed < input.length() &&
+            input.find_first_not_of('\'', confirmed) == std::string::npos) {
+            // Drop trailing syllable delimiters (e.g. T9 "64'" after selecting
+            // the confirmed word) so CommitComposition() records userdb
+            // learning without appending literal "'" to commit_text.
+            const size_t trailing = input.length() - confirmed;
+            if (ctx->caret_pos() != input.length()) {
+                ctx->set_caret_pos(input.length());
+            }
+            ctx->PopInput(trailing);
+        }
+        if (!ctx->input().empty() &&
+            ctx->composition().GetConfirmedPosition() >= ctx->input().length()) {
+            s->CommitComposition();
+        }
     }
     *committed = s->commit_text();
     if (!committed->empty()) s->ResetCommitText();

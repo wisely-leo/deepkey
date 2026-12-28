@@ -297,7 +297,8 @@ RIME_JNI(jboolean, nativeSetInput)(JNIEnv* env, jclass, jlong session, jstring i
 // at, spans[i + 1] the byte offset candidate i ends at. [comments], when
 // non-null, receives up to min(count, comments.length, kMaxMenuComments)
 // candidate comments (the spelling it was found under, where the schema hints
-// spellings). Null when the session is gone.
+// spellings) and clears any remaining trailing slots to null. Null when the
+// session is gone.
 RIME_JNI(jobjectArray, nativeMenu)(JNIEnv* env, jclass, jlong session, jint limit, jintArray spans,
                                    jobjectArray comments) {
     try {
@@ -344,7 +345,7 @@ RIME_JNI(jobjectArray, nativeMenu)(JNIEnv* env, jclass, jlong session, jint limi
                 env->DeleteLocalRef(comment);
                 if (env->ExceptionCheck()) return nullptr;
             }
-            for (size_t i = comment_count; i < comment_slots; ++i) {
+            for (size_t i = comment_count; i < comments_len; ++i) {
                 env->SetObjectArrayElement(comments, static_cast<jsize>(i), nullptr);
                 if (env->ExceptionCheck()) return nullptr;
             }

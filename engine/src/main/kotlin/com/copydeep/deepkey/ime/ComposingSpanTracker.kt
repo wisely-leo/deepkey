@@ -20,7 +20,8 @@ class ComposingSpanTracker {
     /**
      * Updates observation state from `InputMethodService.onUpdateSelection`.
      * Returns `true` when the editor previously acknowledged our composing
-     * span and has now explicitly cleared it (e.g. user tapped elsewhere).
+     * span and has now cleared it — either explicitly with `(-1, -1)` or via
+     * a collapsed empty span `(pos, pos)` as emitted by some WebView editors.
      */
     fun onSelectionUpdate(
         hasLocalComposing: Boolean,
@@ -35,7 +36,9 @@ class ComposingSpanTracker {
             observedInEditor = true
             return false
         }
-        if (candidatesStart < 0 && candidatesEnd < 0 && observedInEditor) {
+        val cleared = (candidatesStart < 0 && candidatesEnd < 0) ||
+            (candidatesStart >= 0 && candidatesEnd <= candidatesStart)
+        if (cleared && observedInEditor) {
             observedInEditor = false
             return true
         }

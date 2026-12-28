@@ -48,6 +48,8 @@ class ImeLifecycleCoordinatorTest {
         var kaomojiRestoreCount = 0
         var externalComposingCancels = 0
         var suggestionRefreshes = 0
+        var selectionUpdateRefreshes = 0
+        var expectedEchoToConsume: Pair<Int, Int>? = null
         var finishViewTeardowns = 0
         var finishInputCleanups = 0
         var restoredShift: Pair<ShiftState, Boolean>? = null
@@ -66,6 +68,10 @@ class ImeLifecycleCoordinatorTest {
 
         override fun confirmAuxiliaryTransient() {
             events += "confirmAuxiliary"
+        }
+
+        override fun resetAuxiliaryTransient() {
+            events += "resetAuxiliary"
         }
 
         override fun syncModeAndSuggestionsForEditor(context: EditorContext) {
@@ -103,6 +109,27 @@ class ImeLifecycleCoordinatorTest {
         override fun refreshSuggestions() {
             suggestionRefreshes++
             events += "refreshSuggestions"
+        }
+
+        override fun refreshSuggestionsFromSelectionUpdate() {
+            selectionUpdateRefreshes++
+            suggestionRefreshes++
+            events += "refreshSuggestionsFromSelection"
+        }
+
+        override fun consumeExpectedSelectionEcho(
+            selStart: Int,
+            selEnd: Int,
+            candidatesStart: Int,
+            candidatesEnd: Int,
+        ): Boolean {
+            val expected = expectedEchoToConsume
+            expectedEchoToConsume = null
+            return expected != null &&
+                candidatesStart < 0 &&
+                candidatesEnd < 0 &&
+                selStart == expected.first &&
+                selEnd == expected.second
         }
 
         override fun restoreShift(state: ShiftState, manual: Boolean) {
@@ -280,6 +307,90 @@ class ImeLifecycleCoordinatorTest {
         assertNull(coordinator.editorInfo)
         assertNull(coordinator.editorProfile)
         assertEquals(1, host.finishInputCleanups)
+    }
+
+    @Test
+    fun directFocusSwitchResetsAuxiliaryTransientInsteadOfConfirmingIntoNewField() {
+        val host = FakeHost()
+        val scheduler = FakeScheduler()
+        val coordinator = ImeLifecycleCoordinator(host, scheduler, SETTLE_MS)
+        val field1 = editor(1)
+        val field2 = editor(2, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+
+        // Fresh field entry resets auxiliary transient without touching InputConnection.
+        coordinator.onStartInputView(field1, restarting = false)
+        assertTrue("resetAuxiliary" in host.events)
+        assertFalse("confirmAuxiliary" in host.events)
+
+        // Same-field restart confirms auxiliary transient safely on the same editor.
+        host.events.clear()
+        coordinator.onStartInputView(field1, restarting = true)
+        assertTrue("confirmAuxiliary" in host.events)
+        assertFalse("resetAuxiliary" in host.events)
+
+        // Direct focus jump to another field (no onFinishInputView) must reset, never confirm.
+        host.events.clear()
+        coordinator.onStartInputView(field2, restarting = false)
+        assertTrue("resetAuxiliary" in host.events)
+        assertFalse("confirmAuxiliary" in host.events)
+
+        // Two distinct anonymous fields sharing the same EditorFieldKey on non-restarting jump also reset.
+        host.events.clear()
+        coordinator.onStartInputView(field2, restarting = false)
+        assertTrue("resetAuxiliary" in host.events)
+        assertFalse("confirmAuxiliary" in host.events)
+    }
+
+    @Test
+    fun restartingInputDoesNotClobberAutoCapsWithNonManualShiftOff() {
+        val host = FakeHost()
+        val scheduler = FakeScheduler()
+        val coordinator = ImeLifecycleCoordinator(host, scheduler, SETTLE_MS)
+        val field1 = editor(1)
+
+        coordinator.onStartInputView(field1, restarting = false)
+        // Simulate sending a message: keyboard was lowercase (non-manual OFF), then app calls restartInput.
+        host.currentSnapshot = KeyboardUiState(
+            plane = Plane.LETTERS,
+            shiftState = ShiftState.OFF,
+            shiftManual = false,
+        )
+        host.restoredShift = null
+        coordinator.onStartInputView(field1, restarting = true)
+        assertNull("Non-manual Shift OFF must not clobber freshly computed AutoCaps", host.restoredShift)
+
+        // Explicit manual Shift ON still restores across restartInput.
+        host.currentSnapshot = KeyboardUiState(
+            plane = Plane.LETTERS,
+            shiftState = ShiftState.SHIFT,
+            shiftManual = true,
+        )
+        host.restoredShift = null
+        coordinator.onStartInputView(field1, restarting = true)
+        assertEquals(ShiftState.SHIFT to true, host.restoredShift)
+    }
+
+    @Test
+    fun onUpdateSelectionSkipsMatchedExpectedCommitEchoButRefreshesExternalCursorMove() {
+        val host = FakeHost()
+        val scheduler = FakeScheduler()
+        val coordinator = ImeLifecycleCoordinator(host, scheduler, SETTLE_MS)
+        val field1 = editor(1)
+
+        coordinator.onStartInputView(field1, restarting = false)
+        host.suggestionRefreshes = 0
+        host.selectionUpdateRefreshes = 0
+
+        // Exact echo of our just-refreshed commit skips redundant refreshSuggestions.
+        host.expectedEchoToConsume = 6 to 6
+        coordinator.onUpdateSelection(6, 6, candidatesStart = -1, candidatesEnd = -1)
+        assertEquals(0, host.suggestionRefreshes)
+
+        // External cursor move does not match and refreshes via selection-update path.
+        host.expectedEchoToConsume = 7 to 7
+        coordinator.onUpdateSelection(2, 2, candidatesStart = -1, candidatesEnd = -1)
+        assertEquals(1, host.suggestionRefreshes)
+        assertEquals(1, host.selectionUpdateRefreshes)
     }
 
     private companion object {

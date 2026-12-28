@@ -38,6 +38,15 @@ data class KeyboardCapabilities(
     val preferredLanguageTag: String,
     /** True when this pack uses a 9-key T9 grid as its primary layout. */
     val usesT9Grid: Boolean = false,
+    /**
+     * Legacy capability flag retained for SPI source compatibility; numeric
+     * fields now unconditionally fall back to the ASCII-safe pack for all
+     * non-ASCII packs.
+     */
+    @Deprecated("Numeric fields now unconditionally fall back to the ASCII-safe pack.")
+    val supportsNumericFields: Boolean = false,
+    /** True when this pack supports QWERTY pinyin typo correction and mixed-English injection. */
+    val supportsPinyinCorrection: Boolean = usesComposingEngine && !usesT9Grid,
 ) {
     /** Composing engine schema used when [usesComposingEngine] is true. */
     val chineseSchema: ChineseSchema
@@ -79,9 +88,10 @@ data class KeyboardSelectionConfig(
 
 /**
  * Product-level policy governing which keyboard packs may be enabled together.
- * The core registry supports arbitrary multi-selection; the current app UI
- * plugs in [StandardDualLayoutPolicy] to keep "English + 0..1 Chinese" UX
- * while keeping [MultiSelectLayoutPolicy] ready for forks or future releases.
+ * The core registry supports arbitrary multi-selection; DeepKey uses
+ * [MultiSelectLayoutPolicy] (English QWERTY + any subset of Simplified Chinese
+ * packs cycled in order) while keeping [StandardDualLayoutPolicy] available
+ * for dual-layout forks.
  */
 interface KeyboardSelectionPolicy {
     fun normalize(
@@ -91,8 +101,8 @@ interface KeyboardSelectionPolicy {
 }
 
 /**
- * Current DeepKey product policy: English QWERTY is always enabled, and at
- * most one pack from [KeyboardPackDescriptor.GROUP_ZH_CN] is enabled alongside it.
+ * Dual-layout policy: English QWERTY is always enabled, and at most one pack
+ * from [KeyboardPackDescriptor.GROUP_ZH_CN] is enabled alongside it.
  */
 object StandardDualLayoutPolicy : KeyboardSelectionPolicy {
     override fun normalize(

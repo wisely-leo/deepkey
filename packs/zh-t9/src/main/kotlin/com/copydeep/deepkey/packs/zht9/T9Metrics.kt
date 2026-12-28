@@ -58,9 +58,9 @@ data class T9Metrics(
     val visualPtPx: Float = scaleY,
     val totalHeightPx: Int,
     /**
-     * Background-only strip below the regular keyboard behind the system
+     * Background-only strip below the regular T9 keyboard behind the system
      * navigation bar (3-button navigation only). [totalHeightPx] includes this
-     * strip; key geometry does not, and overlays should stop above it.
+     * strip; key geometry, [bottomAreaHeightPx], and overlays stop above it.
      */
     val bottomExtensionPx: Int = 0,
     /** Persistent top pinyin bar height (`32pt * scaleY` in portrait when visible, `0` in landscape). */
@@ -193,7 +193,8 @@ data class T9Metrics(
         /** Extra tracking (in em) for T9 letter groups (`ABC`..`WXYZ`) matching iOS 18's airy spacing. */
         const val LETTER_SPACING_EM = 0.08f
         const val DIGIT_FONT_SIZE_PT = 24.5f
-        const val FUNCTION_FONT_SIZE_PT = 17f
+        const val FUNCTION_FONT_SIZE_PT = KeyboardReference.SPECIAL_FONT_SIZE_PT
+        const val LANDSCAPE_FUNCTION_FONT_SIZE_PT = KeyboardReference.LANDSCAPE_SPECIAL_FONT_SIZE_PT
 
         /**
          * Portrait T9 height share cap (~2% headroom above iPhone 16 Pro Max's
@@ -203,34 +204,37 @@ data class T9Metrics(
         const val MAX_PORTRAIT_T9_HEIGHT_RATIO = 0.42f
 
         /** Largest portrait T9 key height (in physical px) allowed for [displayHeightPx]. */
-        fun maxPortraitKeyHeightPx(displayHeightPx: Float): Float {
-            val units = (
-                PINYIN_BAR_HEIGHT_PT +
+        fun maxPortraitKeyHeightPx(displayHeightPx: Float): Float =
+            AdaptivePolicy.maxPortraitKeyHeightPx(
+                displayHeightPx = displayHeightPx,
+                totalRefHeightPt = PINYIN_BAR_HEIGHT_PT +
                     CANDIDATE_BAR_HEIGHT_PT +
                     KEY_AREA_HEIGHT_PT +
-                    BOTTOM_AREA_HEIGHT_PT
-                ) / KEY_HEIGHT_PT
-            return displayHeightPx * MAX_PORTRAIT_T9_HEIGHT_RATIO / units
-        }
+                    BOTTOM_AREA_HEIGHT_PT,
+                keyHeightPt = KEY_HEIGHT_PT,
+                maxHeightRatio = MAX_PORTRAIT_T9_HEIGHT_RATIO,
+            )
 
         fun computePortrait(
             environment: KeyboardEnvironment,
             suggestionBarVisible: Boolean = true,
         ): T9Metrics {
-            val contentWidth = max(environment.windowWidthPx, 1).toFloat()
-            val scaleX = contentWidth / REFERENCE_WIDTH_PT
-
-            // Mirror PortraitStyle in physical pixels so T9 stays DPI-immune,
-            // honors the 42% cap, and keeps its 217pt key area taller than
-            // QWERTY's 213pt symbol block at every narrow window width.
-            val widthBasedKeyHeightPx = KEY_HEIGHT_PT * contentWidth / REFERENCE_WIDTH_PT
-            val maxKeyHeightPx = maxPortraitKeyHeightPx(environment.displayHeightPx.toFloat())
-            val baseKeyHeightPx = max(1f, min(widthBasedKeyHeightPx, maxKeyHeightPx))
-            val visualPt = baseKeyHeightPx / KEY_HEIGHT_PT
-            val keyHeightMultiplier =
-                AdaptivePolicy.resolvePortraitKeyHeightScale(environment.portraitKeyHeightScale)
-            val keyHeightPx = baseKeyHeightPx * keyHeightMultiplier
-            val scaleY = visualPt * keyHeightMultiplier
+            val solved = AdaptivePolicy.solvePortraitVertical(
+                environment = environment,
+                referenceWidthPt = REFERENCE_WIDTH_PT,
+                keyHeightPt = KEY_HEIGHT_PT,
+                totalRefHeightPt = PINYIN_BAR_HEIGHT_PT +
+                    CANDIDATE_BAR_HEIGHT_PT +
+                    KEY_AREA_HEIGHT_PT +
+                    BOTTOM_AREA_HEIGHT_PT,
+                maxHeightRatio = MAX_PORTRAIT_T9_HEIGHT_RATIO,
+                defaultGestureBottomPt = BOTTOM_AREA_HEIGHT_PT,
+            )
+            val contentWidth = solved.contentWidthPx
+            val scaleX = solved.scaleX
+            val visualPt = solved.visualPtPx
+            val keyHeightPx = solved.keyHeightPx
+            val scaleY = solved.scaleY
 
             val pinyinBarHeight = if (suggestionBarVisible) PINYIN_BAR_HEIGHT_PT * visualPt else 0f
             val candidateBarHeight = if (suggestionBarVisible) CANDIDATE_BAR_HEIGHT_PT * visualPt else 0f
@@ -241,31 +245,8 @@ data class T9Metrics(
             }
             val keyAreaHeight = KEY_AREA_HEIGHT_PT * scaleY
             val rowPitchPx = ROW_PITCH_PT * scaleY
-
-            val autoBottomPt = if (environment.isButtonNavigation) {
-                AdaptivePolicy.BUTTON_NAV_PORTRAIT_BOTTOM_AREA_PT
-            } else {
-                BOTTOM_AREA_HEIGHT_PT
-            }
-            val bottomAreaHeight = AdaptivePolicy.resolveBottomAreaPx(
-                overridePt = environment.portraitBottomAreaPt,
-                defaultBottomPx = autoBottomPt * visualPt,
-                visualPtPx = visualPt,
-                maxPt = AdaptivePolicy.MAX_PORTRAIT_BOTTOM_AREA_PT,
-            )
-            // Mirror PortraitStyle: gesture navigation absorbs the edge-to-edge
-            // navigation bar inset into its bottom blank area, while 3-button
-            // navigation appends the bar as a background-only strip.
-            val insetPx = environment.navigationBarBottomInsetPx
-            val resolvedBottomArea = AdaptivePolicy.resolvedBottomAreaHeightPx(
-                bottomAreaHeightPx = bottomAreaHeight,
-                insetPx = insetPx,
-                isButtonNavigation = environment.isButtonNavigation,
-            )
-            val bottomExtensionPx = AdaptivePolicy.navigationBarExtensionPx(
-                insetPx = insetPx,
-                isButtonNavigation = environment.isButtonNavigation,
-            )
+            val bottomAreaHeight = solved.bottomAreaHeightPx
+            val bottomExtensionPx = solved.bottomExtensionPx
 
             val keyScale = environment.settings.effectiveKeyFontScale
             val candidateScale = environment.settings.effectiveChineseCandidateFontScale
@@ -277,7 +258,7 @@ data class T9Metrics(
                 scaleX = scaleX,
                 scaleY = scaleY,
                 visualPtPx = visualPt,
-                totalHeightPx = (keyAreaTop + keyAreaHeight + resolvedBottomArea).toInt() + bottomExtensionPx,
+                totalHeightPx = (keyAreaTop + keyAreaHeight + bottomAreaHeight).toInt() + bottomExtensionPx,
                 bottomExtensionPx = bottomExtensionPx,
                 pinyinBarHeightPx = pinyinBarHeight,
                 pinyinBarDividerPx = max(1f, PINYIN_BAR_DIVIDER_PT * visualPt),
@@ -292,7 +273,7 @@ data class T9Metrics(
                 keyAreaTopPx = keyAreaTop,
                 keyAreaHeightPx = keyAreaHeight,
                 bottomAreaTopPx = keyAreaTop + keyAreaHeight,
-                bottomAreaHeightPx = resolvedBottomArea,
+                bottomAreaHeightPx = bottomAreaHeight,
                 expandedPanelRowHeightPx = keyAreaHeight / EXPANDED_PANEL_ROWS,
                 keyHeightPx = keyHeightPx,
                 rowPitchPx = rowPitchPx,
@@ -376,7 +357,7 @@ data class T9Metrics(
                 keyContentRightPx = contentLeft + contentWidth,
                 letterFontSizePx = LANDSCAPE_LETTER_FONT_SIZE_PT * visualPt * keyScale,
                 digitFontSizePx = DIGIT_FONT_SIZE_PT * visualPt * keyScale,
-                functionFontSizePx = FUNCTION_FONT_SIZE_PT * visualPt * keyScale,
+                functionFontSizePx = landscapeMetrics.specialFontSizePx,
                 landscapePanel = panel,
             )
         }

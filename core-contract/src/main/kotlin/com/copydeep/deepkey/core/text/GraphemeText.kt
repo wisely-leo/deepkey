@@ -47,13 +47,18 @@ object GraphemeText {
         val len = text.length
         if (len == 0) return 0
         var asciiOnly = true
+        var crlfPairs = 0
         for (i in 0 until len) {
-            if (text[i].code >= 0x80) {
+            val ch = text[i]
+            if (ch.code >= 0x80) {
                 asciiOnly = false
                 break
             }
+            if (ch == '\r' && i + 1 < len && text[i + 1] == '\n') {
+                crlfPairs++
+            }
         }
-        if (asciiOnly) return len
+        if (asciiOnly) return len - crlfPairs
         val iterator = cachedIterator.get() ?: BreakIterator.getCharacterInstance()
         iterator.setText(text.toString())
         var count = 0

@@ -2,6 +2,8 @@ package com.copydeep.deepkey.keyboard.clipboard
 
 import com.copydeep.deepkey.core.model.ClipboardTab
 import com.copydeep.deepkey.keyboard.KeyboardMetrics
+import com.copydeep.deepkey.keyboard.style.KeyboardEnvironment
+import com.copydeep.deepkey.keyboard.theme.CellBounds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -343,5 +345,34 @@ class ClipboardPageLayoutTest {
         val formatted = ClipboardPageLayout.formatSingleLine(monster)
         assertTrue("preview must remain non-empty", formatted.isNotEmpty())
         assertTrue(formatted.length <= 256)
+    }
+
+    @Test
+    fun contextMenuClampsAboveButtonNavigationBarExtensionStrip() {
+        val env = KeyboardEnvironment.synthetic(
+            windowWidthPx = 1272,
+            density = 3.5f,
+            displayHeightPx = 2800,
+            isButtonNavigation = true,
+            navigationBarBottomInsetPx = 180,
+        )
+        val km = KeyboardMetrics.compute(env, suggestionBarVisible = true)
+        val bodyBottom = (km.fullPage.totalHeightPx - km.fullPage.bottomExtensionPx).toFloat()
+        val syntheticBottomCard = CellBounds(
+            left = 40f,
+            top = bodyBottom - 40f,
+            right = 560f,
+            bottom = bodyBottom,
+        )
+        val menu = ClipboardMenuPlacement.compute(
+            cardBounds = syntheticBottomCard,
+            row = 0,
+            metrics = km,
+            itemCount = 3,
+        )
+        assertTrue(
+            "context menu bottom ${menu.top + menu.height} must stay above nav-bar strip $bodyBottom",
+            menu.top + menu.height <= bodyBottom + 0.01f,
+        )
     }
 }

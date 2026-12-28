@@ -79,7 +79,9 @@ data class ClipboardMenuPlacement(
             } else {
                 cardBounds.top - gap - height
             }
-            val maxTop = max(0f, emoji.totalHeightPx - height)
+            // Keep the context menu above the background-only navigation-bar strip.
+            val bodyHeightPx = (emoji.totalHeightPx - emoji.bottomExtensionPx).coerceAtLeast(0)
+            val maxTop = max(0f, bodyHeightPx - height)
             val top = rawTop.coerceIn(0f, maxTop)
             return ClipboardMenuPlacement(
                 left = left,

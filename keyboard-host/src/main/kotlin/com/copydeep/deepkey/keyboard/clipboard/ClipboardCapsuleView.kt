@@ -41,7 +41,6 @@ class ClipboardCapsuleView @JvmOverloads constructor(
     var onTouchableBoundsChanged: (() -> Unit)? = null
 
     private val shadows = FloatingSurfaceShadows()
-    private val pillFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pressFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -65,7 +64,7 @@ class ClipboardCapsuleView @JvmOverloads constructor(
     private var displayText: String = ""
     private var metrics: KeyboardMetrics? = null
     private var theme: KeyboardTheme = KeyboardTheme.Light
-    private var headerHeightPx: Int = 0
+    private var headerHeightPx: Int = HEADER_HEIGHT_UNSET
     private var lastComputedWidth: Int = -1
     private var textBaselineOffset: Float = 0f
 
@@ -230,7 +229,7 @@ class ClipboardCapsuleView @JvmOverloads constructor(
      */
     fun liftedBandTopInView(): Int {
         val currentMetrics = metrics ?: return 0
-        if (!capsuleActive || pillRect.isEmpty) return headerHeightPx
+        if (!capsuleActive || pillRect.isEmpty) return headerHeightPx.coerceAtLeast(0)
         val topGap = currentMetrics.appearance.toast.topGapPx
         return floor(pillRect.top - topGap).toInt().coerceAtLeast(0)
     }
@@ -261,14 +260,8 @@ class ClipboardCapsuleView @JvmOverloads constructor(
         if (!renderingVisible || pillRect.isEmpty) return
         val currentMetrics = metrics ?: return
         shadows.ensure(theme, currentMetrics.appearance.elevation)
-
-        val radius = pillRect.height() / 2f
-        pillPath.reset()
-        pillPath.addRoundRect(pillRect, radius, radius, Path.Direction.CW)
+        // drawCardElevation paints ambient shadow + contact shadow with opaque theme.key fill.
         shadows.drawCardElevation(canvas, pillPath)
-
-        pillFill.color = theme.key
-        canvas.drawPath(pillPath, pillFill)
 
         if (pressedZone != ZONE_NONE) {
             if (pressedZone == ZONE_PASTE) {
@@ -353,10 +346,16 @@ class ClipboardCapsuleView @JvmOverloads constructor(
         if (!capsuleActive || pillRect.isEmpty) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (pointerId >= 0) return true
+                val hadPressed = pressedZone != ZONE_NONE
+                if (pointerId >= 0) {
+                    resetTouch()
+                }
                 val idx = event.actionIndex
                 val zone = zoneAt(event.getX(idx), event.getY(idx))
-                if (zone == ZONE_NONE) return false
+                if (zone == ZONE_NONE) {
+                    if (hadPressed) invalidate()
+                    return false
+                }
                 pointerId = event.getPointerId(idx)
                 downZone = zone
                 pressedZone = zone
@@ -431,10 +430,16 @@ class ClipboardCapsuleView @JvmOverloads constructor(
         val capsule = currentMetrics.appearance.clipboardCapsule
         val pillHeight = toast.heightPx
         val topGap = toast.topGapPx
-        val effectiveHeader = if (headerHeightPx > 0) {
+        val effectiveHeader = if (headerHeightPx >= 0) {
             headerHeightPx.toFloat()
         } else {
             desiredHeaderHeightPx(currentMetrics).toFloat()
+        }
+        if (effectiveHeader < pillHeight + topGap) {
+            pillRect.setEmpty()
+            pillPath.reset()
+            displayText = ""
+            return
         }
         val pillBottom = effectiveHeader - topGap
         val pillTop = pillBottom - pillHeight
@@ -477,6 +482,9 @@ class ClipboardCapsuleView @JvmOverloads constructor(
         val pillLeft = (centerX - pillWidth * 0.5f).coerceIn(safeSideMargin, maxLeft)
 
         pillRect.set(pillLeft, pillTop, pillLeft + pillWidth, pillBottom)
+        val radius = pillRect.height() / 2f
+        pillPath.reset()
+        pillPath.addRoundRect(pillRect, radius, radius, Path.Direction.CW)
         val effectiveCloseWidth = min(closeWidth, pillWidth)
         iconCenterX = pillLeft + leftPad + iconSizePx * 0.5f
         textStartX = pillLeft + leftPad + iconSizePx + iconTextGap
@@ -492,6 +500,7 @@ class ClipboardCapsuleView @JvmOverloads constructor(
         previewText = ""
         displayText = ""
         pillRect.setEmpty()
+        pillPath.reset()
     }
 
     private fun resetTouch() {
@@ -500,9 +509,10 @@ class ClipboardCapsuleView @JvmOverloads constructor(
         pressedZone = ZONE_NONE
     }
 
-    private companion object {
-        const val ZONE_NONE = 0
-        const val ZONE_PASTE = 1
-        const val ZONE_DISMISS = 2
+    internal companion object {
+        const val HEADER_HEIGHT_UNSET = -1
+        private const val ZONE_NONE = 0
+        private const val ZONE_PASTE = 1
+        private const val ZONE_DISMISS = 2
     }
 }

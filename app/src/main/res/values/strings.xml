@@ -40,11 +40,12 @@
     <string name="update_check_no_notes">No release notes were provided for this version.</string>
     <string name="update_check_open_failed">No browser is available to open the release page.</string>
     <string name="keyboards_setting_title">Keyboards</string>
+    <string name="keyboards_badge_all">EN / QWERTY / 9-Key</string>
     <string name="keyboards_badge_qwerty">EN / QWERTY</string>
     <string name="keyboards_badge_t9">EN / 9-Key</string>
     <string name="keyboards_badge_en">English</string>
     <string name="keyboards_dialog_title">Keyboards</string>
-    <string name="keyboards_dialog_subtitle">English QWERTY stays enabled. Pick at most one Simplified Chinese layout.</string>
+    <string name="keyboards_dialog_subtitle">English QWERTY stays enabled. Enable any Simplified Chinese layouts to cycle with the Globe key.</string>
     <string name="keyboards_section_english">English</string>
     <string name="keyboards_section_chinese">Simplified Chinese</string>
     <string name="english_keyboard_title">English (QWERTY)</string>
@@ -86,7 +87,7 @@
     <string name="license_item_androidx_kotlin_desc">Core AndroidX and Kotlin runtime libraries</string>
     <string name="license_item_rime_ice_title">rime-ice</string>
     <string name="license_item_rime_ice_desc">Simplified Pinyin schema &amp; dictionaries (THUOCL, Tencent vectors, rime-essay)</string>
-    <string name="license_item_librime_title" translatable="false">librime 1.18.0</string>
+    <string name="license_item_librime_title" translatable="false">librime 1.19.0</string>
     <string name="license_item_librime_desc">Rime input method engine</string>
     <string name="license_item_leveldb_title" translatable="false">LevelDB</string>
     <string name="license_item_leveldb_desc">Local user dictionary storage</string>

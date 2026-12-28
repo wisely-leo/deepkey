@@ -88,6 +88,7 @@ interface PackSurfaceHost {
     fun cancelCompetingGestures(except: ModalGesture, keepPointerId: Int = -1)
     fun onPlaneSwitchChordInteraction()
     fun preserveExpandedPanelOnNextUpdate()
+    fun requestMoreCandidates() = Unit
     fun dispatchStripCandidate(index: Int)
     fun emitPackCustomEvent(payload: PackCustomEvent)
     fun emitChar(text: String)
@@ -101,15 +102,17 @@ interface PackSurfaceHost {
  * specialized grid packs (such as Chinese T9) plug their metrics, auxiliary bars,
  * flick/cross gesture engine, and [SharedOverlayHost] renderer through this contract.
  *
- * Every hook carries a safe no-op default so custom packs only override the
- * capabilities they actually need (lifecycle, frame override, auxiliary panels,
- * grid gestures, custom drawing, or surface state updates).
+ * Composes four cohesive optional capability facets ([PackLayoutFacet],
+ * [PackAuxiliaryPanelFacet], [PackGridGestureFacet], [PackRenderFacet]) alongside
+ * lifecycle, state-update, and special-key hooks. Every hook carries a safe no-op
+ * default so custom packs only override the capabilities they actually need while
+ * preserving full SPI source compatibility.
  */
-interface PackSurfaceExtension {
-    val frameOverride: HostFrameOverride? get() = null
-    val isGridPageActive: Boolean get() = false
-    val isCrossPopupActive: Boolean get() = false
-    fun isCrossPopupActiveFor(pointerId: Int): Boolean = false
+interface PackSurfaceExtension :
+    PackLayoutFacet,
+    PackAuxiliaryPanelFacet,
+    PackGridGestureFacet,
+    PackRenderFacet {
 
     /** Called when the owning pack becomes the active pack mounted in [com.copydeep.deepkey.keyboard.KeyboardView]. */
     fun onActivated() = Unit
@@ -131,41 +134,13 @@ interface PackSurfaceExtension {
     ) = Unit
 
     fun onStripItemsChanged() = Unit
+    fun onStripItemsChanged(preserveScroll: Boolean) = onStripItemsChanged()
     fun onSuggestionBarVisibilityChanged(visible: Boolean) = Unit
     fun onEditorReset() = Unit
     fun onCancelTouch(detaching: Boolean) = Unit
     fun onDetached() = Unit
-    fun cancelAuxiliaryPanels() = Unit
-    fun clearGridGesturesAndOverlay() = Unit
-    fun clearOtherGridPointers(keepPointerId: Int) = Unit
-    fun syncOverlay() = Unit
-    fun syncAuxiliaryLayouts() = Unit
-
-    fun isFlickableKey(key: KeySpec): Boolean = false
-    fun scheduleSlideCrossPopup(pointerId: Int, item: KeyRect, tapCommitText: String, x: Float, y: Float) = Unit
-    fun cancelSlideCrossPopup(pointerId: Int) = Unit
 
     fun forEachActivePointer(track: (Int) -> Boolean): Boolean = false
-    fun isKeyHighlighted(keyId: String): Boolean = false
-    fun excludesKeyHitTest(x: Float, y: Float): Boolean = false
-
-    fun onAuxiliaryPointerDown(event: MotionEvent): Boolean = false
-    fun onAuxiliaryPointerMove(event: MotionEvent) = Unit
-    fun onAuxiliaryPointerUp(event: MotionEvent): Boolean = false
-
-    fun onGridPointerDown(
-        event: MotionEvent,
-        index: Int,
-        item: KeyRect,
-        labelOf: (KeySpec) -> String,
-    ): Boolean = false
-
-    fun onGridPointerMove(pointerId: Int, x: Float, y: Float): Boolean = false
-    fun onGridPointerUp(pointerId: Int): Boolean = false
-
-    fun drawAboveStrip(canvas: Canvas, metrics: KeyboardMetrics, theme: KeyboardTheme, contentAlpha: Float) = Unit
-    fun drawBehindKeys(canvas: Canvas, metrics: KeyboardMetrics, theme: KeyboardTheme) = Unit
-    fun configureKeyRenderState(state: KeyRenderState) = Unit
 
     /** Applies pack-private UI state updates (e.g., pinyin bar options or punctuation highlight). */
     fun onStateUpdate(payload: PackSurfaceState): Boolean = false
@@ -178,12 +153,6 @@ interface PackSurfaceExtension {
 
     /** Confirms any active pack-level transient composing state before page/overlay/trackpad transitions. */
     fun onConfirmTransientInput() = Unit
-
-    /** Notifies the extension when the host's expanded candidate panel opens or closes. */
-    fun onCandidatePanelExpandedChanged(expanded: Boolean) = Unit
-
-    /** Handles selection of an item from a pack-owned punctuation/auxiliary candidate strip. */
-    fun onPackStripCandidateSelected(text: String): Boolean = false
 }
 
 /**
@@ -255,6 +224,19 @@ interface HostKeyboardPack : KeyboardPack {
         composing: Boolean,
         chineseInputAllowed: Boolean,
     ): Boolean = false
+
+    /**
+     * Transient keyboard-name hint displayed on the Space key immediately after
+     * an explicit Globe-key switch onto [pageId] (`null` disables the hint on this page).
+     */
+    fun spaceHintLabel(pageId: KeyPageId): String? = null
+
+    /**
+     * Optional adjacent key id visually merged with Space while the keyboard-name
+     * switch hint is active on [pageId]. Underlying key geometry and touch hit-testing
+     * remain unchanged.
+     */
+    fun spaceHintSpanKeyId(pageId: KeyPageId): String? = null
 }
 
 /**

@@ -101,6 +101,7 @@ internal class ImeRuntime(
         inputModeStore = InputModeStore(service),
         host = createModeManagerHost(),
         registry = packRegistry.coreRegistry,
+        settingsScheduler = mainScheduler,
     )
 
     val chineseInput: ChineseInputController = ChineseInputController(
@@ -136,6 +137,7 @@ internal class ImeRuntime(
         chinesePredictorProvider = { resources.chinesePredictor },
         onComposingStateSynced = { state -> activeDriver().onComposingStateChanged(state) },
         chineseCaretPreviewProvider = { chineseInput.caretPreviewCandidates },
+        onFullRefreshCompleted = inputController::armCommitSelectionEcho,
     )
 
     val englishHistory: FileUserHistory = FileUserHistory.loadAsync(
@@ -284,6 +286,20 @@ internal class ImeRuntime(
                 false
             }
         },
+        onRuntimeRevoked = {
+            if (!destroyed) {
+                chineseInput.commitTypedLetters()
+                driversByPackId.values.forEach { it.onReset() }
+                composingSpan.reset()
+                inputSession?.replaceChineseEngine(PendingChineseEngine(activeCapabilities.chineseSchema))
+                if (keyboardShown) {
+                    suggestions.refresh(refreshAutoCaps = false)
+                    if (currentSettings.chineseEnabled && activeCapabilities.usesComposingEngine) {
+                        resources.prepareChineseResources()
+                    }
+                }
+            }
+        },
     )
 
     private val resources: ImeResourceCoordinator = ImeResourceCoordinator(
@@ -365,13 +381,18 @@ internal class ImeRuntime(
             context = service,
             tuning = tuning,
             packRegistry = packRegistry,
+            initialPackId = targetPackId,
+            initialSettings = currentSettings,
+            initialTheme = KeyboardTheme.from(service),
         ).apply {
             listener = eventRouter
             onBeforeShowToast = { capsuleInsets.onBeforeShowToast(isFullPageActive) }
             onMetricsUpdated = { capsuleInsets.updateLayout(this) }
-            setPack(targetPackId)
-            theme = KeyboardTheme.from(service)
-            setSettings(currentSettings)
+            onExpandCandidatesRequested = {
+                if (!destroyed && activeCapabilities.usesComposingEngine && chineseInput.expandCandidates()) {
+                    this@ImeRuntime.suggestions.refresh(refreshAutoCaps = false)
+                }
+            }
         }
         currentView = view
         val capsuleView = ClipboardCapsuleView(service, tuning).apply {
@@ -578,7 +599,6 @@ internal class ImeRuntime(
                 learningAllowed = allowsPersonalizedLearning(),
             )
         }
-        override fun onBeforeCandidateSelect() = composingSpan.reset()
         override fun exitKaomoji() = resources.exitKaomojiTransient()
         override fun openKaomojiStrip(): Boolean = resources.openKaomojiStripAsync()
         override fun recordKaomoji(text: String) = kaomojiHistory.record(text)
@@ -711,11 +731,26 @@ internal class ImeRuntime(
             candidatesEnd: Int,
         ): Boolean = chineseInput.onEditorSelection(selStart, candidatesStart, candidatesEnd)
         override fun resetSelection() = inputController.resetSelection()
+        override fun consumeExpectedSelectionEcho(
+            selStart: Int,
+            selEnd: Int,
+            candidatesStart: Int,
+            candidatesEnd: Int,
+        ): Boolean = inputController.consumeExpectedSelectionEcho(
+            selStart,
+            selEnd,
+            candidatesStart,
+            candidatesEnd,
+        )
         override fun resetChineseLearning() = chineseLearning.reset()
         override fun confirmAuxiliaryTransient() {
             activeDriver().onConfirmAuxiliaryTransient()
         }
+        override fun resetAuxiliaryTransient() {
+            activeDriver().onResetAuxiliaryTransient()
+        }
         override fun syncModeAndSuggestionsForEditor(context: EditorContext) {
+            inputController.clearExpectedSelectionEcho()
             modeManager.syncForEditor(context)
             suggestions.onEditorContextChanged(context)
         }
@@ -742,6 +777,8 @@ internal class ImeRuntime(
         }
         override fun ensureEmojiDataLoaded() = resources.ensureEmojiDataLoaded()
         override fun refreshSuggestions() = suggestions.refresh()
+        override fun refreshSuggestionsFromSelectionUpdate() =
+            suggestions.refresh(fromSelectionUpdate = true)
         override fun restoreShift(state: ShiftState, manual: Boolean) {
             currentView?.restoreShift(state, manual)
         }
@@ -761,6 +798,7 @@ internal class ImeRuntime(
             resources.invalidateKaomojiRequest()
             currentView?.let { view ->
                 view.dismissToast()
+                view.clearSpaceHint()
                 view.exitKaomoji(notify = false)
                 view.closeEmojiPage(notify = false)
                 view.closeClipboardPage(notify = false)
@@ -778,7 +816,10 @@ internal class ImeRuntime(
         }
         override fun onFinishInputCleanup() {
             trackpadCursor.discard()
+            resources.exitKaomojiTransient()
             activeDriver().onReset()
+            activeDriver().onResetAuxiliaryTransient()
+            chineseLearning.reset()
             chineseInput.onFinishInput()
         }
     }
@@ -786,7 +827,7 @@ internal class ImeRuntime(
     private fun createModeManagerHost(): InputModeManager.Host = object : InputModeManager.Host {
         override fun currentEditorContext(): EditorContext? = editorContext
 
-        override fun applySettingsToView(settings: KeyboardSettings) {
+        override fun applySettingsToView(settings: KeyboardSettings, commitTransient: Boolean) {
             currentView?.setSettings(settings)
             val fuzzyChanged = appliedFuzzyPinyin != null &&
                 appliedFuzzyPinyin != settings.fuzzyPinyinEnabled
@@ -798,9 +839,14 @@ internal class ImeRuntime(
                 appliedMixedEnglish != settings.mixedEnglishEnabled
             appliedMixedEnglish = settings.mixedEnglishEnabled
             val activeSchemaAffected = fuzzyChanged ||
-                ((correctionChanged || mixedEnglishChanged) && !activeCapabilities.usesT9Grid)
+                ((correctionChanged || mixedEnglishChanged) && activeCapabilities.supportsPinyinCorrection)
             if (activeSchemaAffected && chineseInput.isComposing) {
-                eventRouter.finishTransientInput(chineseCommit = ImeEventRouter.ChineseCommit.TYPED_LETTERS)
+                if (commitTransient) {
+                    eventRouter.finishTransientInput(chineseCommit = ImeEventRouter.ChineseCommit.TYPED_LETTERS)
+                } else {
+                    resources.exitKaomojiTransient()
+                    activeDriver().onReset()
+                }
             }
             inputSession?.let { session ->
                 val targetSchema = if (activeCapabilities.usesComposingEngine) {
@@ -846,18 +892,30 @@ internal class ImeRuntime(
             }
         }
 
-        override fun onBeforePackSwitch() {
-            // Same rule as Return: typed letters go to the editor,
-            // unselected candidate is discarded.
-            eventRouter.finishTransientInput(
-                chineseCommit = ImeEventRouter.ChineseCommit.TYPED_LETTERS,
-                resetLearning = true,
-            )
+        override fun onBeforePackSwitch(commitTransient: Boolean) {
+            if (commitTransient) {
+                // Same rule as Return: typed letters go to the editor,
+                // unselected candidate is discarded.
+                eventRouter.finishTransientInput(
+                    chineseCommit = ImeEventRouter.ChineseCommit.TYPED_LETTERS,
+                    resetLearning = true,
+                )
+            } else {
+                // Focus switched to another editor: discard old in-memory
+                // transient state without writing to the new field's InputConnection.
+                resources.exitKaomojiTransient()
+            }
             activeDriver().onReset()
         }
 
-        override fun onAfterPackSwitch(packId: KeyboardPackId, refreshSuggestions: Boolean) {
-            currentView?.setPack(packId)
+        override fun onAfterPackSwitch(
+            packId: KeyboardPackId,
+            refreshSuggestions: Boolean,
+            showSpaceHint: Boolean,
+        ) {
+            inputController.clearExpectedSelectionEcho()
+            suggestions.invalidateSelectionSnapshot()
+            currentView?.setPack(packId, showSpaceHint = showSpaceHint)
             val caps = modeManager.capabilitiesOf(packId)
             if (caps.usesComposingEngine) {
                 inputSession?.configureChinese(

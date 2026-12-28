@@ -49,10 +49,19 @@ class PlaneSwitchController<P : Any>(private val host: Host<P>) {
         val returnPage: P,
         val downX: Float,
         val downY: Float,
+        val originLeftPx: Float = Float.NaN,
+        val originTopPx: Float = Float.NaN,
+        val originRightPx: Float = Float.NaN,
+        val originBottomPx: Float = Float.NaN,
         var mode: Mode = Mode.PENDING,
         var targetIndex: Int = -1,
         var onExcluded: Boolean = false,
-    )
+    ) {
+        fun containsOrigin(x: Float, y: Float): Boolean =
+            originLeftPx.isFinite() &&
+                x >= originLeftPx && x <= originRightPx &&
+                y >= originTopPx && y <= originBottomPx
+    }
 
     private var state: State<P>? = null
 
@@ -72,13 +81,26 @@ class PlaneSwitchController<P : Any>(private val host: Host<P>) {
     /** Key index currently previewed by the slide, or -1. */
     val targetKeyIndex: Int get() = state?.targetIndex ?: -1
 
-    fun begin(pointerId: Int, targetPage: P, x: Float, y: Float) {
+    fun begin(
+        pointerId: Int,
+        targetPage: P,
+        x: Float,
+        y: Float,
+        originLeftPx: Float = Float.NaN,
+        originTopPx: Float = Float.NaN,
+        originRightPx: Float = Float.NaN,
+        originBottomPx: Float = Float.NaN,
+    ) {
         host.dismissPopup()
         state = State(
             pointerId = pointerId,
             returnPage = host.currentPage,
             downX = x,
             downY = y,
+            originLeftPx = originLeftPx,
+            originTopPx = originTopPx,
+            originRightPx = originRightPx,
+            originBottomPx = originBottomPx,
         )
         host.setPage(targetPage)
         host.invalidate()
@@ -107,11 +129,19 @@ class PlaneSwitchController<P : Any>(private val host: Host<P>) {
         if (current.mode == Mode.CHORD) return
 
         // The new page has a different key under the same finger (123 becomes
-        // ABC / 拼音); a tap with slight jitter must not select it.
+        // ABC / 拼音, or T9 `更多` stays in the same wide slot); a tap with slight
+        // jitter inside slop or remaining on a switch key inside the origin key
+        // bounds must stay PENDING instead of sliding and bouncing back.
         val dx = x - current.downX
         val dy = y - current.downY
         val slop = host.moveSlopPx
-        if (dx * dx + dy * dy < slop * slop) {
+        val insideSlop = dx * dx + dy * dy < slop * slop
+        val rawIndex = if (insideSlop) -1 else host.keyIndexAt(x, y)
+        val stayPendingInOrigin = !insideSlop &&
+            current.containsOrigin(x, y) &&
+            rawIndex >= 0 &&
+            isPageSwitchKeyType(host.keyTypeAt(rawIndex))
+        if (insideSlop || stayPendingInOrigin) {
             val hadTarget = current.targetIndex >= 0
             current.mode = Mode.PENDING
             current.onExcluded = false
@@ -124,7 +154,6 @@ class PlaneSwitchController<P : Any>(private val host: Host<P>) {
         }
 
         current.mode = Mode.SLIDE
-        val rawIndex = host.keyIndexAt(x, y)
         val excluded = rawIndex >= 0 &&
             GesturePolicy.isPlaneSwitchSlideExcluded(host.keyTypeAt(rawIndex))
         current.onExcluded = excluded
@@ -199,5 +228,14 @@ class PlaneSwitchController<P : Any>(private val host: Host<P>) {
         host.clearPreview(current.pointerId)
         if (revert) host.setPage(current.returnPage)
         host.invalidate()
+    }
+
+    private fun isPageSwitchKeyType(type: KeyType): Boolean = when (type) {
+        KeyType.SWITCH_ALPHA,
+        KeyType.SWITCH_NUMBERS,
+        KeyType.SWITCH_SYMBOLS,
+        KeyType.T9_MORE,
+        -> true
+        else -> false
     }
 }

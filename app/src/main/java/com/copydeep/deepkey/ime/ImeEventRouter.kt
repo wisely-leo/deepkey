@@ -128,9 +128,8 @@ internal class ImeEventRouter(
         confirmAuxiliary: Boolean = true,
         chineseCommit: ChineseCommit = ChineseCommit.NONE,
         resetLearning: Boolean = false,
-    ): Boolean {
+    ) {
         val driver = host.activeDriver()
-        val wasComposing = driver.isComposing
         if (exitKaomoji) {
             host.exitKaomojiTransient()
         }
@@ -145,7 +144,6 @@ internal class ImeEventRouter(
         if (resetLearning) {
             host.resetLearning()
         }
-        return wasComposing && !driver.isComposing
     }
 
     fun onClipboardCapsulePaste(text: String) {

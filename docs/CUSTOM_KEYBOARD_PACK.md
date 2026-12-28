@@ -95,13 +95,14 @@ implementation(project(":packs:de-qwerty"))
 
 Implement `com.copydeep.deepkey.keyboard.pack.HostKeyboardPack` in `packs/de-qwerty/src/main/kotlin/com/copydeep/deepkey/packs/deqwerty/DeQwertyPack.kt`:
 
-- Assign a unique `KeyboardPackId("de_qwerty")`, logical `group`, and `KeyboardCapabilities` (`isAsciiSafe`, `supportsAutoCaps`, `usesComposingEngine`, `preferredLanguageTag`, `usesT9Grid`).
+- Assign a unique `KeyboardPackId("de_qwerty")`, logical `group`, and `KeyboardCapabilities` (`isAsciiSafe`, `supportsAutoCaps`, `usesComposingEngine`, `preferredLanguageTag`, plus optional `usesT9Grid` and `supportsPinyinCorrection`).
 - If your pack introduces a new chrome language (e.g. `"de"` or `"ja"`), register a `KeyboardChromeLocale` via `KeyboardStrings.registerLocale("de", ...)` so Return labels, globe menu, Emoji/Clipboard full pages, and clipboard toasts localize automatically without touching `:core-contract` or `:keyboard-host` (unregistered tags fall back to `"en"`).
 - Reuse `:keyboard-host` layout kits (`QwertyGridKit`, `QwertySymbolKit`, `StandardSymbolPresets`, or `FlickGridKit`) to project `List<KeyRect>` in `buildKeyRects(...)` while keeping your pack's letter page, accent table, and page-switching rules inside your module.
+- Optionally override `spaceHintLabel(pageId)` (e.g. `"Deutsch"` on `KeyPageId.LETTERS`) and `spaceHintSpanKeyId(pageId)` (when an adjacent key should visually merge with Space during the Globe-switch hint without altering touch hit-testing).
 - For standard QWERTY layouts, leave `createSurfaceExtension(host) = null` (zero extra rendering/touch overhead).
-- For non-QWERTY layouts needing custom grids, auxiliary strips/panels, or custom popups (like `:packs:zh-t9`), implement `PackSurfaceExtension` (all optional hooks carry no-op defaults, so override only what your pack needs):
+- For non-QWERTY layouts needing custom grids, auxiliary strips/panels, or custom popups (like `:packs:zh-t9`), implement `PackSurfaceExtension`, which composes four optional capability facets (`PackLayoutFacet`, `PackAuxiliaryPanelFacet`, `PackGridGestureFacet`, `PackRenderFacet`) with safe no-op defaults so you override only what your pack needs:
   - Override `onActivated()` / `onDeactivated()` for pack switch lifecycle and `frameOverride` only if your pack alters host frame metrics.
-  - Reuse `host.overlayHost` (`SharedOverlayHost`) for popups so everything shares the single pre-sized transparent `OverlayPopupWindow`.
+  - Reuse `host.overlayHost` (`SharedOverlayHost`) and `host.paints` (`KeyboardPaints`) for popups so everything shares the single pre-sized transparent `OverlayPopupWindow` and shared paint pool.
   - Keep `drawAboveStrip` / `drawBehindKeys` strictly **read-only** (never mutate layouts inside `onDraw`; rebuild in `onMetricsChanged` / `syncAuxiliaryLayouts` / `onStateUpdate` / `onStripItemsChanged`).
   - Communicate pack-private actions via typed `PackCustomEvent` (`host.emitPackCustomEvent(payload)`) and receive visual updates via typed `PackSurfaceState` (`onStateUpdate(payload)`).
 
@@ -112,7 +113,7 @@ Reference implementations:
 
 ### Step 3 — Implement `PackInputDriver`
 
-Implement `com.copydeep.deepkey.core.spi.PackInputDriver` to handle `PackKeyEvent` (`CharTap`, `AccentSelected`, `Delete`, `DeleteRepeatEnded`, `Space`, `Return`, `MoveCursor`, `TrackpadEnded`, `SuggestionSelected`, `CandidateSelected`, `PredictionSelected`, `KaomojiOpen`/`KaomojiSelected`/`KaomojiClosed`, `PageChanged`, `ShiftChanged`, and typed pack-private `Custom(payload: PackCustomEvent)`) as well as the lifecycle hooks `onCommitTransient(...)`, `onConfirmAuxiliaryTransient()`, `onComposingStateChanged(...)`, and `onReset()`.
+Implement `com.copydeep.deepkey.core.spi.PackInputDriver` to handle `PackKeyEvent` (`CharTap`, `AccentSelected`, `Delete`, `DeleteRepeatEnded`, `Space`, `Return`, `MoveCursor`, `TrackpadEnded`, `SuggestionSelected`, `CandidateSelected`, `PredictionSelected`, `KaomojiOpen`/`KaomojiSelected`/`KaomojiClosed`, `PageChanged`, `ShiftChanged`, and typed pack-private `Custom(payload: PackCustomEvent)`) as well as the lifecycle hooks `onCommitTransient(...)`, `onConfirmAuxiliaryTransient()`, `onResetAuxiliaryTransient()`, `onComposingStateChanged(...)`, and `onReset()`.
 
 Keep the driver host interface pure Kotlin so you can unit-test every input rule on the JVM without Android or Robolectric. See [EnInputDriver.kt](../packs/en-qwerty/src/main/kotlin/com/copydeep/deepkey/packs/enqwerty/EnInputDriver.kt) and [ZhQwertyInputDriver.kt](../packs/zh-qwerty/src/main/kotlin/com/copydeep/deepkey/packs/zhqwerty/ZhQwertyInputDriver.kt).
 
@@ -128,7 +129,7 @@ Keep the driver host interface pure Kotlin so you can unit-test every input rule
    )
    ```
 2. Wire your driver into `driversByPackId` in [ImeRuntime.kt](../app/src/main/java/com/copydeep/deepkey/ime/ImeRuntime.kt).
-3. **Selection policy**: DeepKey's stock Settings UI uses `StandardDualLayoutPolicy` (English + 0..1 pack from `GROUP_ZH_CN`) backed by the legacy `chineseLayout` setting. If your fork enables 3+ keyboards simultaneously via Globe-key cycling, pass `MultiSelectLayoutPolicy` (from `:core-contract`) together with multi-pack persistence and an `enabledPacksProvider` to `InputModeManager` (rather than falling back to `PackSelectionMigration.fromLegacy`), and expose the multi-select toggles in Settings.
+3. **Selection policy**: DeepKey uses `MultiSelectLayoutPolicy` (English QWERTY always enabled + any subset of registered Chinese packs cycled in fixed Globe-key order, persisted via `KeyboardSettingsStore.KEY_CHINESE_LAYOUTS`). If your fork introduces additional language groups, supply a custom `enabledPacksProvider` to `InputModeManager` and expose the toggles in Settings (or swap in `StandardDualLayoutPolicy` if you want mutually-exclusive dual layouts).
 
 ### Step 5 — Verify Against Project Guardrails
 
@@ -142,5 +143,5 @@ Verify your pack obeys all DeepKey invariants:
 1. **Strict DAG**: zero imports from sibling `:packs:*` modules or `:app`.
 2. **Offline & privacy**: zero network permissions, honor `isLearningAllowed()` on passwords and incognito fields.
 3. **Read-only `onDraw` & zero hot-path allocations**: cache paths/layouts outside `draw*`; never call `PopupWindow.update()` during active gestures.
-4. **DPI-immune geometry**: derive visual dimensions from `KeyboardMetrics` (`scaleX`/`scaleY`/`appearance.visualPtPx`) rather than raw `dp`/`sp`.
+4. **DPI-immune geometry**: derive visual dimensions from `KeyboardMetrics` (`scaleX`/`scaleY`/`appearance.visualPtPx`) and `AdaptivePolicy.solvePortraitVertical(...)` (for custom portrait vertical frames) rather than raw `dp`/`sp`.
 5. **Golden snapshot**: `KeyboardGeometrySnapshotTest` stays at zero pixel drift for existing layouts.

@@ -95,13 +95,20 @@ class ClipboardFullPage(
         val changed = recentEntries != recent || favoriteEntries != favorites
         recentEntries = recent
         favoriteEntries = favorites
-        if (changed || (recent.isEmpty() && favorites.isEmpty())) {
+        if (changed) {
             painter.clearCaches()
         }
         if (isActive) {
             rebuildLayout(metricsProvider())
-            if (changed) controller.onEntriesChanged() else invalidate()
+            if (changed) {
+                controller.onEntriesChanged(recent, favorites)
+            } else {
+                invalidate()
+            }
         } else {
+            if (!changed && recent.isEmpty() && favorites.isEmpty()) {
+                painter.clearCaches()
+            }
             layout = null
         }
     }

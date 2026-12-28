@@ -38,7 +38,7 @@ if (NOT EXISTS "${BOOST_SRC}/libs/config/include/boost/config.hpp")
     message(FATAL_ERROR "BOOST_SRC must point at an unpacked Boost")
 endif()
 if (NOT RIME_VERSION)
-    message(FATAL_ERROR "RIME_VERSION must be set (e.g. 1.18.0)")
+    message(FATAL_ERROR "RIME_VERSION must be set (e.g. 1.19.0)")
 endif()
 
 # Everything static, nothing installed, no tests or tools.
@@ -125,10 +125,11 @@ target_include_directories(deepkey_opencc
 target_compile_definitions(deepkey_opencc PUBLIC Opencc_BUILT_AS_STATIC)
 target_link_libraries(deepkey_opencc PUBLIC marisa PRIVATE dl)
 
-# librime itself: core, dict, gears and levers, no plugins, no logging (spdlog). Object
-# files rather than an archive, because each module registers itself from a
-# static initialiser that nothing references, and the linker drops archive
-# members nothing references.
+# librime itself: core, dict, gears and levers, no plugins, logging compiled out
+# (RIME_ENABLE_LOGGING left undefined in build_config.h). Object files rather
+# than an archive, because each module registers itself from a static
+# initialiser that nothing references, and the linker drops archive members
+# nothing references.
 # Match librime/src/CMakeLists.txt: rime_api_impl.cc is #included by the two
 # API flavor files rather than compiled as its own translation unit.
 file(GLOB RIME_SOURCES
@@ -148,15 +149,14 @@ file(WRITE "${RIME_GEN}/rime/build_config.h"
 add_library(deepkey_rime_obj OBJECT ${RIME_SOURCES})
 target_include_directories(deepkey_rime_obj PUBLIC
     "${RIME_GEN}" "${RIME_SRC}/src" "${RIME_SRC}/include")
-# librime 1.18.0's no_logging.h omits <rime_api.h>, leaving RIME_DLL undefined
-# in internal headers when RIME_ENABLE_LOGGING is off.
+# Static build: keep RIME_DLL empty and omit external module registrations.
 target_compile_definitions(deepkey_rime_obj PUBLIC
     RIME_VERSION="${RIME_VERSION}" RIME_EXTRA_MODULES= RIME_DLL= YAML_CPP_STATIC_DEFINE)
 target_compile_options(deepkey_rime_obj PRIVATE -Wno-deprecated-declarations)
 target_link_libraries(deepkey_rime_obj PUBLIC deepkey_boost yaml-cpp leveldb marisa deepkey_opencc)
 
 add_library(deepkey_rime SHARED rime_jni.cc rime_bridge.cc $<TARGET_OBJECTS:deepkey_rime_obj>)
-target_link_libraries(deepkey_rime PRIVATE deepkey_rime_obj log)
+target_link_libraries(deepkey_rime PRIVATE deepkey_rime_obj)
 target_link_options(deepkey_rime PRIVATE
     -Os
     -flto=thin

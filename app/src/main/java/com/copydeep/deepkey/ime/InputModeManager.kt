@@ -6,7 +6,8 @@ import com.copydeep.deepkey.core.model.KeyboardPackId
 import com.copydeep.deepkey.core.model.KeyboardPackRegistry
 import com.copydeep.deepkey.core.model.KeyboardSelectionConfig
 import com.copydeep.deepkey.core.model.KeyboardSelectionPolicy
-import com.copydeep.deepkey.core.model.StandardDualLayoutPolicy
+import com.copydeep.deepkey.core.model.MultiSelectLayoutPolicy
+import com.copydeep.deepkey.core.spi.MainScheduler
 import com.copydeep.deepkey.keyboard.style.KeyboardSettings
 
 /**
@@ -23,15 +24,17 @@ internal class InputModeManager internal constructor(
     private val saveActivePackId: (KeyboardPackId) -> Unit,
     private val host: Host,
     private val registry: KeyboardPackRegistry = DefaultKeyboardPacks.coreRegistry,
-    private val policy: KeyboardSelectionPolicy = StandardDualLayoutPolicy,
+    private val policy: KeyboardSelectionPolicy = MultiSelectLayoutPolicy,
     private val enabledPacksProvider: ((KeyboardSettings) -> List<KeyboardPackId>)? = null,
+    private val settingsScheduler: MainScheduler? = null,
 ) {
     constructor(
         settingsStore: KeyboardSettingsStore,
         inputModeStore: InputModeStore,
         host: Host,
         registry: KeyboardPackRegistry = DefaultKeyboardPacks.coreRegistry,
-        policy: KeyboardSelectionPolicy = StandardDualLayoutPolicy,
+        policy: KeyboardSelectionPolicy = MultiSelectLayoutPolicy,
+        settingsScheduler: MainScheduler? = null,
     ) : this(
         loadSettings = settingsStore::load,
         registerSettingsListener = settingsStore::registerListener,
@@ -41,15 +44,20 @@ internal class InputModeManager internal constructor(
         host = host,
         registry = registry,
         policy = policy,
+        settingsScheduler = settingsScheduler,
     )
 
     interface Host {
         fun currentEditorContext(): EditorContext?
-        fun applySettingsToView(settings: KeyboardSettings)
+        fun applySettingsToView(settings: KeyboardSettings, commitTransient: Boolean = true)
         fun onChineseEnabledTurnedOn()
         fun onPackResolvedSilently(packId: KeyboardPackId)
-        fun onBeforePackSwitch()
-        fun onAfterPackSwitch(packId: KeyboardPackId, refreshSuggestions: Boolean = true)
+        fun onBeforePackSwitch(commitTransient: Boolean = true)
+        fun onAfterPackSwitch(
+            packId: KeyboardPackId,
+            refreshSuggestions: Boolean = true,
+            showSpaceHint: Boolean = false,
+        )
     }
 
     var currentSettings: KeyboardSettings = KeyboardSettings.Default
@@ -77,10 +85,23 @@ internal class InputModeManager internal constructor(
     private var softOverrideFieldKey: EditorFieldKey? = null
 
     private var initializedFromStore = false
+    private var settingsSyncPending = false
+
+    private val applyPendingSettings = Runnable {
+        settingsSyncPending = false
+        applySettings(loadSettings())
+    }
 
     private val settingsListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (KeyboardSettingsStore.isSettingsKey(key)) {
+            if (!KeyboardSettingsStore.isSettingsKey(key)) return@OnSharedPreferenceChangeListener
+            val scheduler = settingsScheduler
+            if (scheduler != null) {
+                if (!settingsSyncPending) {
+                    settingsSyncPending = true
+                    scheduler.post(applyPendingSettings)
+                }
+            } else {
                 applySettings(loadSettings())
             }
         }
@@ -90,15 +111,24 @@ internal class InputModeManager internal constructor(
     }
 
     fun unregister() {
+        cancelPendingSettingsSync()
         unregisterSettingsListener(settingsListener)
     }
 
     fun syncFromStore(persistResolved: Boolean, refreshView: Boolean) {
+        cancelPendingSettingsSync()
         syncSettingsAndMode(
             newSettings = loadSettings(),
             persistResolved = persistResolved,
             refreshView = refreshView,
         )
+    }
+
+    private fun cancelPendingSettingsSync() {
+        if (settingsSyncPending) {
+            settingsScheduler?.removeCallbacks(applyPendingSettings)
+            settingsSyncPending = false
+        }
     }
 
     /**
@@ -109,6 +139,7 @@ internal class InputModeManager internal constructor(
      * [Host.currentEditorContext] is already known.
      */
     fun syncForViewCreation() {
+        cancelPendingSettingsSync()
         val fallbackSafeId = registry.fallbackSafePackId()
         if (!initializedFromStore) {
             syncFromStore(persistResolved = true, refreshView = false)
@@ -188,7 +219,12 @@ internal class InputModeManager internal constructor(
             null
         }
         packBeforeFallback = null
-        switchActivePack(nextPack, persist = true, refreshSuggestions = true)
+        switchActivePack(
+            nextPack,
+            persist = true,
+            refreshSuggestions = true,
+            showSpaceHint = true,
+        )
     }
 
     /**
@@ -213,10 +249,11 @@ internal class InputModeManager internal constructor(
         profile: EditorFieldProfile,
         fieldKey: EditorFieldKey,
     ) {
+        cancelPendingSettingsSync()
         val previousPack = activePackId
         val newSettings = loadSettings()
         currentSettings = newSettings
-        host.applySettingsToView(newSettings)
+        host.applySettingsToView(newSettings, commitTransient = false)
 
         val enabled = normalizedEnabledPacks(newSettings)
         val fallbackSafeId = registry.fallbackSafePackId()
@@ -252,7 +289,12 @@ internal class InputModeManager internal constructor(
         }
 
         if (targetPack != previousPack) {
-            switchActivePack(targetPack, persist = false, refreshSuggestions = false)
+            switchActivePack(
+                targetPack,
+                persist = false,
+                refreshSuggestions = false,
+                commitTransient = false,
+            )
         } else {
             selection = KeyboardSelectionConfig(enabled, targetPack)
             if (capabilitiesOf(targetPack).usesComposingEngine) {
@@ -262,6 +304,7 @@ internal class InputModeManager internal constructor(
     }
 
     private fun applySettings(newSettings: KeyboardSettings) {
+        if (newSettings == currentSettings) return
         val chineseTurnedOn = !currentSettings.chineseEnabled && newSettings.chineseEnabled
         syncSettingsAndMode(newSettings, persistResolved = true, refreshView = true)
         if (chineseTurnedOn) {
@@ -283,10 +326,46 @@ internal class InputModeManager internal constructor(
         if (!refreshView) initializedFromStore = true
         val resolved = resolvePackForEnabled(basePack, enabled)
         if (refreshView) {
-            reconcileFallbackPack(enabled, persist = persistResolved)
+            val fallbackSafeId = registry.fallbackSafePackId()
+            val context = host.currentEditorContext()
+            val hadFallback = reconcileFallbackPack(enabled, persist = persistResolved)
+            var targetPack = resolved
+            var persistTarget = persistResolved
+            if (hadFallback) {
+                val restore = packBeforeFallback
+                if (restore != null && context != null) {
+                    val fallback = fallbackForPack(context.profile, restore)
+                    val stillNeedsFallback = fallback == EditorFieldProfile.EnglishFallback.HARD ||
+                        (fallback == EditorFieldProfile.EnglishFallback.SOFT &&
+                            softOverrideFieldKey != context.fieldKey)
+                    if (!stillNeedsFallback) {
+                        packBeforeFallback = null
+                        targetPack = restore
+                        persistTarget = false
+                    }
+                }
+            } else if (context != null) {
+                val fallback = fallbackForPack(context.profile, resolved)
+                val shouldFallback = fallback == EditorFieldProfile.EnglishFallback.HARD ||
+                    (fallback == EditorFieldProfile.EnglishFallback.SOFT &&
+                        softOverrideFieldKey != context.fieldKey)
+                if (shouldFallback) {
+                    if (fallback == EditorFieldProfile.EnglishFallback.HARD &&
+                        softOverrideFieldKey == context.fieldKey
+                    ) {
+                        softOverrideFieldKey = null
+                    }
+                    if (persistResolved && resolved != basePack) {
+                        persistPack(resolved)
+                    }
+                    packBeforeFallback = resolved
+                    targetPack = fallbackSafeId
+                    persistTarget = false
+                }
+            }
             selection = KeyboardSelectionConfig(enabled, activePackId)
-            if (resolved != activePackId) {
-                switchActivePack(resolved, persist = true, refreshSuggestions = true)
+            if (targetPack != activePackId) {
+                switchActivePack(targetPack, persist = persistTarget, refreshSuggestions = true)
             }
         } else {
             selection = KeyboardSelectionConfig(enabled, resolved)
@@ -313,9 +392,9 @@ internal class InputModeManager internal constructor(
 
     private fun normalizedEnabledPacks(settings: KeyboardSettings): List<KeyboardPackId> {
         val provider = enabledPacksProvider
-            ?: return PackSelectionMigration.fromLegacy(
-                chineseLayout = settings.chineseLayout,
-                activePackId = KeyboardPackId.EN_QWERTY,
+            ?: return PackSelectionMigration.fromChineseLayouts(
+                chineseLayouts = settings.chineseLayouts,
+                activePackId = registry.fallbackSafePackId(),
                 registry = registry,
                 policy = policy,
             ).enabledPackIds
@@ -364,12 +443,18 @@ internal class InputModeManager internal constructor(
         next: KeyboardPackId,
         persist: Boolean = true,
         refreshSuggestions: Boolean = true,
+        commitTransient: Boolean = true,
+        showSpaceHint: Boolean = false,
     ) {
-        host.onBeforePackSwitch()
+        host.onBeforePackSwitch(commitTransient = commitTransient)
         selection = selection.copy(activePackId = next)
         if (persist) {
             persistPack(next)
         }
-        host.onAfterPackSwitch(activePackId, refreshSuggestions)
+        host.onAfterPackSwitch(
+            packId = activePackId,
+            refreshSuggestions = refreshSuggestions,
+            showSpaceHint = showSpaceHint,
+        )
     }
 }

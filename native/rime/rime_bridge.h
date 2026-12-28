@@ -16,7 +16,7 @@ struct Paths {
 };
 
 // Maximum leading candidates populated with spelling comments by GetMenu().
-constexpr size_t kMaxMenuComments = 8;
+constexpr size_t kMaxMenuComments = 2;
 
 // The candidates of the segment being composed. Offsets are in bytes of the
 // UTF-8 input: [start] is where the segment begins (the input before it is

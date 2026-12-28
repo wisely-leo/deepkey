@@ -33,6 +33,18 @@ internal object PinyinSyllableAnalyzer {
     }
 
     private const val MAX_SYLLABLE_LENGTH = T9SyllableTable.MAX_SYLLABLE_LENGTH
+    private const val ALPHABET = 26
+
+    const val FLAG_STANDARD: Int = 1
+    const val FLAG_FUZZY: Int = 2
+    const val FLAG_EXACT_PREFIX: Int = 4
+    const val FLAG_FUZZY_PREFIX: Int = 8
+
+    /** Compact 26-way flat ASCII Trie built once from standard + fuzzy syllables. */
+    private class SyllableTrie(
+        val children: ShortArray,
+        val flags: ByteArray,
+    )
 
     private val NON_ASCII_ANALYSIS = Analysis(
         isAsciiLowercase = false,
@@ -82,14 +94,98 @@ internal object PinyinSyllableAnalyzer {
         buildPrefixSet(FUZZY_SYLLABLES)
     }
 
+    private val trie: SyllableTrie by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        buildTrie()
+    }
+
     fun syllables(fuzzyPinyin: Boolean): Set<String> =
         if (fuzzyPinyin) FUZZY_SYLLABLES else STANDARD_SYLLABLES
 
     fun prefixes(fuzzyPinyin: Boolean): Set<String> =
         if (fuzzyPinyin) FUZZY_PREFIXES else EXACT_PREFIXES
 
+    /** Advances from [node] by lowercase ASCII [ch], returning `-1` when no edge exists. */
+    fun trieStep(node: Int, ch: Char): Int {
+        val idx = ch - 'a'
+        if (idx !in 0 until ALPHABET) return -1
+        return trie.children[node * ALPHABET + idx].toInt()
+    }
+
+    /** Returns the bitmask of `FLAG_*` bits for a valid trie [node]. */
+    fun trieFlags(node: Int): Int = trie.flags[node].toInt()
+
+    /** True when `s[start until end]` is a canonical Mandarin syllable. */
+    fun isStandardSlice(s: String, start: Int, end: Int): Boolean {
+        val len = end - start
+        if (len <= 0 || len > MAX_SYLLABLE_LENGTH) return false
+        val children = trie.children
+        var node = 0
+        for (i in start until end) {
+            val idx = s[i] - 'a'
+            if (idx !in 0 until ALPHABET) return false
+            node = children[node * ALPHABET + idx].toInt()
+            if (node < 0) return false
+        }
+        return (trie.flags[node].toInt() and FLAG_STANDARD) != 0
+    }
+
+    /** True when `chars[start until end]` is a canonical Mandarin syllable. */
+    fun isStandardChars(chars: CharArray, start: Int, end: Int): Boolean {
+        val len = end - start
+        if (len <= 0 || len > MAX_SYLLABLE_LENGTH) return false
+        val children = trie.children
+        var node = 0
+        for (i in start until end) {
+            val idx = chars[i] - 'a'
+            if (idx !in 0 until ALPHABET) return false
+            node = children[node * ALPHABET + idx].toInt()
+            if (node < 0) return false
+        }
+        return (trie.flags[node].toInt() and FLAG_STANDARD) != 0
+    }
+
+    /**
+     * True when `s[rawStart until rawEnd]` with the single character at
+     * [deletedRawPos] skipped is a canonical Mandarin syllable.
+     */
+    fun isStandardWithDeletedChar(
+        s: String,
+        rawStart: Int,
+        rawEnd: Int,
+        deletedRawPos: Int,
+    ): Boolean {
+        val children = trie.children
+        var node = 0
+        var count = 0
+        for (i in rawStart until rawEnd) {
+            if (i == deletedRawPos) continue
+            val idx = s[i] - 'a'
+            if (idx !in 0 until ALPHABET) return false
+            node = children[node * ALPHABET + idx].toInt()
+            if (node < 0) return false
+            count++
+        }
+        return count > 0 && (trie.flags[node].toInt() and FLAG_STANDARD) != 0
+    }
+
+    /** True when `s[start until end]` is a valid syllable prefix under [fuzzyPinyin]. */
+    fun isPrefixSlice(s: String, start: Int, end: Int, fuzzyPinyin: Boolean): Boolean {
+        val len = end - start
+        if (len <= 0 || len > MAX_SYLLABLE_LENGTH) return false
+        val children = trie.children
+        var node = 0
+        for (i in start until end) {
+            val idx = s[i] - 'a'
+            if (idx !in 0 until ALPHABET) return false
+            node = children[node * ALPHABET + idx].toInt()
+            if (node < 0) return false
+        }
+        val mask = if (fuzzyPinyin) FLAG_FUZZY_PREFIX else FLAG_EXACT_PREFIX
+        return (trie.flags[node].toInt() and mask) != 0
+    }
+
     /** True when [raw] is a single canonical Mandarin syllable (including `jqxy` `v` aliases). */
-    fun isStandardSyllable(raw: String): Boolean = raw in STANDARD_SYLLABLES
+    fun isStandardSyllable(raw: String): Boolean = isStandardSlice(raw, 0, raw.length)
 
     /** Classifies [raw] in one pass against the active Rime syllable vocabulary. */
     fun analyze(
@@ -110,14 +206,15 @@ internal object PinyinSyllableAnalyzer {
         val isValidPinyin = if (canonicalCount != Int.MAX_VALUE) {
             true
         } else if (fuzzyPinyin) {
-            isValidFullOrInProgress(raw, FUZZY_SYLLABLES, FUZZY_PREFIXES)
+            isValidFullOrInProgressTrie(raw, fuzzyPinyin = true)
         } else {
             false
         }
+        val pureAbbrev = if (isValidPinyin && len > 3) false else isPureAbbrev(raw)
         return Analysis(
             isAsciiLowercase = true,
             isValidPinyin = isValidPinyin,
-            isPureAbbrev = isPureAbbrev(raw),
+            isPureAbbrev = pureAbbrev,
             hasVowel = hasVowel,
             canonicalSyllableCount = canonicalCount,
         )
@@ -134,27 +231,30 @@ internal object PinyinSyllableAnalyzer {
         for (i in 0 until n) {
             if (raw[i] !in 'a'..'z') return Int.MAX_VALUE
         }
+        val t = trie
+        val children = t.children
+        val flags = t.flags
         val dp = IntArray(n + 1) { Int.MAX_VALUE }
         dp[0] = 0
+        var best = Int.MAX_VALUE
         for (i in 0 until n) {
             val cur = dp[i]
             if (cur == Int.MAX_VALUE) continue
             val maxEnd = (i + MAX_SYLLABLE_LENGTH).coerceAtMost(n)
+            var node = 0
             for (end in i + 1..maxEnd) {
-                if (raw.substring(i, end) in STANDARD_SYLLABLES && cur + 1 < dp[end]) {
+                node = children[node * ALPHABET + (raw[end - 1] - 'a')].toInt()
+                if (node < 0) break
+                val f = flags[node].toInt()
+                if ((f and FLAG_STANDARD) != 0 && cur + 1 < dp[end]) {
                     dp[end] = cur + 1
+                }
+                if (end == n && (f and FLAG_EXACT_PREFIX) != 0 && cur + 1 < best) {
+                    best = cur + 1
                 }
             }
         }
-        var best = dp[n]
-        val minTailStart = (n - MAX_SYLLABLE_LENGTH).coerceAtLeast(0)
-        for (i in minTailStart until n) {
-            val cur = dp[i]
-            if (cur != Int.MAX_VALUE && cur + 1 < best && raw.substring(i, n) in EXACT_PREFIXES) {
-                best = cur + 1
-            }
-        }
-        return best
+        return if (dp[n] < best) dp[n] else best
     }
 
     /**
@@ -171,14 +271,20 @@ internal object PinyinSyllableAnalyzer {
         for (i in 0 until n) {
             if (raw[i] !in 'a'..'z') return false
         }
-        val validSyllables = syllables(fuzzyPinyin)
+        val t = trie
+        val children = t.children
+        val flags = t.flags
+        val sylMask = if (fuzzyPinyin) FLAG_FUZZY else FLAG_STANDARD
         val dp = BooleanArray(n + 1)
         dp[0] = true
         for (i in 0 until n) {
             if (!dp[i]) continue
             val maxEnd = (i + MAX_SYLLABLE_LENGTH).coerceAtMost(n)
+            var node = 0
             for (end in i + 1..maxEnd) {
-                if (raw.substring(i, end) in validSyllables) {
+                node = children[node * ALPHABET + (raw[end - 1] - 'a')].toInt()
+                if (node < 0) break
+                if ((flags[node].toInt() and sylMask) != 0) {
                     dp[end] = true
                 }
             }
@@ -196,6 +302,12 @@ internal object PinyinSyllableAnalyzer {
         validSyllables: Set<String> = FUZZY_SYLLABLES,
         validPrefixes: Set<String> = FUZZY_PREFIXES,
     ): Boolean {
+        if (validSyllables === FUZZY_SYLLABLES && validPrefixes === FUZZY_PREFIXES) {
+            return isValidFullOrInProgressTrie(s, fuzzyPinyin = true)
+        }
+        if (validSyllables === STANDARD_SYLLABLES && validPrefixes === EXACT_PREFIXES) {
+            return isValidFullOrInProgressTrie(s, fuzzyPinyin = false)
+        }
         val n = s.length
         val dp = BooleanArray(n + 1)
         dp[0] = true
@@ -215,6 +327,36 @@ internal object PinyinSyllableAnalyzer {
         return dp[n]
     }
 
+    private fun isValidFullOrInProgressTrie(s: String, fuzzyPinyin: Boolean): Boolean {
+        val n = s.length
+        val t = trie
+        val children = t.children
+        val flags = t.flags
+        val sylMask = if (fuzzyPinyin) FLAG_FUZZY else FLAG_STANDARD
+        val preMask = if (fuzzyPinyin) FLAG_FUZZY_PREFIX else FLAG_EXACT_PREFIX
+        val dp = BooleanArray(n + 1)
+        dp[0] = true
+        for (i in 0 until n) {
+            if (!dp[i]) continue
+            val maxEnd = (i + MAX_SYLLABLE_LENGTH).coerceAtMost(n)
+            var node = 0
+            for (end in i + 1..maxEnd) {
+                val idx = s[end - 1] - 'a'
+                if (idx !in 0 until ALPHABET) break
+                node = children[node * ALPHABET + idx].toInt()
+                if (node < 0) break
+                val f = flags[node].toInt()
+                if ((f and sylMask) != 0) {
+                    dp[end] = true
+                }
+                if (end == n && (f and preMask) != 0) {
+                    return true
+                }
+            }
+        }
+        return dp[n]
+    }
+
     /**
      * True when every letter is a valid initial (no `i`/`u`/`v`) and the string
      * contains no multi-character canonical Mandarin syllable — typical of
@@ -226,13 +368,70 @@ internal object PinyinSyllableAnalyzer {
             val c = s[i]
             if (c == 'i' || c == 'u' || c == 'v') return false
         }
+        val t = trie
+        val children = t.children
+        val flags = t.flags
         for (i in 0 until n) {
             val maxEnd = (i + MAX_SYLLABLE_LENGTH).coerceAtMost(n)
-            for (end in i + 2..maxEnd) {
-                if (s.substring(i, end) in STANDARD_SYLLABLES) return false
+            var node = 0
+            for (end in i + 1..maxEnd) {
+                val idx = s[end - 1] - 'a'
+                if (idx !in 0 until ALPHABET) break
+                node = children[node * ALPHABET + idx].toInt()
+                if (node < 0) break
+                if (end - i >= 2 && (flags[node].toInt() and FLAG_STANDARD) != 0) return false
             }
         }
         return true
+    }
+
+    private fun buildTrie(): SyllableTrie {
+        // Upper bound on nodes across ~500 short pinyin syllables is < 1,200.
+        var capacity = 1280
+        var children = ShortArray(capacity * ALPHABET) { -1 }
+        var flags = ByteArray(capacity)
+        var nodeCount = 1
+
+        fun ensureCapacity(needed: Int) {
+            if (needed <= capacity) return
+            val nextCap = capacity * 2
+            val nextChildren = ShortArray(nextCap * ALPHABET) { -1 }
+            children.copyInto(nextChildren)
+            val nextFlags = ByteArray(nextCap)
+            flags.copyInto(nextFlags)
+            children = nextChildren
+            flags = nextFlags
+            capacity = nextCap
+        }
+
+        fun insert(syl: String, endFlag: Int, prefixFlag: Int) {
+            var node = 0
+            for (i in 0 until syl.length) {
+                val idx = syl[i] - 'a'
+                if (idx !in 0 until ALPHABET) return
+                val edge = node * ALPHABET + idx
+                var next = children[edge].toInt()
+                if (next < 0) {
+                    ensureCapacity(nodeCount + 1)
+                    next = nodeCount++
+                    children[edge] = next.toShort()
+                }
+                node = next
+                flags[node] = (flags[node].toInt() or prefixFlag).toByte()
+            }
+            flags[node] = (flags[node].toInt() or endFlag).toByte()
+        }
+
+        for (syl in STANDARD_SYLLABLES) {
+            insert(syl, FLAG_STANDARD, FLAG_EXACT_PREFIX)
+        }
+        for (syl in FUZZY_SYLLABLES) {
+            insert(syl, FLAG_FUZZY, FLAG_FUZZY_PREFIX)
+        }
+        return SyllableTrie(
+            children = children.copyOf(nodeCount * ALPHABET),
+            flags = flags.copyOf(nodeCount),
+        )
     }
 
     private fun buildPrefixSet(syllables: Set<String>): Set<String> = buildSet(syllables.size * 2) {

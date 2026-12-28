@@ -21,14 +21,24 @@ import com.copydeep.deepkey.keyboard.pack.HostPageBuildContext
 import com.copydeep.deepkey.keyboard.pack.PackSurfaceExtension
 import com.copydeep.deepkey.keyboard.pack.PackSurfaceHost
 import com.copydeep.deepkey.keyboard.style.KeyboardEnvironment
+import com.copydeep.deepkey.keyboard.style.LayoutSpec
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Self-contained Simplified Chinese 9-key (T9) keyboard pack owning its 3 grid
  * pages (`LETTERS`, `NUMBERS`, `NUMBERS_MORE`), 2 symbol pages
  * (`SYMBOLS_PRIMARY`, `SYMBOLS_SECONDARY`, reusing `:keyboard-host`'s
- * [QwertySymbolKit] with ASCII numeric-field fallback), and [ZhT9Surface].
+ * [QwertySymbolKit]), and [ZhT9Surface].
  */
 object ZhT9Pack : HostKeyboardPack {
+
+    private data class SymbolRowsCacheKey(
+        val secondary: Boolean,
+        val layout: LayoutSpec,
+        val composing: Boolean,
+    )
+
+    private val symbolRowsCache = ConcurrentHashMap<SymbolRowsCacheKey, List<List<KeySpec>>>()
 
     override val id: KeyboardPackId = KeyboardPackId.ZH_T9
     override val group: String = KeyboardPackDescriptor.GROUP_ZH_CN
@@ -56,35 +66,25 @@ object ZhT9Pack : HostKeyboardPack {
         if (fieldConfig.initialPlane == Plane.NUMBERS) KeyPageId.NUMBERS else KeyPageId.LETTERS
 
     override fun resolvePageSwitch(current: KeyPageId, request: PageSwitchRequest): KeyPageId? =
-        resolvePageSwitch(current, request, chineseInputAllowed = true)
-
-    override fun resolvePageSwitch(
-        current: KeyPageId,
-        request: PageSwitchRequest,
-        chineseInputAllowed: Boolean,
-    ): KeyPageId? = when (request) {
-        PageSwitchRequest.ToNumbers -> if (current == KeyPageId.SYMBOLS_SECONDARY) {
-            KeyPageId.SYMBOLS_PRIMARY
-        } else {
-            KeyPageId.NUMBERS
+        when (request) {
+            PageSwitchRequest.ToNumbers -> if (current == KeyPageId.SYMBOLS_SECONDARY) {
+                KeyPageId.SYMBOLS_PRIMARY
+            } else {
+                KeyPageId.NUMBERS
+            }
+            PageSwitchRequest.ToSymbols -> if (current == KeyPageId.SYMBOLS_PRIMARY) {
+                KeyPageId.SYMBOLS_SECONDARY
+            } else {
+                KeyPageId.SYMBOLS_PRIMARY
+            }
+            PageSwitchRequest.ToLetters -> KeyPageId.LETTERS
+            PageSwitchRequest.ToggleMore -> if (current == KeyPageId.NUMBERS_MORE) {
+                KeyPageId.NUMBERS
+            } else {
+                KeyPageId.NUMBERS_MORE
+            }
+            is PageSwitchRequest.Explicit -> request.target.takeIf { it in pages }
         }
-        PageSwitchRequest.ToSymbols -> if (current == KeyPageId.SYMBOLS_PRIMARY) {
-            KeyPageId.SYMBOLS_SECONDARY
-        } else {
-            KeyPageId.SYMBOLS_PRIMARY
-        }
-        PageSwitchRequest.ToLetters -> when {
-            chineseInputAllowed -> KeyPageId.LETTERS
-            isSymbolOrNumberPage(current) -> KeyPageId.NUMBERS
-            else -> null
-        }
-        PageSwitchRequest.ToggleMore -> if (current == KeyPageId.NUMBERS_MORE) {
-            KeyPageId.NUMBERS
-        } else {
-            KeyPageId.NUMBERS_MORE
-        }
-        is PageSwitchRequest.Explicit -> request.target.takeIf { it in pages }
-    }
 
     override fun createSurfaceExtension(host: PackSurfaceHost): PackSurfaceExtension =
         ZhT9Surface(host)
@@ -128,36 +128,42 @@ object ZhT9Pack : HostKeyboardPack {
             context.metrics.keyAreaTopPx
         }
 
-        val layout = context.metrics.layout
-        val secondary = pageId == KeyPageId.SYMBOLS_SECONDARY
-        val rows = if (!context.chineseInputAllowed) {
-            // Non-Chinese numeric/phone/datetime fields use ASCII half-width symbol tables.
-            if (secondary) {
-                QwertySymbolKit.asciiSymbolRows(layout, accentLookup = StandardSymbolAccents::asciiForBase)
-            } else {
-                QwertySymbolKit.asciiNumberRows(layout, accentLookup = StandardSymbolAccents::asciiForBase)
-            }
-        } else {
-            if (secondary) {
-                QwertySymbolKit.chineseSymbolRows(layout, accentLookup = StandardSymbolAccents::chineseForBase)
-            } else {
-                QwertySymbolKit.chineseNumberRows(layout, accentLookup = StandardSymbolAccents::chineseForBase)
-            }
-        }
+        val rows = cachedSymbolRows(
+            secondary = pageId == KeyPageId.SYMBOLS_SECONDARY,
+            layout = context.metrics.layout,
+            composing = context.composing,
+        )
 
         return QwertyGridKit.projectKeys(
             rows = rows,
             metrics = context.metrics,
             keyAreaTopPx = keyAreaTop,
-        ) { key ->
-            when {
-                context.composing && key.type == KeyType.SPACE ->
-                    key.copy(label = KeyboardStrings.SELECT_ZH)
-                !context.chineseInputAllowed && key.type == KeyType.SWITCH_ALPHA ->
-                    key.copy(label = KeyboardStrings.NUMBERS)
-                !context.chineseInputAllowed && key.type == KeyType.SPACE ->
-                    key.copy(label = KeyboardStrings.SPACE_ZH)
-                else -> key
+        )
+    }
+
+    private fun cachedSymbolRows(
+        secondary: Boolean,
+        layout: LayoutSpec,
+        composing: Boolean,
+    ): List<List<KeySpec>> = symbolRowsCache.getOrPut(
+        SymbolRowsCacheKey(secondary, layout, composing),
+    ) {
+        val base = if (secondary) {
+            QwertySymbolKit.chineseSymbolRows(layout, accentLookup = StandardSymbolAccents::chineseForBase)
+        } else {
+            QwertySymbolKit.chineseNumberRows(layout, accentLookup = StandardSymbolAccents::chineseForBase)
+        }
+        if (!composing) {
+            base
+        } else {
+            base.map { row ->
+                row.map { key ->
+                    if (key.type == KeyType.SPACE) {
+                        key.copy(label = KeyboardStrings.SELECT_ZH)
+                    } else {
+                        key
+                    }
+                }
             }
         }
     }
@@ -174,15 +180,12 @@ object ZhT9Pack : HostKeyboardPack {
     override fun showsIdlePredictions(pageId: KeyPageId): Boolean =
         T9PageIds.isGridPage(pageId)
 
-    override fun returnPageId(chineseInputAllowed: Boolean): KeyPageId =
-        if (chineseInputAllowed) KeyPageId.LETTERS else KeyPageId.NUMBERS
-
     override fun shouldCharJumpBack(
         pageId: KeyPageId,
         baseKey: String,
         chineseInputAllowed: Boolean,
     ): Boolean = isSymbolOrNumberPage(pageId) &&
-        StandardSymbolJumpRules.charReturnsToLetters(chinese = chineseInputAllowed, baseKey = baseKey)
+        StandardSymbolJumpRules.charReturnsToLetters(chinese = true, baseKey = baseKey)
 
     override fun shouldSpaceJumpBack(
         pageId: KeyPageId,
@@ -190,5 +193,11 @@ object ZhT9Pack : HostKeyboardPack {
         chineseInputAllowed: Boolean,
     ): Boolean = !composing &&
         isSymbolOrNumberPage(pageId) &&
-        StandardSymbolJumpRules.spaceReturnsToLetters(chinese = chineseInputAllowed)
+        StandardSymbolJumpRules.spaceReturnsToLetters(chinese = true)
+
+    override fun spaceHintLabel(pageId: KeyPageId): String? =
+        if (pageId == KeyPageId.LETTERS) KeyboardStrings.SPACE_HINT_ZH_CN else null
+
+    override fun spaceHintSpanKeyId(pageId: KeyPageId): String? =
+        if (pageId == KeyPageId.LETTERS) T9Layout.KEY_ID_SELECT_PINYIN else null
 }

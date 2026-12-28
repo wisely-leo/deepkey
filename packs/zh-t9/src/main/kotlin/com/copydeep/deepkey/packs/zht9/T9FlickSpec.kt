@@ -1,7 +1,6 @@
 package com.copydeep.deepkey.packs.zht9
 
 import com.copydeep.deepkey.core.model.KeyType
-import com.copydeep.deepkey.core.model.T9PunctuationSpecs
 import com.copydeep.deepkey.keyboard.kit.FlickDirection
 import com.copydeep.deepkey.keyboard.kit.FlickGridSpec
 import com.copydeep.deepkey.keyboard.kit.FlickOption
@@ -22,13 +21,14 @@ typealias T9KeyDirections = GridKeyDirections
  */
 object T9FlickSpec : FlickGridSpec {
 
-    const val KEY_PUNCT_ZH = T9PunctuationSpecs.KEY_PUNCT_ZH
-    const val KEY_PUNCT_NUM = T9PunctuationSpecs.KEY_PUNCT_NUM
+    const val KEY_PUNCT_ZH = "t9:punct_zh"
+    const val KEY_PUNCT_NUM = "t9:punct_num"
+    const val DEFAULT_CYCLE_TIMEOUT_MS = 850L
 
     fun letterKeyId(digit: Int): String = "t9:letter:$digit"
 
-    val ZH_PUNCT_CYCLE: List<String> = T9PunctuationSpecs.ZH_PUNCT_CYCLE
-    val NUM_PUNCT_CYCLE: List<String> = T9PunctuationSpecs.NUM_PUNCT_CYCLE
+    val ZH_PUNCT_CYCLE: List<String> = listOf("，", "。", "？", "！")
+    val NUM_PUNCT_CYCLE: List<String> = listOf(".", ",", ":")
 
     private fun letter3(a: Char, b: Char, c: Char) = T9KeyDirections(
         left = letterOption(a),

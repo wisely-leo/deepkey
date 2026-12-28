@@ -10,7 +10,8 @@ package com.copydeep.deepkey.keyboard.theme
  * measured on iPhone 16 Pro Max 440 x 956 pt @3x, landscape content block
  * 715 pt @3x). Resolving against a single per-orientation `visualPtPx` keeps
  * portrait and landscape visually consistent and eliminates mixed-unit drift:
- *  - Portrait: `visualPtPx = scaleY` (1272 / 440 = 2.891 px/pt on OnePlus Ace 6).
+ *  - Portrait: `visualPtPx = VerticalMetrics.visualPtPx` (DPI-immune base key height / 45pt,
+ *    decoupled from user key-height scaling; 1272 / 440 = 2.891 px/pt on OnePlus Ace 6).
  *  - Landscape: `visualPtPx = iosPtToPx * heightCapFactor` (2144.8 / 715 = 3.000 px/pt).
  */
 data class KeyCapSpec(

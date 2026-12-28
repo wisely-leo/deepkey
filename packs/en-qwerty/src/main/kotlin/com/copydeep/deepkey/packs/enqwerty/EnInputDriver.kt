@@ -87,7 +87,9 @@ class EnInputDriver(
             val suggestion = session.takeSuggestion(event.index) ?: return false
             host.commitSuggestion(suggestion)
             if (host.isLearningAllowed()) {
-                suggestion.learnWord?.let { session.recordCommitted(it, suggestion.previousWord) }
+                suggestion.learnWord?.let {
+                    session.recordCommitted(it, suggestion.previousWord, displayText = suggestion.learnDisplay)
+                }
             }
             host.refreshSuggestions()
             true

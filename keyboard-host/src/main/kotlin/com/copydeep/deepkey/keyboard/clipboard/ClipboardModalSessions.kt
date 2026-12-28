@@ -55,13 +55,16 @@ internal class ClipboardConfirmSession(private val host: ClipboardPageController
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (pointerId >= 0) return true
+                val hadPressed = buttonPress.isActive
+                if (pointerId >= 0) resetTouch()
                 val idx = event.actionIndex
                 val hit = currentLayout.confirmBarButtonAt(event.getX(idx), event.getY(idx))
                 if (hit >= 0) {
                     pointerId = event.getPointerId(idx)
                     buttonPress.start(hit)
                     host.feedback(FeedbackEvent.HAPTIC_TAP)
+                    host.invalidate()
+                } else if (hadPressed) {
                     host.invalidate()
                 }
             }
@@ -192,7 +195,7 @@ internal class ClipboardViewerSession(private val host: ClipboardPageController.
         val metrics = host.metrics.fullPage
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (pointerId >= 0) return true
+                if (pointerId >= 0) cancelTouch()
                 fling.stop()
                 val idx = event.actionIndex
                 pointerId = event.getPointerId(idx)
@@ -416,13 +419,16 @@ internal class ClipboardMenuSession(
     }
 
     private fun clearStateWithoutDismissingWindow() {
+        val hadHold = holdPointerId >= 0
         popup?.clearStateWithoutDismissingWindow()
         resetSessionFields()
+        if (hadHold) onReleaseHoldPointer()
         host.invalidate()
     }
 
     private fun resetSessionFields() {
         isOpen = false
+        text = ""
         items = emptyList()
         selectedIndex = -1
         holdPointerId = -1
@@ -432,11 +438,17 @@ internal class ClipboardMenuSession(
 
     fun onTouchEvent(event: MotionEvent): Boolean {
         val currentPopup = popup ?: run {
+            val hadHold = holdPointerId >= 0
             dismiss()
+            if (hadHold) onReleaseHoldPointer()
             return true
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (holdPointerId >= 0) {
+                    holdPointerId = -1
+                    onReleaseHoldPointer()
+                }
                 val idx = event.actionIndex
                 val id = event.getPointerId(idx)
                 val hit = enabledIndexAt(currentPopup, event.getX(idx), event.getY(idx))

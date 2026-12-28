@@ -216,4 +216,46 @@ class FileChineseUserHistoryTest {
             file.delete()
         }
     }
+
+    @Test
+    fun fullCapacityProtectsNewChineseEntriesAndTimeDecayReordersRecall() {
+        val file = File.createTempFile("zh-history-decay", ".tsv").apply { delete() }
+        try {
+            val day = 86_400L
+            var now = 1_700_000_000L
+            val history = FileChineseUserHistory.load(file, clockSeconds = { now })
+
+            // Fill all 500 starter slots with pure-Han count >= 2 entries.
+            for (i in 0 until 500) {
+                val c1 = (0x4E00 + i).toChar()
+                val word = "${c1}好"
+                repeat(2) {
+                    history.recordStarter(word)
+                }
+            }
+            // Record a high-count pair at t=0, then advance 180 days.
+            repeat(20) { history.recordPair("毕业", "论文") }
+            history.close()
+
+            now += 180 * day
+            val reloaded = FileChineseUserHistory.load(file, clockSeconds = { now })
+            // Brand-new count=1 starter must survive disk-flush prune via the probation pool.
+            reloaded.recordStarter("新词")
+            // Recent count=3 pair must outrank 180-day-old count=20 pair in continuations().
+            repeat(3) { reloaded.recordPair("毕业", "快乐") }
+            assertEquals("快乐", reloaded.continuations("毕业", 2).first().text)
+            reloaded.close()
+
+            val afterReload = FileChineseUserHistory.load(file, clockSeconds = { now })
+            assertTrue(
+                "brand-new count=1 starter must survive full-capacity eviction",
+                afterReload.starters(500).any { it.text == "新词" && it.count == 1 },
+            )
+            assertEquals(500, afterReload.snapshot().starters.size)
+            assertEquals("快乐", afterReload.continuations("毕业", 2).first().text)
+            afterReload.close()
+        } finally {
+            file.delete()
+        }
+    }
 }

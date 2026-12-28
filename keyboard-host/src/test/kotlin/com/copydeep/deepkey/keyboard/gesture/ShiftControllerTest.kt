@@ -146,7 +146,7 @@ class ShiftControllerTest {
 
         fixture.controller.onShiftDown(1)
         fixture.controller.onShiftUp()
-        fixture.controller.onCharCommitted()
+        fixture.controller.consumeOneShotBeforeCommit()
         assertEquals(ShiftState.OFF, fixture.controller.state)
 
         // A single Shift tap right after typing a character must not lock Caps.
@@ -160,7 +160,7 @@ class ShiftControllerTest {
         fixture.controller.onShiftDown(3)
         fixture.controller.onShiftUp()
         assertEquals(ShiftState.CAPS, fixture.controller.state)
-        fixture.controller.onCharCommitted()
+        fixture.controller.consumeOneShotBeforeCommit()
         assertEquals(ShiftState.CAPS, fixture.controller.state)
     }
 
@@ -287,8 +287,6 @@ class ShiftControllerTest {
         fixture.controller.beginSlide(2)
         fixture.controller.consumeOneShotBeforeCommit()
         assertEquals(ShiftState.SHIFT, fixture.controller.state)
-        fixture.controller.onCharCommitted()
-        assertEquals(ShiftState.SHIFT, fixture.controller.state)
     }
 
     @Test
@@ -318,5 +316,73 @@ class ShiftControllerTest {
         fixture.controller.setAutoCaps(false)
         fixture.controller.setAutoCaps(true)
         assertEquals(ShiftState.SHIFT, fixture.controller.state)
+    }
+
+    @Test
+    fun chordLocksOutSlideMoveSlopGuardsSlideAndAutoCapsChordConsumesShift() {
+        val fixture = Fixture()
+
+        // Move slop blocks premature slide on small jitter.
+        fixture.controller.onShiftDown(1, downX = 20f, downY = 20f)
+        assertFalse(fixture.controller.canBeginSlide(1, x = 25f, y = 20f, moveSlopPx = 10f))
+        assertTrue(fixture.controller.canBeginSlide(1, x = 31f, y = 20f, moveSlopPx = 10f))
+
+        // Once another key chords, slide is permanently locked out even past moveSlopPx.
+        fixture.controller.onChordKeyDown()
+        assertTrue(fixture.controller.isChordActive)
+        assertFalse(fixture.controller.canBeginSlide(1, x = 80f, y = 20f, moveSlopPx = 10f))
+        assertFalse(fixture.controller.beginSlide(1))
+        assertFalse(fixture.controller.isSliding)
+        fixture.controller.onShiftUp()
+        assertEquals(ShiftState.OFF, fixture.controller.state)
+
+        // Non-Shift key action clears double-tap window so Shift -> Delete -> Shift never locks Caps.
+        fixture.controller.onShiftDown(2)
+        fixture.controller.onShiftUp()
+        assertEquals(ShiftState.SHIFT, fixture.controller.state)
+        fixture.now += 50
+        fixture.controller.onNonShiftKeyAction()
+        fixture.controller.onShiftDown(3)
+        fixture.controller.onShiftUp()
+        assertEquals(ShiftState.OFF, fixture.controller.state)
+
+        // Sentence-start AutoCaps (non-manual SHIFT) + Shift chord consumes Shift on release ("Ab").
+        fixture.controller.reset()
+        fixture.controller.setAutoCaps(true)
+        assertEquals(ShiftState.SHIFT, fixture.controller.state)
+        assertFalse(fixture.controller.manual)
+        fixture.controller.onShiftDown(4)
+        fixture.controller.onChordKeyDown()
+        fixture.controller.onShiftUp()
+        assertEquals(ShiftState.OFF, fixture.controller.state)
+        assertFalse(fixture.controller.manual)
+
+        // restoreAfterSlide when not sliding is a safe no-op.
+        fixture.controller.onShiftDown(5)
+        fixture.controller.onShiftUp()
+        assertEquals(ShiftState.SHIFT, fixture.controller.state)
+        fixture.controller.restoreAfterSlide()
+        assertEquals(ShiftState.SHIFT, fixture.controller.state)
+    }
+
+    @Test
+    fun programmaticAutoCapsAndResetsUpdateSilentlyWithoutReEntrantOnStateChanged() {
+        val fixture = Fixture()
+
+        fixture.controller.setAutoCaps(true)
+        assertEquals(ShiftState.SHIFT, fixture.controller.state)
+        assertTrue("setAutoCaps must not emit re-entrant onStateChanged", fixture.host.states.isEmpty())
+        assertEquals(1, fixture.host.invalidations)
+
+        fixture.controller.setAutoCaps(false)
+        assertEquals(ShiftState.OFF, fixture.controller.state)
+        assertTrue(fixture.host.states.isEmpty())
+        assertEquals(2, fixture.host.invalidations)
+
+        fixture.controller.resetForEditor(capitalize = true)
+        fixture.controller.restore(ShiftState.CAPS, manual = false)
+        fixture.controller.reset()
+        assertEquals(ShiftState.OFF, fixture.controller.state)
+        assertTrue("programmatic resets/restores must not emit onStateChanged", fixture.host.states.isEmpty())
     }
 }

@@ -473,6 +473,91 @@ class T9GestureControllerTest {
         assertEquals(listOf("TAP:t9:letter:2:2"), host.events)
     }
 
+    @Test
+    fun crossPopupCellsShiftInwardForEdgeColumnKeysWithoutCollapsingSideArms() {
+        val dirs = T9FlickSpec.directionsFor(KeyType.T9_LETTER, "t9:letter:2")!!
+        // First-column key flush against contentLeftPx=0.
+        val firstCol = T9CrossPopupCells.compute(
+            keyBounds = T9Rect(0f, 100f, 80f, 150f),
+            directions = dirs,
+            colPitchPx = 86f,
+            rowPitchPx = 56f,
+            contentLeftPx = 0f,
+            contentRightPx = 440f,
+        )
+        assertEquals(0f, firstCol.left.left, 0.01f)
+        assertEquals(86f, firstCol.left.width, 0.01f)
+        assertEquals(80f, firstCol.center.width, 0.01f)
+        assertEquals(86f, firstCol.right.width, 0.01f)
+        assertTrue(firstCol.right.right <= 440f)
+
+        // Last-column key flush against contentRightPx=440.
+        val lastCol = T9CrossPopupCells.compute(
+            keyBounds = T9Rect(360f, 100f, 440f, 150f),
+            directions = dirs,
+            colPitchPx = 86f,
+            rowPitchPx = 56f,
+            contentLeftPx = 0f,
+            contentRightPx = 440f,
+        )
+        assertEquals(440f, lastCol.right.right, 0.01f)
+        assertEquals(86f, lastCol.right.width, 0.01f)
+        assertEquals(80f, lastCol.center.width, 0.01f)
+        assertEquals(86f, lastCol.left.width, 0.01f)
+        assertTrue(lastCol.left.left >= 0f)
+    }
+
+    @Test
+    fun shiftedEdgeColumnCrossPopupIgnoresSubSlopJitterBeforeSelectingSideArm() {
+        val host = FakeHost()
+        val controller = T9GestureController(host)
+        // Edge-column key flush against contentLeftPx (3f) shifts cross popup right so cells.left covers the key.
+        val edgeBounds = T9Rect(3f, 100f, 83f, 150f)
+
+        assertTrue(
+            controller.onPointerDown(
+                pointerId = 0,
+                keyId = "t9:letter:2",
+                keyType = KeyType.T9_LETTER,
+                keyLabel = "ABC",
+                tapCommitText = "2",
+                bounds = edgeBounds,
+                x = 43f,
+                y = 125f,
+            ),
+        )
+        host.fireTimer(0)
+        assertEquals(T9CrossPopupSelection.CENTER, controller.crossPopupState?.selection)
+
+        // Sub-slop capacitive jitter (< 9.5f) over the shifted left arm keeps CENTER with zero tick.
+        controller.onPointerMove(0, 45f, 126f)
+        assertEquals(T9CrossPopupSelection.CENTER, controller.crossPopupState?.selection)
+        assertEquals(0, host.selectionTickCount)
+        assertTrue(controller.onPointerUp(0))
+        assertEquals(listOf("TAP:t9:letter:2:2"), host.events)
+
+        // Intentional drag >= moveSlopPx unlocks tracking and selects the cell under the finger.
+        host.events.clear()
+        assertTrue(
+            controller.onPointerDown(
+                pointerId = 1,
+                keyId = "t9:letter:2",
+                keyType = KeyType.T9_LETTER,
+                keyLabel = "ABC",
+                tapCommitText = "2",
+                bounds = edgeBounds,
+                x = 43f,
+                y = 125f,
+            ),
+        )
+        host.fireTimer(1)
+        controller.onPointerMove(1, 30f, 125f) // 13px >= moveSlopPx inside shifted left arm [3, 91]
+        assertEquals(T9CrossPopupSelection.LEFT, controller.crossPopupState?.selection)
+        assertEquals(1, host.selectionTickCount)
+        assertTrue(controller.onPointerUp(1))
+        assertEquals(listOf("FLICK:letter:a"), host.events)
+    }
+
     private class FakeHost : T9GestureController.Host {
         override val moveSlopPx: Float = 9.5f
         override val colPitchPx: Float = 88f

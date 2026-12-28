@@ -6,8 +6,11 @@ import com.copydeep.deepkey.core.model.KeySpec
 import com.copydeep.deepkey.core.model.KeyType
 import com.copydeep.deepkey.core.model.KeyboardPackId
 import com.copydeep.deepkey.core.model.PinyinTapHint
+import com.copydeep.deepkey.keyboard.candidate.StripMode
 import com.copydeep.deepkey.keyboard.kit.QwertyGridKit
 import com.copydeep.deepkey.keyboard.pack.HostPageBuildContext
+import com.copydeep.deepkey.keyboard.pack.PackLayoutFacet
+import com.copydeep.deepkey.keyboard.pack.PackSurfaceExtension
 import com.copydeep.deepkey.keyboard.style.KeyboardEnvironment
 import com.copydeep.deepkey.keyboard.style.KeyboardLayoutMode
 import com.copydeep.deepkey.keyboard.style.KeyboardReference
@@ -20,17 +23,19 @@ import kotlin.math.min
  */
 internal class KeyboardGeometryStore(
     private val view: KeyboardView,
+    initialSettings: KeyboardSettings = KeyboardSettings.Default,
 ) {
-    var settings: KeyboardSettings = KeyboardSettings.Default
+    var settings: KeyboardSettings = initialSettings.sanitized()
         private set
     private var testEnvironmentOverride: KeyboardEnvironment? = null
-    var environment: KeyboardEnvironment = KeyboardEnvironment.read(view.context)
+    var environment: KeyboardEnvironment = KeyboardEnvironment.read(view.context, settings = settings)
         private set
     var environmentDirty: Boolean = false
     /**
-     * Bottom system navigation bar / gesture inset reported by the IME
-     * window. The window draws behind this strip; metrics add it as
-     * background-only space so keys stay in their regular positions.
+     * Bottom system navigation bar / gesture inset reported by the IME window.
+     * Consumed via `AdaptivePolicy` so 3-button navigation appends a
+     * background-only strip and gesture navigation absorbs it into its bottom
+     * blank area.
      */
     var navigationBarBottomInsetPx: Int = 0
         private set
@@ -41,26 +46,31 @@ internal class KeyboardGeometryStore(
     var keyRects: List<KeyRect> = emptyList()
         private set
     private var cachedPackId: KeyboardPackId? = null
+    private var cachedExtension: PackSurfaceExtension? = null
+    private var extensionSynced: Boolean = false
+
+    private val layoutFacet: PackLayoutFacet?
+        get() = view.activeLayoutFacet
 
     val usesTopSuggestionBar: Boolean
         get() = view.activePack.usesTopSuggestionBar(environment)
 
     val isGridActive: Boolean
-        get() = !view.isFullPageActive && (view.activePackExtension?.isGridPageActive == true)
+        get() = !view.isFullPageActive && (layoutFacet?.isGridPageActive == true)
 
     val candidateStripTopPx: Float
-        get() = view.activePackExtension?.frameOverride?.candidateStripTopPx ?: 0f
+        get() = layoutFacet?.frameOverride?.candidateStripTopPx ?: 0f
 
     val candidateStripHeightPx: Float
-        get() = view.activePackExtension?.frameOverride?.candidateStripHeightPx
+        get() = layoutFacet?.frameOverride?.candidateStripHeightPx
             ?: metrics.suggestionBarHeightPx
 
     val candidatePanelRowHeightPx: Float
-        get() = view.activePackExtension?.frameOverride?.candidatePanelRowHeightPx
+        get() = layoutFacet?.frameOverride?.candidatePanelRowHeightPx
             ?: metrics.panel.rowHeightPx
 
     val candidatePanelBottomPx: Float
-        get() = view.activePackExtension?.frameOverride?.candidatePanelBottomPx
+        get() = layoutFacet?.frameOverride?.candidatePanelBottomPx
             ?: metrics.bottomAreaTopPx
 
     val moveSlopPx: Float
@@ -93,35 +103,66 @@ internal class KeyboardGeometryStore(
 
     /**
      * Records the bottom navigation bar inset delivered to the keyboard view
-     * and refreshes metrics when it changes. Returns true when the geometry
-     * should be re-measured.
+     * and refreshes metrics whenever the cached [environment] is out of date.
+     * Returns true when geometry changed and the view should re-measure and
+     * notify floating overlays.
      */
-    fun updateNavigationBarBottomInset(insetPx: Int): Boolean {
-        if (!syncNavigationBarBottomInset(insetPx)) return false
+    fun updateNavigationBarBottomInset(
+        insetPx: Int,
+        isButtonNav: Boolean = KeyboardEnvironment.isButtonNavigation(view.context),
+    ): Boolean {
+        val sanitized = insetPx.coerceAtLeast(0)
+        navigationBarBottomInsetPx = sanitized
         if (testEnvironmentOverride != null) return false
+        if (!needsInsetOrNavRefresh(
+                cachedIsButtonNav = environment.isButtonNavigation,
+                cachedInsetPx = environment.navigationBarBottomInsetPx,
+                latestIsButtonNav = isButtonNav,
+                latestInsetPx = sanitized,
+            )
+        ) {
+            return false
+        }
+        environmentDirty = true
         applyEnvironment(
             windowWidthPx = if (view.width > 0) view.width else environment.windowWidthPx,
             windowLeftPx = environment.windowLeftPx,
+            isButtonNav = isButtonNav,
         )
         return true
     }
 
     /**
-     * Records the latest inset without recomputing, so a measure pass that
-     * reads a fresher value from `rootWindowInsets` can let the regular
-     * [matchesCachedEnvironment] / [applyEnvironment] path pick it up.
-     * Returns true when the stored inset changed.
+     * Records the latest inset without recomputing immediately so a measure
+     * pass reading a fresher `rootWindowInsets` marks [environmentDirty] and
+     * lets the regular [matchesCachedEnvironment] / [applyEnvironment] path
+     * recompute in the same measure pass without swallowing the change.
      */
-    fun syncNavigationBarBottomInset(insetPx: Int): Boolean {
+    fun syncNavigationBarBottomInset(
+        insetPx: Int,
+        isButtonNav: Boolean = KeyboardEnvironment.isButtonNavigation(view.context),
+    ): Boolean {
         val sanitized = insetPx.coerceAtLeast(0)
-        if (sanitized == navigationBarBottomInsetPx) return false
+        val changed = sanitized != navigationBarBottomInsetPx
         navigationBarBottomInsetPx = sanitized
-        return true
+        if (testEnvironmentOverride == null &&
+            (changed || needsInsetOrNavRefresh(
+                cachedIsButtonNav = environment.isButtonNavigation,
+                cachedInsetPx = environment.navigationBarBottomInsetPx,
+                latestIsButtonNav = isButtonNav,
+                latestInsetPx = sanitized,
+            ))
+        ) {
+            environmentDirty = true
+            return true
+        }
+        return false
     }
 
     fun applyEnvironment(
         windowWidthPx: Int,
         windowLeftPx: Float,
+        isButtonNav: Boolean? = null,
     ) {
         // The iOS fullscreen 26-key layout never applies to the T9 pack: its
         // fixed grid has no bottom accessory strip, so the layout mode is
@@ -139,15 +180,15 @@ internal class KeyboardGeometryStore(
                 windowLeftPx = windowLeftPx,
                 settings = layoutSettings,
                 navigationBarBottomInsetPx = navigationBarBottomInsetPx,
+                isButtonNavigation = isButtonNav ?: KeyboardEnvironment.isButtonNavigation(view.context),
             )
         environmentDirty = false
         val effectiveBarVisible = view.suggestionBarVisible &&
             view.activePack.usesTopSuggestionBar(nextEnvironment)
-        val extensionSynced = view.activePackExtension == null ||
-            view.activePackExtension?.frameOverride != null
+        val isExtensionSynced = isCurrentExtensionSynced()
         if (nextEnvironment == environment &&
             cachedPackId == view.activePackId &&
-            (view.isFullPageActive || (metrics.suggestionBarVisible == effectiveBarVisible && extensionSynced))
+            (view.isFullPageActive || (metrics.suggestionBarVisible == effectiveBarVisible && isExtensionSynced))
         ) {
             return
         }
@@ -166,13 +207,23 @@ internal class KeyboardGeometryStore(
         val effectiveBarVisible = view.suggestionBarVisible && usesTopSuggestionBar
         metrics = KeyboardMetrics.compute(environment, effectiveBarVisible)
         cachedPackId = view.activePackId
-        view.activePackExtension?.onMetricsChanged(
+        val extension = view.activePackExtension
+        extension?.onMetricsChanged(
             environment = environment,
             metrics = metrics,
             suggestionBarVisible = view.suggestionBarVisible,
             orientationChanged = orientationChanged,
         )
+        cachedExtension = extension
+        extensionSynced = true
         view.candidateLayouts.invalidate()
+        if (view.stripMode == StripMode.QUICKTYPE) {
+            view.candidateLayouts.prepareQuickType(
+                metrics = metrics,
+                suggestions = view.suggestions,
+                previousSuggestions = view.quickTypeFade.previousSuggestions,
+            )
+        }
         view.candidates.onMetricsChanged()
         view.fullPageHost.onMetricsChanged(metrics)
         if (rebuildKeys) rebuildKeys()
@@ -180,6 +231,14 @@ internal class KeyboardGeometryStore(
 
     fun markPackSynced() {
         cachedPackId = view.activePackId
+        val extension = view.activePackExtension
+        cachedExtension = extension
+        extensionSynced = extension == null
+    }
+
+    private fun isCurrentExtensionSynced(): Boolean {
+        val extension = view.activePackExtension
+        return extension == null || (extensionSynced && cachedExtension === extension)
     }
 
     fun rebuildKeys() {
@@ -204,7 +263,7 @@ internal class KeyboardGeometryStore(
         } else {
             packKeys + bottomStripKeys
         }
-        view.activePackExtension?.syncAuxiliaryLayouts()
+        view.activeAuxiliaryFacet?.syncAuxiliaryLayouts()
     }
     /**
      * The iOS fullscreen layout only applies to 26-key packs (English and
@@ -264,26 +323,32 @@ internal class KeyboardGeometryStore(
         }
 
 
-    fun matchesCachedEnvironment(windowWidthPx: Int): Boolean {
+    fun matchesCachedEnvironment(
+        windowWidthPx: Int,
+        isButtonNav: Boolean = KeyboardEnvironment.isButtonNavigation(view.context),
+        latestInsetPx: Int = view.currentBottomSystemBarInsetPx(isButtonNav),
+    ): Boolean {
         if (environmentDirty) return false
         if (windowWidthPx != environment.windowWidthPx) return false
         if (cachedPackId != view.activePackId) return false
         val effectiveBarVisible = view.suggestionBarVisible && usesTopSuggestionBar
         if (!view.isFullPageActive && metrics.suggestionBarVisible != effectiveBarVisible) return false
-        if (!view.isFullPageActive && view.activePackExtension != null &&
-            view.activePackExtension?.frameOverride == null
-        ) {
+        if (!view.isFullPageActive && !isCurrentExtensionSynced()) {
             return false
         }
         if (testEnvironmentOverride != null) return true
-        // The user can switch between gesture and 3-button navigation, or the
-        // system bar inset can change, while the IME window is hidden. Never
-        // trust a cached environment that disagrees with the device or with the
-        // insets currently reported to the view.
-        if (KeyboardEnvironment.isButtonNavigation(view.context) != environment.isButtonNavigation) {
+        // Navigation mode or bottom system-bar inset can change while the IME
+        // window is hidden; always verify against the cached environment.
+        if (needsInsetOrNavRefresh(
+                cachedIsButtonNav = environment.isButtonNavigation,
+                cachedInsetPx = environment.navigationBarBottomInsetPx,
+                latestIsButtonNav = isButtonNav,
+                latestInsetPx = latestInsetPx,
+                recordedInsetPx = navigationBarBottomInsetPx,
+            )
+        ) {
             return false
         }
-        if (view.currentBottomSystemBarInsetPx() != navigationBarBottomInsetPx) return false
         val res = view.resources
         val rawDensity = res.displayMetrics.density
         val currentDensity = if (rawDensity.isFinite() && rawDensity > 0f) rawDensity else 1f
@@ -297,7 +362,7 @@ internal class KeyboardGeometryStore(
 
     fun measuredHeightPx(): Int = when {
         view.isFullPageActive -> metrics.fullPage.totalHeightPx
-        else -> view.activePackExtension?.frameOverride?.totalHeightPx ?: metrics.totalHeightPx
+        else -> layoutFacet?.frameOverride?.totalHeightPx ?: metrics.totalHeightPx
     }
 
     /**
@@ -307,9 +372,10 @@ internal class KeyboardGeometryStore(
      * never snap to surrounding keys.
      */
     fun findKey(x: Float, y: Float): KeyRect? {
-        if (view.activePackExtension?.excludesKeyHitTest(x, y) == true) return null
+        val facet = layoutFacet
+        if (facet?.excludesKeyHitTest(x, y) == true) return null
         fullscreenBottomStripKeyAt(x, y)?.let { return it }
-        val frame = view.activePackExtension?.frameOverride
+        val frame = facet?.frameOverride
         val contentLeft = frame?.keyContentLeftPx ?: metrics.contentLeftPx
         val contentRight = contentLeft + (frame?.keyContentWidthPx ?: metrics.contentWidthPx)
         val keyAreaTop = frame?.keyAreaTopPx ?: metrics.keyAreaTopPx
@@ -341,5 +407,24 @@ internal class KeyboardGeometryStore(
             keyRects = keyRects,
             labelOf = view::labelOf,
         )
+    }
+
+    companion object {
+        /**
+         * Pure-JVM decision predicate shared by measure-pass cache validation
+         * and `onApplyWindowInsets` updates: compares both the latest inset and
+         * recorded inset against the cached [KeyboardEnvironment] snapshot so a
+         * measure pass can never swallow an unapplied inset or nav-mode change.
+         */
+        internal fun needsInsetOrNavRefresh(
+            cachedIsButtonNav: Boolean,
+            cachedInsetPx: Int,
+            latestIsButtonNav: Boolean,
+            latestInsetPx: Int,
+            recordedInsetPx: Int = latestInsetPx,
+        ): Boolean =
+            latestIsButtonNav != cachedIsButtonNav ||
+                latestInsetPx.coerceAtLeast(0) != cachedInsetPx ||
+                recordedInsetPx.coerceAtLeast(0) != cachedInsetPx
     }
 }

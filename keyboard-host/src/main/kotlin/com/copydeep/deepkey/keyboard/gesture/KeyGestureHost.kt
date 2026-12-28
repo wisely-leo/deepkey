@@ -37,6 +37,7 @@ internal interface KeyGestureHost<P : Any> : TimerScheduler {
     fun hasExclusiveModalGesture(): Boolean
     fun cancelCompetingGestures(except: ModalGesture, keepPointerId: Int = -1)
     fun clearQuickTypeFadeArm()
+    fun onSpacePressed() = Unit
 
     fun findKey(x: Float, y: Float): KeyRect?
     fun findLetterTapHint(x: Float, y: Float, primary: KeyRect): PinyinTapHint?

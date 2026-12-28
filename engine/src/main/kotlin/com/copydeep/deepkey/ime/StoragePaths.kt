@@ -9,6 +9,7 @@ import com.copydeep.deepkey.core.model.EmojiLimits
 import java.io.BufferedWriter
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 
 /**
  * Single source of truth for on-device storage paths, SharedPreferences names,
@@ -38,6 +39,9 @@ object StoragePaths {
     private const val EMOJI_HISTORY_REL = "emoji/history.tsv"
     private const val KAOMOJI_HISTORY_REL = "kaomoji/history.tsv"
     private const val CLIPBOARD_HISTORY_REL = "clipboard/history.tsv"
+    private const val CLIPBOARD_IGNORED_REL = "clipboard/ignored.tsv"
+    private const val EMOJI_CATALOG_CACHE_REL = "emoji/filtered_v1.tsv"
+    private const val ATOMIC_WRITE_BUFFER_SIZE = 16 * 1024
 
     fun keyboardPreferences(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(KEYBOARD_PREFS, Context.MODE_PRIVATE)
@@ -56,6 +60,12 @@ object StoragePaths {
 
     fun clipboardHistoryFile(context: Context): File =
         File(context.applicationContext.filesDir, CLIPBOARD_HISTORY_REL)
+
+    fun clipboardIgnoredFile(context: Context): File =
+        File(context.applicationContext.filesDir, CLIPBOARD_IGNORED_REL)
+
+    fun emojiCatalogCacheFile(context: Context): File =
+        File(context.applicationContext.cacheDir, EMOJI_CATALOG_CACHE_REL)
 
     fun rimeRootDir(context: Context): File =
         File(context.applicationContext.filesDir, RIME_ROOT_DIR)
@@ -89,6 +99,28 @@ object StoragePaths {
         } catch (error: IOException) {
             temp.delete()
             runCatching { android.util.Log.w("StoragePaths", "atomic write failed for ${file.name}", error) }
+            false
+        }
+    }
+
+    /**
+     * Binary/streaming variant of [writeAtomically] backed by a buffered
+     * [OutputStream] so large encoded payloads can stream directly without
+     * intermediate multi-megabyte string buffers.
+     */
+    fun writeAtomicallyStream(file: File, write: (OutputStream) -> Unit): Boolean {
+        val temp = tempFileFor(file)
+        return try {
+            file.parentFile?.mkdirs()
+            temp.outputStream().buffered(ATOMIC_WRITE_BUFFER_SIZE).use(write)
+            if (!temp.renameTo(file)) {
+                temp.copyTo(file, overwrite = true)
+                temp.delete()
+            }
+            true
+        } catch (error: IOException) {
+            temp.delete()
+            runCatching { android.util.Log.w("StoragePaths", "atomic stream write failed for ${file.name}", error) }
             false
         }
     }
@@ -128,9 +160,20 @@ object StoragePaths {
                 pm.getPackageInfo(context.packageName, 0)
             }
             info.versionName
-        }.getOrNull().orEmpty()
+        }.getOrNull().orEmpty().ifEmpty { fallback }
         if (resolved.isEmpty()) return fallback
         cachedVersionName = resolved
         return resolved
     }
+    fun appVersionSignature(context: Context): String =
+        runCatching {
+            val pm = context.packageManager
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(context.packageName, 0)
+            }
+            "${info.longVersionCode}:${info.versionName.orEmpty()}:${info.lastUpdateTime}"
+        }.getOrDefault("0::0")
 }

@@ -4,7 +4,9 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.copydeep.deepkey.core.model.ClipboardEntry
+import com.copydeep.deepkey.ime.clipboard.ClipboardCoordinator
 import com.copydeep.deepkey.ime.clipboard.ClipboardHistoryStore
+import com.copydeep.deepkey.ime.clipboard.IgnoredClipMarker
 import com.copydeep.deepkey.ime.emoji.EmojiHistoryStore
 import com.copydeep.deepkey.ime.kaomoji.KaomojiHistoryStore
 import com.copydeep.deepkey.ime.prediction.ChineseHistorySnapshot
@@ -72,6 +74,8 @@ object UserDataManager {
         fun onClearFinished(kind: ClearKind, ok: Boolean) {}
     }
 
+    private const val TAG = "UserDataManager"
+
     @Volatile
     private var liveHook: LiveServiceHook? = null
 
@@ -116,9 +120,33 @@ object UserDataManager {
     }
 
     fun runIo(task: () -> Boolean, onComplete: (Boolean) -> Unit) {
-        HistorySaveScheduler.execute {
-            val ok = task()
-            mainHandler.post { onComplete(ok) }
+        runIo(
+            task = task,
+            ioExecute = HistorySaveScheduler::execute,
+            postResult = ::postMain,
+            onComplete = onComplete,
+        )
+    }
+
+    internal fun runIo(
+        task: () -> Boolean,
+        ioExecute: (Runnable) -> Boolean,
+        postResult: (() -> Unit) -> Unit,
+        onComplete: (Boolean) -> Unit,
+    ) {
+        val submitted = ioExecute(
+            Runnable {
+                val ok = try {
+                    task()
+                } catch (error: Throwable) {
+                    runCatching { android.util.Log.w(TAG, "user data I/O task failed", error) }
+                    false
+                }
+                postResult { onComplete(ok) }
+            },
+        )
+        if (!submitted) {
+            postResult { onComplete(false) }
         }
     }
 
@@ -188,18 +216,26 @@ object UserDataManager {
         historyFile: File,
         userDbDir: File,
         rimeRuntime: RimeRuntimeExecutor = RimeRuntimeExecutor.shared,
-        ioExecute: (Runnable) -> Unit = HistorySaveScheduler::execute,
+        ioExecute: (Runnable) -> Boolean = HistorySaveScheduler::execute,
         postResult: (() -> Unit) -> Unit = ::postMain,
         onComplete: (Boolean) -> Unit,
     ) {
-        ioExecute(
+        val submitted = ioExecute(
             Runnable {
-                val historyOk = StoragePaths.deleteFileAndTemp(historyFile)
-                rimeRuntime.deleteUserDbOffline(userDbDir) { rimeOk ->
-                    postResult { onComplete(historyOk && rimeOk) }
+                val historyOk = safeDeleteFileAndTemp(historyFile)
+                try {
+                    rimeRuntime.deleteUserDbOffline(userDbDir) { rimeOk ->
+                        postResult { onComplete(historyOk && rimeOk) }
+                    }
+                } catch (error: Throwable) {
+                    runCatching { android.util.Log.w(TAG, "failed scheduling offline Rime clear", error) }
+                    postResult { onComplete(false) }
                 }
             },
         )
+        if (!submitted) {
+            postResult { onComplete(false) }
+        }
     }
 
     fun clearEmoji(context: Context, onComplete: (Boolean) -> Unit) {
@@ -233,7 +269,16 @@ object UserDataManager {
             if (hook != null) {
                 hook.clearClipboard(done)
             } else {
-                runIo({ StoragePaths.deleteFileAndTemp(StoragePaths.clipboardHistoryFile(app)) }, done)
+                val ignoredMarker = ClipboardCoordinator.captureOfflineIgnoredMarker(context)
+                val ignoredFile = StoragePaths.clipboardIgnoredFile(app)
+                runIo(
+                    {
+                        val historyOk = StoragePaths.deleteFileAndTemp(StoragePaths.clipboardHistoryFile(app))
+                        IgnoredClipMarker.write(ignoredFile, ignoredMarker)
+                        historyOk
+                    },
+                    done,
+                )
             }
         }
     }
@@ -246,6 +291,7 @@ object UserDataManager {
             if (hook != null) {
                 hook.clearAll(dir, done)
             } else {
+                val ignoredMarker = ClipboardCoordinator.captureOfflineIgnoredMarker(context)
                 clearAllOffline(
                     englishFile = StoragePaths.predictionHistoryFile(app),
                     chineseHistoryFile = StoragePaths.chinesePredictionHistoryFile(app),
@@ -253,6 +299,8 @@ object UserDataManager {
                     kaomojiFile = StoragePaths.kaomojiHistoryFile(app),
                     clipboardFile = StoragePaths.clipboardHistoryFile(app),
                     userDbDir = dir,
+                    clipboardIgnoredFile = StoragePaths.clipboardIgnoredFile(app),
+                    clipboardIgnoredMarker = ignoredMarker,
                     onComplete = done,
                 )
             }
@@ -274,17 +322,18 @@ object UserDataManager {
         }
         var completed = false
         val finish: (Boolean) -> Unit = { ok ->
-            val shouldDeliver = synchronized(clearStateLock) {
-                if (completed) {
-                    false
-                } else {
+            var shouldDeliver = false
+            var becameIdle = false
+            synchronized(clearStateLock) {
+                if (!completed) {
                     completed = true
                     activeClearCount = (activeClearCount - 1).coerceAtLeast(0)
-                    true
+                    becameIdle = activeClearCount == 0
+                    shouldDeliver = true
                 }
             }
             if (shouldDeliver) {
-                if (!isClearInFlight) {
+                if (becameIdle) {
                     notifyClearStateChanged(inFlight = false)
                 }
                 notifyClearFinished(kind, ok)
@@ -321,22 +370,42 @@ object UserDataManager {
         clipboardFile: File,
         userDbDir: File,
         rimeRuntime: RimeRuntimeExecutor = RimeRuntimeExecutor.shared,
-        ioExecute: (Runnable) -> Unit = HistorySaveScheduler::execute,
+        ioExecute: (Runnable) -> Boolean = HistorySaveScheduler::execute,
         postResult: (() -> Unit) -> Unit = ::postMain,
+        clipboardIgnoredFile: File? = null,
+        clipboardIgnoredMarker: IgnoredClipMarker? = null,
         onComplete: (Boolean) -> Unit,
     ) {
-        ioExecute(
+        val submitted = ioExecute(
             Runnable {
-                val englishOk = StoragePaths.deleteFileAndTemp(englishFile)
-                val chineseHistoryOk = StoragePaths.deleteFileAndTemp(chineseHistoryFile)
-                val emojiOk = StoragePaths.deleteFileAndTemp(emojiFile)
-                val kaomojiOk = StoragePaths.deleteFileAndTemp(kaomojiFile)
-                val clipboardOk = StoragePaths.deleteFileAndTemp(clipboardFile)
+                val englishOk = safeDeleteFileAndTemp(englishFile)
+                val chineseHistoryOk = safeDeleteFileAndTemp(chineseHistoryFile)
+                val emojiOk = safeDeleteFileAndTemp(emojiFile)
+                val kaomojiOk = safeDeleteFileAndTemp(kaomojiFile)
+                val clipboardOk = safeDeleteFileAndTemp(clipboardFile)
+                if (clipboardIgnoredFile != null) {
+                    runCatching { IgnoredClipMarker.write(clipboardIgnoredFile, clipboardIgnoredMarker) }
+                }
                 val localOk = englishOk && chineseHistoryOk && emojiOk && kaomojiOk && clipboardOk
-                rimeRuntime.deleteUserDbOffline(userDbDir) { rimeOk ->
-                    postResult { onComplete(localOk && rimeOk) }
+                try {
+                    rimeRuntime.deleteUserDbOffline(userDbDir) { rimeOk ->
+                        postResult { onComplete(localOk && rimeOk) }
+                    }
+                } catch (error: Throwable) {
+                    runCatching { android.util.Log.w(TAG, "failed scheduling offline Rime clearAll", error) }
+                    postResult { onComplete(false) }
                 }
             },
         )
+        if (!submitted) {
+            postResult { onComplete(false) }
+        }
+    }
+
+    private fun safeDeleteFileAndTemp(file: File): Boolean = try {
+        StoragePaths.deleteFileAndTemp(file)
+    } catch (error: Throwable) {
+        runCatching { android.util.Log.w(TAG, "failed deleting ${file.name}", error) }
+        false
     }
 }

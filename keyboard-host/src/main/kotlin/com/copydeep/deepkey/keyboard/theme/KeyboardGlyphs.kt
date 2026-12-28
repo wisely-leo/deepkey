@@ -97,23 +97,18 @@ object KeyboardGlyphs {
         textPaint.color = color
         textPaint.alpha = alpha
 
-        if (maxMultiCharWidth > 0f) {
-            targetSize = KeyboardText.fitTextSize(
-                paint = textPaint,
-                text = label,
-                baseSizePx = targetSize,
-                maxWidthPx = maxMultiCharWidth,
-            )
-            if (textPaint.textSize != targetSize) {
-                textPaint.textSize = targetSize
-            }
+        var measuredWidth = textPaint.measureText(label)
+        if (maxMultiCharWidth > 0f && measuredWidth > maxMultiCharWidth && measuredWidth > 0f) {
+            targetSize *= (maxMultiCharWidth / measuredWidth)
+            textPaint.textSize = targetSize
+            measuredWidth = textPaint.measureText(label)
         }
 
         textPaint.getTextBounds(label, 0, label.length, bounds)
         val x = KeyboardText.inkCenteredXFromBounds(
             bounds = bounds,
             centerX = centerX,
-            measuredWidth = textPaint.measureText(label),
+            measuredWidth = measuredWidth,
         )
         val centerVerticalByInk = verticalAlignment == VerticalAlignment.INK ||
             (verticalAlignment == VerticalAlignment.INK_FOR_SCALED && sizeRatio != 1f)

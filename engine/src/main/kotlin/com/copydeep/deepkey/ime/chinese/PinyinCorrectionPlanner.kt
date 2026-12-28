@@ -157,12 +157,11 @@ object PinyinCorrectionPlanner {
         val len = raw.length
         if (len < MIN_BUFFER_LENGTH || len > MAX_BUFFER_LENGTH) return null
         val resolved = analysis ?: PinyinSyllableAnalyzer.analyze(raw, fuzzyPinyin)
-        if (!resolved.isAsciiLowercase || resolved.isValidChineseInput) return null
+        if (!resolved.isAsciiLowercase || resolved.isValidPinyin || resolved.isPureConsonantAbbrev) {
+            return null
+        }
 
-        val validSyllables = PinyinSyllableAnalyzer.syllables(fuzzyPinyin)
-        val validPrefixes = PinyinSyllableAnalyzer.prefixes(fuzzyPinyin)
-
-        val minAbbrevs = minInternalAbbrevs(raw, validSyllables, validPrefixes)
+        val minAbbrevs = minInternalAbbrevsTrie(raw, fuzzyPinyin)
         val isStrong = minAbbrevs >= 2
 
         // Fast path: try 1-edit (double-tap dedup + adjacent-key substitution),
@@ -173,8 +172,7 @@ object PinyinCorrectionPlanner {
             tapHints = tapHints,
             isStrong = isStrong,
             minAbbrevs = minAbbrevs,
-            uneditedSyllables = validSyllables,
-            validPrefixes = validPrefixes,
+            fuzzyPinyin = fuzzyPinyin,
         )
         if (singleEdit != null) return singleEdit
 
@@ -189,8 +187,7 @@ object PinyinCorrectionPlanner {
             return planTwoEdits(
                 raw = raw,
                 tapHints = tapHints,
-                validSyllables = validSyllables,
-                validPrefixes = validPrefixes,
+                fuzzyPinyin = fuzzyPinyin,
             )
         }
         return null
@@ -201,12 +198,11 @@ object PinyinCorrectionPlanner {
         tapHints: List<PinyinTapHint>,
         isStrong: Boolean,
         minAbbrevs: Int,
-        uneditedSyllables: Set<String>,
-        validPrefixes: Set<String>,
+        fuzzyPinyin: Boolean,
     ): Plan? {
         val len = raw.length
-        val index = buildRawBoundaryIndex(raw, uneditedSyllables, validPrefixes)
-        val shortMixedAbbrev = len == SHORT_MIXED_ABBREV_LENGTH && minAbbrevs == 2
+        val index = buildRawBoundaryIndex(raw, fuzzyPinyin)
+        val shortMixedAbbrev = len <= SHORT_MIXED_ABBREV_LENGTH && minAbbrevs == 2
         var bestPlan: Plan? = null
         var bestScore = Float.NEGATIVE_INFINITY
         var bestPos = -1
@@ -214,23 +210,31 @@ object PinyinCorrectionPlanner {
         // 1a. Double-tap duplicate deletion (e.g. niihao -> nihao, niihaom -> nihaom).
         for (i in 0 until len - 1) {
             if (raw[i] != raw[i + 1]) continue
-            val candidate = removeCharAt(raw, i + 1)
+            val deletedRawPos = i + 1
             val seg = segmentEditBridge(
-                candLen = candidate.length,
+                candLen = len - 1,
                 editCorrectedPos = i,
                 rawShiftAfterEdit = 1,
                 allowTrailingPrefix = true,
                 index = index,
-            ) { s, e -> PinyinSyllableAnalyzer.isStandardSyllable(candidate.substring(s, e)) } ?: continue
+            ) { s, e ->
+                PinyinSyllableAnalyzer.isStandardWithDeletedChar(
+                    s = raw,
+                    rawStart = s,
+                    rawEnd = e + 1,
+                    deletedRawPos = deletedRawPos,
+                )
+            } ?: continue
+            val candidate = removeCharAt(raw, deletedRawPos)
             val isFull = seg.fullPrefixLength == candidate.length
             val score = (if (isFull) 130f else 105f) - 4f * seg.syllableCount
-            if (isBetter(score, i + 1, candidate, bestScore, bestPos, bestPlan?.correctedQuery)) {
+            if (isBetter(score, deletedRawPos, candidate, bestScore, bestPos, bestPlan?.correctedQuery)) {
                 bestScore = score
-                bestPos = i + 1
+                bestPos = deletedRawPos
                 bestPlan = Plan(
                     correctedQuery = candidate,
                     placement = Placement.TOP,
-                    deletedRawIndices = intArrayOf(i + 1),
+                    deletedRawIndices = intArrayOf(deletedRawPos),
                     fullPrefixLength = seg.fullPrefixLength,
                     editCount = 1,
                 )
@@ -255,7 +259,7 @@ object PinyinCorrectionPlanner {
                     rawShiftAfterEdit = 0,
                     allowTrailingPrefix = false,
                     index = index,
-                ) { s, e -> PinyinSyllableAnalyzer.isStandardSyllable(String(chars, s, e - s)) }
+                ) { s, e -> PinyinSyllableAnalyzer.isStandardChars(chars, s, e) }
                 val candidate = if (seg != null) String(chars) else null
                 chars[pos] = orig
                 if (seg == null || candidate == null) continue
@@ -283,16 +287,16 @@ object PinyinCorrectionPlanner {
                     rawShiftAfterEdit = 0,
                     allowTrailingPrefix = true,
                     index = index,
-                ) { s, e -> PinyinSyllableAnalyzer.isStandardSyllable(String(chars, s, e - s)) }
+                ) { s, e -> PinyinSyllableAnalyzer.isStandardChars(chars, s, e) }
                 val candidate = if (seg != null) String(chars) else null
                 chars[pos] = orig
                 if (seg == null || candidate == null) return
 
-                // Guard 4-char mixed abbreviations like `msde` (没事的), `bsde` (不是的),
-                // `msle` (没事了), `grde` (个人的): 2 bare consonants + 2-char syllable
-                // turning into a 2-syllable split (`made`/`bade`/`male`/`gede`) must not
-                // hijack Space without strong spatial bias (1-syllable typos like
-                // `zhso -> zhao` still promote to TOP).
+                // Guard 3–4 char mixed abbreviations like `msde` (没事的), `bsde` (不是的),
+                // `msle` (没事了), `grde` (个人的), or `ahd`/`per`: 2 bare initials +
+                // 1–2 char syllable turning into a 2-syllable split (`made`/`bade`/`oer`)
+                // must not hijack Space without strong spatial bias (1-syllable typos
+                // like `hso -> hao` and `zhso -> zhao` still promote to TOP).
                 val placement: Placement
                 val score: Float
                 if (shortMixedAbbrev && seg.syllableCount >= 2) {
@@ -353,13 +357,18 @@ object PinyinCorrectionPlanner {
     private fun planTwoEdits(
         raw: String,
         tapHints: List<PinyinTapHint>,
-        validSyllables: Set<String>,
-        validPrefixes: Set<String>,
+        fuzzyPinyin: Boolean,
     ): Plan? {
         val n = raw.length
+        val sylMask = if (fuzzyPinyin) {
+            PinyinSyllableAnalyzer.FLAG_FUZZY
+        } else {
+            PinyinSyllableAnalyzer.FLAG_STANDARD
+        }
         // dp[pos][edits] = best node covering raw[0 until pos] with `edits` (0..2).
         val dp = Array(n + 1) { arrayOfNulls<DpNode>(3) }
         dp[0][0] = DpNode(score = 0f, corrected = "", lastEditPos = -100, deletedRawIndices = EMPTY_INT_ARRAY)
+        val scratchChars = CharArray(MAX_SYLLABLE_LENGTH)
 
         for (i in 0 until n) {
             val maxEnd = (i + MAX_SYLLABLE_LENGTH + 1).coerceAtMost(n)
@@ -368,12 +377,18 @@ object PinyinCorrectionPlanner {
             val node2 = dp[i][2]
             if (node0 == null && node1 == null && node2 == null) continue
 
+            var trieNode = 0
             for (end in i + 1..maxEnd) {
                 val winLen = end - i
-                val sub = raw.substring(i, end)
+                if (trieNode >= 0 && winLen <= MAX_SYLLABLE_LENGTH) {
+                    trieNode = PinyinSyllableAnalyzer.trieStep(trieNode, raw[end - 1])
+                } else {
+                    trieNode = -1
+                }
 
                 // 0-edit syllable transition (keeps valid full/fuzzy/algebra syllables intact).
-                if (winLen <= MAX_SYLLABLE_LENGTH && sub in validSyllables) {
+                if (trieNode >= 0 && (PinyinSyllableAnalyzer.trieFlags(trieNode) and sylMask) != 0) {
+                    val sub = raw.substring(i, end)
                     val segDelta = -4f
                     if (node0 != null) {
                         relax(dp, end, 0, node0.score + segDelta, node0.corrected + sub, node0.lastEditPos, node0.deletedRawIndices)
@@ -390,7 +405,13 @@ object PinyinCorrectionPlanner {
                 // 1-edit syllable transition (only from edits 0 -> 1 or 1 -> 2).
                 if (node0 == null && node1 == null) continue
                 if (winLen < 2) continue
-                val edit = bestSingleSyllableEdit(sub, rawStart = i, tapHints = tapHints) ?: continue
+                val edit = bestSingleSyllableEdit(
+                    raw = raw,
+                    rawStart = i,
+                    rawEnd = end,
+                    tapHints = tapHints,
+                    scratchChars = scratchChars,
+                ) ?: continue
 
                 // Base cost ensures 0-edit paths always outrank unnecessary edits
                 // even when a spatial tap hint adds maximum substitution bonus.
@@ -423,13 +444,13 @@ object PinyinCorrectionPlanner {
         val minStart = (n - MAX_SYLLABLE_LENGTH).coerceAtLeast(1)
         for (split in n - 1 downTo minStart) {
             val node = dp[split][2] ?: continue
-            val tail = raw.substring(split, n)
-            if (tail !in validPrefixes) continue
-            val score = node.score - tail.length * 0.5f
+            if (!PinyinSyllableAnalyzer.isPrefixSlice(raw, split, n, fuzzyPinyin)) continue
+            val tailLen = n - split
+            val score = node.score - tailLen * 0.5f
             if (score > bestPrefixScore) {
                 bestPrefixScore = score
                 bestPrefixPlan = Plan(
-                    correctedQuery = node.corrected + tail,
+                    correctedQuery = node.corrected + raw.substring(split, n),
                     placement = Placement.TOP,
                     deletedRawIndices = node.deletedRawIndices,
                     fullPrefixLength = node.corrected.length,
@@ -442,29 +463,37 @@ object PinyinCorrectionPlanner {
 
     /**
      * Finds the highest-scoring 1-edit transformation (double-tap dedup or
-     * QWERTY neighbor substitution) turning a broken slice [sub] into a single
-     * canonical Mandarin syllable in [PinyinSyllableAnalyzer.STANDARD_SYLLABLES].
+     * QWERTY neighbor substitution) turning a broken slice `raw[rawStart until rawEnd]`
+     * into a single canonical Mandarin syllable.
      */
     private fun bestSingleSyllableEdit(
-        sub: String,
+        raw: String,
         rawStart: Int,
+        rawEnd: Int,
         tapHints: List<PinyinTapHint>,
+        scratchChars: CharArray,
     ): SyllableEdit? {
-        val len = sub.length
+        val len = rawEnd - rawStart
         var best: SyllableEdit? = null
 
         // Double-tap dedup inside this syllable window (allows 7-char -> 6-char e.g. shuuang -> shuang).
         for (k in 0 until len - 1) {
-            if (sub[k] != sub[k + 1]) continue
-            val dedup = removeCharAt(sub, k + 1)
-            if (!PinyinSyllableAnalyzer.isStandardSyllable(dedup)) continue
-            val rawPos = rawStart + k + 1
+            val pos = rawStart + k
+            if (raw[pos] != raw[pos + 1]) continue
+            val deletedRawPos = pos + 1
+            if (!PinyinSyllableAnalyzer.isStandardWithDeletedChar(raw, rawStart, rawEnd, deletedRawPos)) {
+                continue
+            }
             val score = 70f
             if (best == null || score > best.score) {
+                val dedup = StringBuilder(len - 1)
+                    .append(raw, rawStart, deletedRawPos)
+                    .append(raw, deletedRawPos + 1, rawEnd)
+                    .toString()
                 best = SyllableEdit(
                     replacement = dedup,
-                    editRawPos = rawPos,
-                    deletedRawIndex = rawPos,
+                    editRawPos = deletedRawPos,
+                    deletedRawIndex = deletedRawPos,
                     score = score,
                 )
             }
@@ -473,9 +502,9 @@ object PinyinCorrectionPlanner {
         if (len > MAX_SYLLABLE_LENGTH) return best
 
         // Single-char physical QWERTY neighbor substitution inside this syllable window.
-        val chars = sub.toCharArray()
+        for (k in 0 until len) scratchChars[k] = raw[rawStart + k]
         for (k in 0 until len) {
-            val orig = chars[k]
+            val orig = scratchChars[k]
             val rawPos = rawStart + k
             val hint = tapHints.getOrNull(rawPos)?.takeIf { it.primaryChar == orig }
             val neighbors = QwertyNeighbors.of(orig)
@@ -483,32 +512,32 @@ object PinyinCorrectionPlanner {
             for (neighbor in neighbors) {
                 val repl = neighbor.ch
                 if (hint?.secondaryChar == repl) testedHintSecondary = true
-                chars[k] = repl
-                val candidate = String(chars)
-                chars[k] = orig
-                if (!PinyinSyllableAnalyzer.isStandardSyllable(candidate)) continue
-                val score = scoreSubstitution(
-                    neighborSameRow = neighbor.sameRow,
-                    neighborDist = neighbor.dist,
-                    replacement = repl,
-                    hint = hint,
-                    sylCount = 0,
-                )
-                if (best == null || score > best.score) {
-                    best = SyllableEdit(
-                        replacement = candidate,
-                        editRawPos = rawPos,
-                        deletedRawIndex = -1,
-                        score = score,
+                scratchChars[k] = repl
+                val valid = PinyinSyllableAnalyzer.isStandardChars(scratchChars, 0, len)
+                if (valid) {
+                    val score = scoreSubstitution(
+                        neighborSameRow = neighbor.sameRow,
+                        neighborDist = neighbor.dist,
+                        replacement = repl,
+                        hint = hint,
+                        sylCount = 0,
                     )
+                    if (best == null || score > best.score) {
+                        best = SyllableEdit(
+                            replacement = String(scratchChars, 0, len),
+                            editRawPos = rawPos,
+                            deletedRawIndex = -1,
+                            score = score,
+                        )
+                    }
                 }
+                scratchChars[k] = orig
             }
             val extraSec = hint?.secondaryChar
             if (!testedHintSecondary && extraSec != null && extraSec != orig && extraSec in 'a'..'z') {
-                chars[k] = extraSec
-                val candidate = String(chars)
-                chars[k] = orig
-                if (PinyinSyllableAnalyzer.isStandardSyllable(candidate)) {
+                scratchChars[k] = extraSec
+                val valid = PinyinSyllableAnalyzer.isStandardChars(scratchChars, 0, len)
+                if (valid) {
                     val score = scoreSubstitution(
                         neighborSameRow = false,
                         neighborDist = 1.5f,
@@ -518,13 +547,14 @@ object PinyinCorrectionPlanner {
                     )
                     if (best == null || score > best.score) {
                         best = SyllableEdit(
-                            replacement = candidate,
+                            replacement = String(scratchChars, 0, len),
                             editRawPos = rawPos,
                             deletedRawIndex = -1,
                             score = score,
                         )
                     }
                 }
+                scratchChars[k] = orig
             }
         }
         return best
@@ -581,6 +611,16 @@ object PinyinCorrectionPlanner {
         validSyllables: Set<String> = PinyinSyllableAnalyzer.FUZZY_SYLLABLES,
         validPrefixes: Set<String> = PinyinSyllableAnalyzer.FUZZY_PREFIXES,
     ): Int {
+        if (validSyllables === PinyinSyllableAnalyzer.FUZZY_SYLLABLES &&
+            validPrefixes === PinyinSyllableAnalyzer.FUZZY_PREFIXES
+        ) {
+            return minInternalAbbrevsTrie(s, fuzzyPinyin = true)
+        }
+        if (validSyllables === PinyinSyllableAnalyzer.STANDARD_SYLLABLES &&
+            validPrefixes === PinyinSyllableAnalyzer.EXACT_PREFIXES
+        ) {
+            return minInternalAbbrevsTrie(s, fuzzyPinyin = false)
+        }
         val n = s.length
         // dpFull[i]: min abbrevs to cover [0..i) ending on a full syllable (or start).
         // dpAny[i]: min abbrevs to cover [0..i) ending on a bare abbrev.
@@ -618,20 +658,80 @@ object PinyinCorrectionPlanner {
         return minOf(best, dpFull[n], dpAny[n])
     }
 
+    private fun minInternalAbbrevsTrie(s: String, fuzzyPinyin: Boolean): Int {
+        val n = s.length
+        val sylMask = if (fuzzyPinyin) {
+            PinyinSyllableAnalyzer.FLAG_FUZZY
+        } else {
+            PinyinSyllableAnalyzer.FLAG_STANDARD
+        }
+        val preMask = if (fuzzyPinyin) {
+            PinyinSyllableAnalyzer.FLAG_FUZZY_PREFIX
+        } else {
+            PinyinSyllableAnalyzer.FLAG_EXACT_PREFIX
+        }
+        val dpFull = IntArray(n + 1) { Int.MAX_VALUE }
+        val dpAny = IntArray(n + 1) { Int.MAX_VALUE }
+        dpFull[0] = 0
+        var best = Int.MAX_VALUE
+
+        for (i in 0 until n) {
+            val curFull = dpFull[i]
+            val curAny = dpAny[i]
+            val curMin = minOf(curFull, curAny)
+            if (curMin == Int.MAX_VALUE) continue
+
+            val maxEnd = (i + MAX_SYLLABLE_LENGTH).coerceAtMost(n)
+            var node = 0
+            for (end in i + 1..maxEnd) {
+                node = PinyinSyllableAnalyzer.trieStep(node, s[end - 1])
+                if (node < 0) break
+                val f = PinyinSyllableAnalyzer.trieFlags(node)
+                if ((f and sylMask) != 0 && curMin < dpFull[end]) {
+                    dpFull[end] = curMin
+                }
+                if (end == n && curFull != Int.MAX_VALUE && (f and preMask) != 0 && curFull < best) {
+                    best = curFull
+                }
+            }
+            val ch = s[i]
+            if (ch != 'i' && ch != 'u' && ch != 'v') {
+                val nextCost = curMin + 1
+                if (nextCost < dpAny[i + 1]) dpAny[i + 1] = nextCost
+                if (i + 2 <= n && (ch == 'z' || ch == 'c' || ch == 's') && s[i + 1] == 'h') {
+                    if (nextCost < dpAny[i + 2]) dpAny[i + 2] = nextCost
+                }
+            }
+        }
+        return minOf(best, dpFull[n], dpAny[n])
+    }
+
     private fun buildRawBoundaryIndex(
         raw: String,
-        uneditedSyllables: Set<String>,
-        validPrefixes: Set<String>,
+        fuzzyPinyin: Boolean,
     ): RawBoundaryIndex {
         val n = raw.length
+        val sylMask = if (fuzzyPinyin) {
+            PinyinSyllableAnalyzer.FLAG_FUZZY
+        } else {
+            PinyinSyllableAnalyzer.FLAG_STANDARD
+        }
+        val preMask = if (fuzzyPinyin) {
+            PinyinSyllableAnalyzer.FLAG_FUZZY_PREFIX
+        } else {
+            PinyinSyllableAnalyzer.FLAG_EXACT_PREFIX
+        }
         val prefixSyl = IntArray(n + 1) { Int.MAX_VALUE }
         prefixSyl[0] = 0
         for (i in 0 until n) {
             val cur = prefixSyl[i]
             if (cur == Int.MAX_VALUE) continue
             val maxEnd = (i + MAX_SYLLABLE_LENGTH).coerceAtMost(n)
+            var node = 0
             for (end in i + 1..maxEnd) {
-                if (raw.substring(i, end) in uneditedSyllables && cur + 1 < prefixSyl[end]) {
+                node = PinyinSyllableAnalyzer.trieStep(node, raw[end - 1])
+                if (node < 0) break
+                if ((PinyinSyllableAnalyzer.trieFlags(node) and sylMask) != 0 && cur + 1 < prefixSyl[end]) {
                     prefixSyl[end] = cur + 1
                 }
             }
@@ -646,13 +746,17 @@ object PinyinCorrectionPlanner {
 
         val minTailStart = (n - MAX_SYLLABLE_LENGTH).coerceAtLeast(1)
         for (i in n - 1 downTo 0) {
-            if (i >= minTailStart && raw.substring(i, n) in validPrefixes) {
-                suffixTailAnySyl[i] = 0
-                suffixTailAnySplit[i] = i
-            }
             val maxEnd = (i + MAX_SYLLABLE_LENGTH).coerceAtMost(n)
+            var node = 0
             for (end in i + 1..maxEnd) {
-                if (raw.substring(i, end) !in uneditedSyllables) continue
+                node = PinyinSyllableAnalyzer.trieStep(node, raw[end - 1])
+                if (node < 0) break
+                val f = PinyinSyllableAnalyzer.trieFlags(node)
+                if (end == n && i >= minTailStart && (f and preMask) != 0) {
+                    suffixTailAnySyl[i] = 0
+                    suffixTailAnySplit[i] = i
+                }
+                if ((f and sylMask) == 0) continue
                 val fullNext = suffixFull[end]
                 if (fullNext != Int.MAX_VALUE && fullNext + 1 < suffixFull[i]) {
                     suffixFull[i] = fullNext + 1

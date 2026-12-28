@@ -98,6 +98,7 @@ internal class T9LandscapePanelPainter(private val paints: KeyboardPaints) {
 
         val outerSave = canvas.save()
         canvas.clipPath(clipPath)
+        val t9Colors = T9ThemeColors.from(theme)
 
         // 1. Left candidate grid (cells + horizontal hairline dividers).
         if (textAlpha > 0) {
@@ -105,6 +106,7 @@ internal class T9LandscapePanelPainter(private val paints: KeyboardPaints) {
                 canvas = canvas,
                 panel = panel,
                 theme = theme,
+                t9Colors = t9Colors,
                 layout = candidateLayout,
                 selectedIndex = selectedCandidateIndex,
                 pressedIndex = pressedCandidateIndex,
@@ -117,9 +119,9 @@ internal class T9LandscapePanelPainter(private val paints: KeyboardPaints) {
         // 2. Vertical hairline divider between candidate grid and pinyin column.
         // Remains visible during spacebar trackpad fade (softened gently into the faded card).
         val vDivColor = if (fade > 0f) {
-            KeyboardTheme.blendRgb(theme.t9LandscapeVerticalDivider, panelSurface, fade * 0.45f)
+            KeyboardTheme.blendRgb(t9Colors.landscapeVerticalDivider, panelSurface, fade * 0.45f)
         } else {
-            theme.t9LandscapeVerticalDivider
+            t9Colors.landscapeVerticalDivider
         }
         paints.fill.style = Paint.Style.FILL
         paints.fill.color = vDivColor
@@ -137,7 +139,7 @@ internal class T9LandscapePanelPainter(private val paints: KeyboardPaints) {
             drawPinyinColumn(
                 canvas = canvas,
                 panel = panel,
-                theme = theme,
+                t9Colors = t9Colors,
                 options = pinyinOptions,
                 selectedIndex = selectedPinyinIndex,
                 pressedIndex = pressedPinyinIndex,
@@ -156,6 +158,7 @@ internal class T9LandscapePanelPainter(private val paints: KeyboardPaints) {
         canvas: Canvas,
         panel: T9LandscapePanelMetrics,
         theme: KeyboardTheme,
+        t9Colors: T9ThemeColors,
         layout: ChinesePanelLayout?,
         selectedIndex: Int,
         pressedIndex: Int,
@@ -168,7 +171,7 @@ internal class T9LandscapePanelPainter(private val paints: KeyboardPaints) {
 
         val rowHeight = panel.rowHeightPx
         val divider = panel.dividerWidthPx
-        val dividerAlpha = (contentAlpha * Color.alpha(theme.t9LandscapeHorizontalDivider))
+        val dividerAlpha = (contentAlpha * Color.alpha(t9Colors.landscapeHorizontalDivider))
             .roundToInt()
             .coerceIn(0, 255)
 
@@ -179,8 +182,8 @@ internal class T9LandscapePanelPainter(private val paints: KeyboardPaints) {
 
             // Draw highlights first, then text, so dividers stay crisp over cell edges.
             paints.fill.style = Paint.Style.FILL
-            paints.fill.color = theme.t9LandscapeFirstCandidate
-            val hlAlpha = (contentAlpha * Color.alpha(theme.t9LandscapeFirstCandidate))
+            paints.fill.color = t9Colors.landscapeFirstCandidate
+            val hlAlpha = (contentAlpha * Color.alpha(t9Colors.landscapeFirstCandidate))
                 .roundToInt()
                 .coerceIn(0, 255)
 
@@ -219,7 +222,7 @@ internal class T9LandscapePanelPainter(private val paints: KeyboardPaints) {
             }
 
             // Horizontal dividers follow scrolled rows (minimum 3 dividers across the 4 slots).
-            paints.fill.color = theme.t9LandscapeHorizontalDivider
+            paints.fill.color = t9Colors.landscapeHorizontalDivider
             paints.fill.alpha = dividerAlpha
             val totalDividerRows = max(T9Metrics.LANDSCAPE_PANEL_VISIBLE_ROWS, layout.rowCount)
             val startRow = max(1, firstRow + 1)
@@ -240,7 +243,7 @@ internal class T9LandscapePanelPainter(private val paints: KeyboardPaints) {
         } else if (rowHeight > 0f) {
             // Empty panel (idle with no predictions or numbers/more idle): still draw 3 row dividers.
             paints.fill.style = Paint.Style.FILL
-            paints.fill.color = theme.t9LandscapeHorizontalDivider
+            paints.fill.color = t9Colors.landscapeHorizontalDivider
             paints.fill.alpha = dividerAlpha
             for (r in 1 until T9Metrics.LANDSCAPE_PANEL_VISIBLE_ROWS) {
                 val y = panel.topPx + r * rowHeight
@@ -260,7 +263,7 @@ internal class T9LandscapePanelPainter(private val paints: KeyboardPaints) {
     private fun drawPinyinColumn(
         canvas: Canvas,
         panel: T9LandscapePanelMetrics,
-        theme: KeyboardTheme,
+        t9Colors: T9ThemeColors,
         options: List<String>,
         selectedIndex: Int,
         pressedIndex: Int,
@@ -284,7 +287,7 @@ internal class T9LandscapePanelPainter(private val paints: KeyboardPaints) {
         val useCache = cachedPinyinBaseSize == baseSize &&
             cachedPinyinMaxWidth == maxTextWidth &&
             cachedPinyinSizes.size >= options.size &&
-            (cachedPinyinOptions === options || cachedPinyinOptions.size == options.size)
+            (cachedPinyinOptions === options || cachedPinyinOptions == options)
         var fallbackMid = 0f
         if (!useCache) {
             paints.text.textSize = baseSize
@@ -299,17 +302,17 @@ internal class T9LandscapePanelPainter(private val paints: KeyboardPaints) {
             if (bottom <= panel.topPx || top >= panel.bottomPx) continue
             if (i == pressedIndex) {
                 paints.fill.style = Paint.Style.FILL
-                paints.fill.color = theme.t9LandscapeFirstCandidate
-                paints.fill.alpha = (contentAlpha * Color.alpha(theme.t9LandscapeFirstCandidate))
+                paints.fill.color = t9Colors.landscapeFirstCandidate
+                paints.fill.alpha = (contentAlpha * Color.alpha(t9Colors.landscapeFirstCandidate))
                     .roundToInt()
                     .coerceIn(0, 255)
                 canvas.drawRect(panel.pinyinLeftPx, top, panel.rightPx, bottom, paints.fill)
             }
             val label = options[i]
             paints.text.color = if (i == selectedIndex) {
-                theme.t9LandscapePinyinSelected
+                t9Colors.landscapePinyinSelected
             } else {
-                theme.t9LandscapePinyinUnselected
+                t9Colors.landscapePinyinUnselected
             }
             paints.text.alpha = textAlpha
             if (useCache) {

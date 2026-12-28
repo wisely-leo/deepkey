@@ -102,10 +102,6 @@ object RimeAssets {
      */
     fun ensure(context: Context, onReady: () -> Unit, onError: (Error) -> Unit) {
         val app = context.applicationContext
-        if (!RimeNative.available) {
-            mainHandler.post { onError(Error.UNSUPPORTED) }
-            return
-        }
         if (verifiedInProcess) {
             mainHandler.post(onReady)
             return
@@ -145,6 +141,7 @@ object RimeAssets {
     }
 
     private fun ensureBlocking(app: Context): Error? {
+        if (!RimeNative.available) return Error.UNSUPPORTED
         val manifest = try {
             loadManifest(app)
         } catch (error: Exception) {
@@ -295,7 +292,7 @@ object RimeAssets {
         val canonicalRootPrefix = canonicalRootPath + File.separator
         val buffer = ByteArray(BUFFER_SIZE)
         context.assets.open(PREBUILT_ASSET).use { input ->
-            java.util.zip.ZipInputStream(input.buffered()).use { zip ->
+            java.util.zip.ZipInputStream(input.buffered(BUFFER_SIZE)).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val output = File(target, entry.name)

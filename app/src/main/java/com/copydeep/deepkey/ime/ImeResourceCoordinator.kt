@@ -4,8 +4,8 @@ import android.content.Context
 import android.os.Handler
 import com.copydeep.deepkey.core.model.EmojiData
 import com.copydeep.deepkey.core.model.KeyboardCapabilities
-import com.copydeep.deepkey.core.tuning.KeyboardStrings
 import com.copydeep.deepkey.ime.chinese.RimeAssets
+import com.copydeep.deepkey.ime.chinese.RimeErrorMessages
 import com.copydeep.deepkey.ime.emoji.EmojiRepository
 import com.copydeep.deepkey.ime.kaomoji.KaomojiHistoryStore
 import com.copydeep.deepkey.ime.kaomoji.KaomojiRepository
@@ -188,12 +188,8 @@ internal class ImeResourceCoordinator(
         openKaomojiStripAsync()
     }
 
-    fun rimeErrorText(error: RimeAssets.Error): String = when (error) {
-        RimeAssets.Error.NO_SPACE -> KeyboardStrings.rimeNoSpace(RimeAssets.requiredSpaceMb(context))
-        RimeAssets.Error.UNSUPPORTED -> KeyboardStrings.RIME_UNSUPPORTED
-        RimeAssets.Error.VERSION_MISMATCH -> KeyboardStrings.RIME_VERSION_MISMATCH
-        RimeAssets.Error.EXTRACT_FAILED -> KeyboardStrings.RIME_EXTRACT_FAILED
-    }
+    fun rimeErrorText(error: RimeAssets.Error): String =
+        RimeErrorMessages.forError(error) { RimeAssets.requiredSpaceMb(context) }
 
     fun destroy() {
         invalidateKaomojiRequest()
@@ -204,7 +200,7 @@ internal class ImeResourceCoordinator(
     private fun ensureChinesePredictor() {
         if (host.isDestroyed || chinesePredictor != null) return
         chinesePredictionLoader.ensureLoaded { predictor ->
-            if (host.isDestroyed) return@ensureLoaded
+            if (host.isDestroyed || !predictor.isReady) return@ensureLoaded
             chinesePredictor = predictor
             host.onChinesePredictorReady()
         }

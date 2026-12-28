@@ -65,4 +65,21 @@ class HostKeyboardPackRegistryTest {
         assertNull(registry.packOf(KeyboardPackId.ZH_T9))
         assertEquals(KeyboardPackId.EN_QWERTY, registry.coreRegistry.fallbackSafePackId())
     }
+
+    @Test
+    fun packSurfaceExtensionComposesAllOptionalFacetsWithNoOpDefaults() {
+        val ext: PackSurfaceExtension = object : PackSurfaceExtension {}
+        val layoutFacet: PackLayoutFacet = ext
+        val auxFacet: PackAuxiliaryPanelFacet = ext
+        val gridFacet: PackGridGestureFacet = ext
+        val renderFacet: PackRenderFacet = ext
+
+        assertNull(layoutFacet.frameOverride)
+        assertFalse(layoutFacet.isGridPageActive)
+        assertFalse(layoutFacet.excludesKeyHitTest(0f, 0f))
+        assertFalse(auxFacet.onPackStripCandidateSelected("x"))
+        assertFalse(gridFacet.isCrossPopupActive)
+        assertFalse(gridFacet.isCrossPopupActiveFor(0))
+        assertFalse(renderFacet.isKeyHighlighted("a"))
+    }
 }

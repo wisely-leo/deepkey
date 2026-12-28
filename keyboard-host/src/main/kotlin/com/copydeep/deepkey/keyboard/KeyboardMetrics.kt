@@ -38,8 +38,9 @@ data class KeyboardMetrics(
     val bottomAreaHeightPx: Float,
     /**
      * Background-only strip below the regular keyboard that extends the
-     * window behind the system navigation bar. [totalHeightPx] includes this
-     * strip; key geometry does not.
+     * window behind the system navigation bar (3-button navigation only).
+     * [totalHeightPx] includes this strip; key geometry and [bottomAreaHeightPx]
+     * do not.
      */
     val bottomExtensionPx: Int = 0,
     val keyHeightPx: Float,

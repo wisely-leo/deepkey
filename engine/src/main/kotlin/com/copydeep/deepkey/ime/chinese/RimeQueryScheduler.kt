@@ -158,7 +158,7 @@ internal class RimeQueryScheduler(
     fun enqueueAsyncQuery(
         seq: Long,
         computeOutsideLock: () -> RimeCandidatePipeline.QueryStrategy,
-        runLocked: (RimeCandidatePipeline.QueryStrategy) -> RimeCandidatePipeline.QueryResult,
+        runLocked: (RimeCandidatePipeline.QueryStrategy) -> RimeCandidatePipeline.QueryResult?,
         deliverOnMain: (RimeCandidatePipeline.QueryResult) -> Unit,
     ): Boolean {
         val worker = queryExecutor ?: return false
@@ -171,7 +171,7 @@ internal class RimeQueryScheduler(
                     val strategy = computeOutsideLock()
                     val result = synchronized(nativeLock) {
                         if (closing.get() || seq != querySeq.get()) return@synchronized null
-                        runLocked(strategy).also { recordCompletedLocked(seq, it) }
+                        runLocked(strategy)?.also { recordCompletedLocked(seq, it) }
                     } ?: return@execute
                     if (closing.get() || seq <= resetEpochSeq.get()) return@execute
                     main.execute { deliverOnMain(result) }
@@ -184,6 +184,25 @@ internal class RimeQueryScheduler(
             return false
         }
         return true
+    }
+
+    fun scheduleNativeWork(
+        seq: Long,
+        runLocked: () -> Unit,
+    ): Boolean {
+        val worker = queryExecutor ?: return false
+        return try {
+            worker.execute {
+                if (closing.get() || seq != querySeq.get()) return@execute
+                synchronized(nativeLock) {
+                    if (closing.get() || seq != querySeq.get()) return@synchronized
+                    runLocked()
+                }
+            }
+            true
+        } catch (_: RejectedExecutionException) {
+            false
+        }
     }
 
     fun scheduleClearNative(

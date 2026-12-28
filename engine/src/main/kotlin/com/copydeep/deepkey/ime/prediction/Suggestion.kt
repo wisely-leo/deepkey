@@ -31,4 +31,5 @@ data class Suggestion(
     val leadingSpace: Boolean = false,
     val learnWord: String? = null,
     val previousWord: String? = null,
+    val learnDisplay: String? = null,
 )

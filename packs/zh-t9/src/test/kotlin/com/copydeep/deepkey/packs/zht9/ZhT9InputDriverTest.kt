@@ -178,6 +178,13 @@ class ZhT9InputDriverTest {
         assertFalse(driver.punctCycler.isActive)
         assertEquals(listOf("你", "，"), host.editor.committed)
 
+        // Resetting auxiliary transient drops pending punct without touching the new field's InputConnection.
+        assertTrue(driver.onEvent(PackKeyEvent.Custom(ZhT9Event.PunctuationTap(T9FlickSpec.KEY_PUNCT_ZH))))
+        assertTrue(driver.punctCycler.isActive)
+        driver.onResetAuxiliaryTransient()
+        assertFalse(driver.punctCycler.isActive)
+        assertEquals(listOf("你", "，"), host.editor.committed)
+
         // Syncing composing state emits typed ZhT9SurfaceState.PinyinOptions.
         driver.onComposingStateChanged(
             ComposingState(

@@ -1,4 +1,4 @@
-package com.copydeep.deepkey.ime.chinese
+package com.copydeep.deepkey.packs.zht9
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

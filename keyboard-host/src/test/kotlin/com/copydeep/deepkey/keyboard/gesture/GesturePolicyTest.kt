@@ -103,10 +103,10 @@ class GesturePolicyTest {
         assertTrue(GesturePolicy.allowsCandidateStrip(PlaneSwitchController.Mode.CHORD))
         assertFalse(GesturePolicy.allowsCandidateStrip(PlaneSwitchController.Mode.SLIDE))
 
-        assertTrue(GesturePolicy.allowsPinyinBar(null))
-        assertTrue(GesturePolicy.allowsPinyinBar(PlaneSwitchController.Mode.PENDING))
-        assertTrue(GesturePolicy.allowsPinyinBar(PlaneSwitchController.Mode.CHORD))
-        assertFalse(GesturePolicy.allowsPinyinBar(PlaneSwitchController.Mode.SLIDE))
+        assertTrue(GesturePolicy.allowsAuxiliaryBar(null))
+        assertTrue(GesturePolicy.allowsAuxiliaryBar(PlaneSwitchController.Mode.PENDING))
+        assertTrue(GesturePolicy.allowsAuxiliaryBar(PlaneSwitchController.Mode.CHORD))
+        assertFalse(GesturePolicy.allowsAuxiliaryBar(PlaneSwitchController.Mode.SLIDE))
 
         // Candidate panel expand chevron: enabled normally, disabled in all temporary plane-switch modes.
         assertTrue(GesturePolicy.allowsCandidatePanelExpand(null))

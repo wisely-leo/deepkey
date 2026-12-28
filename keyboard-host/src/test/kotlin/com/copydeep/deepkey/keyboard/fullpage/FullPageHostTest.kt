@@ -82,4 +82,19 @@ class FullPageHostTest {
         assertEquals(listOf("cancel:true", "cancel:false"), emoji.events)
         assertEquals(listOf("cancel:true", "cancel:false"), clipboard.events)
     }
+
+    @Test
+    fun onDetachedExitsBothActiveAndInactivePagesWithDetachingTrue() {
+        val emoji = RecordingFullPage(FullPageId.EMOJI)
+        val clipboard = RecordingFullPage(FullPageId.CLIPBOARD)
+        val host = FullPageHost(listOf(emoji, clipboard))
+
+        assertTrue(host.open(FullPageId.EMOJI, metrics))
+        host.onDetached()
+
+        assertFalse(host.isActive)
+        assertNull(host.activePageId)
+        assertEquals(listOf("enter", "exit:true"), emoji.events)
+        assertEquals(listOf("exit:true"), clipboard.events)
+    }
 }

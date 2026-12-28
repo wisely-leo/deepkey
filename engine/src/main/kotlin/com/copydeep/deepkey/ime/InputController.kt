@@ -33,6 +33,10 @@ class InputController(
     private val deletedRuns = ArrayDeque<String>()
     /** Current run, kept in commit order (deleting backwards prepends). */
     private val pendingDeletion = StringBuilder()
+    private var trackedCandidatesStart = -1
+    private var trackedCandidatesEnd = -1
+    private var expectedCommitSel = -1
+    private var expectedCommitArmed = false
 
     fun onSelectionChanged(
         start: Int,
@@ -43,6 +47,13 @@ class InputController(
         if (start >= 0 && end >= 0) {
             trackedSelectionStart = start
             trackedSelectionEnd = end
+            if (candidatesStart >= 0 && candidatesEnd >= candidatesStart) {
+                trackedCandidatesStart = candidatesStart
+                trackedCandidatesEnd = candidatesEnd
+            } else {
+                trackedCandidatesStart = -1
+                trackedCandidatesEnd = -1
+            }
         } else {
             resetSelection()
         }
@@ -56,6 +67,41 @@ class InputController(
     fun resetSelection() {
         trackedSelectionStart = -1
         trackedSelectionEnd = -1
+        trackedCandidatesStart = -1
+        trackedCandidatesEnd = -1
+        clearExpectedSelectionEcho()
+    }
+
+    /** Arms single-use selection-echo suppression once a post-commit refresh has completed. */
+    fun armCommitSelectionEcho() {
+        if (expectedCommitSel >= 0) {
+            expectedCommitArmed = true
+        }
+    }
+
+    fun clearExpectedSelectionEcho() {
+        expectedCommitSel = -1
+        expectedCommitArmed = false
+    }
+
+    /**
+     * Returns `true` when [selStart]/[selEnd] is the exact non-composing echo
+     * of our just-refreshed [commit] (always clears the single-use expectation).
+     */
+    fun consumeExpectedSelectionEcho(
+        selStart: Int,
+        selEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int,
+    ): Boolean {
+        val matched = expectedCommitArmed &&
+            expectedCommitSel >= 0 &&
+            candidatesStart < 0 &&
+            candidatesEnd < 0 &&
+            selStart == expectedCommitSel &&
+            selEnd == expectedCommitSel
+        clearExpectedSelectionEcho()
+        return matched
     }
 
     /**
@@ -178,8 +224,20 @@ class InputController(
         flushDeletion()
         clearComposingBounds()
         val connection = ic ?: return
+        val prevStart = trackedSelectionStart
+        val prevEnd = trackedSelectionEnd
+        val prevCandStart = trackedCandidatesStart
+        val prevCandEnd = trackedCandidatesEnd
         resetSelection()
         if (text.length <= COMMIT_CHUNK_SIZE) {
+            if (prevStart >= 0 && prevStart == prevEnd && text.isNotEmpty()) {
+                val baseOffset = if (prevCandStart >= 0 && prevCandEnd >= prevCandStart) {
+                    prevCandStart
+                } else {
+                    prevStart
+                }
+                expectedCommitSel = baseOffset + text.length
+            }
             connection.commitText(text, 1)
             return
         }
@@ -229,9 +287,13 @@ class InputController(
      * selecting a candidate replaces it instead of appending.
      */
     override fun replaceWithComposing(text: String, existingText: String) {
+        tryReplaceWithComposing(text, existingText)
+    }
+
+    override fun tryReplaceWithComposing(text: String, existingText: String): Boolean {
         flushDeletion()
-        if (text.isEmpty()) return
-        val connection = ic ?: return
+        if (text.isEmpty()) return false
+        val connection = ic ?: return false
         resetSelection()
         connection.beginBatchEdit()
         try {
@@ -241,15 +303,15 @@ class InputController(
             connection.finishComposingText()
             if (existingText.isNotEmpty()) {
                 val before = connection.getTextBeforeCursor(existingText.length, 0)?.toString()
-                if (before != existingText) return
+                if (before != existingText) return false
                 val deleted = connection.deleteSurroundingText(existingText.length, 0) ||
                     connection.deleteSurroundingTextInCodePoints(
                         existingText.codePointCount(0, existingText.length),
                         0,
                     )
-                if (!deleted) return
+                if (!deleted) return false
             }
-            connection.setComposingText(text, 1)
+            return connection.setComposingText(text, 1)
         } finally {
             connection.endBatchEdit()
         }
@@ -272,6 +334,9 @@ class InputController(
 
     override fun finishComposing() {
         clearComposingBounds()
+        trackedCandidatesStart = -1
+        trackedCandidatesEnd = -1
+        clearExpectedSelectionEcho()
         ic?.finishComposingText()
     }
 
@@ -324,13 +389,15 @@ class InputController(
         val rawKeyInput = isRawKeyInput(editorInfo)
         val selected: CharSequence?
         val before: CharSequence?
+        var effectiveSelStart = trackedSelectionStart
+        var effectiveSelEnd = trackedSelectionEnd
         if (rawKeyInput) {
             selected = null
             before = null
         } else {
             val extracted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 connection.getSurroundingText(DELETE_CONTEXT, 0, 0)?.let {
-                    extractSurroundingForDelete(it.text, it.selectionStart, it.selectionEnd)
+                    extractSurroundingForDelete(it.text, it.selectionStart, it.selectionEnd, it.offset)
                 }
             } else {
                 null
@@ -338,6 +405,10 @@ class InputController(
             if (extracted != null) {
                 selected = extracted.selected
                 before = extracted.before
+                if (extracted.absStart >= 0 && extracted.absEnd >= 0) {
+                    effectiveSelStart = extracted.absStart
+                    effectiveSelEnd = extracted.absEnd
+                }
             } else {
                 selected = connection.getSelectedText(0)
                 before = if (!selected.isNullOrEmpty()) {
@@ -351,8 +422,8 @@ class InputController(
             isRawKeyInput = rawKeyInput,
             selected = selected,
             before = before,
-            trackedSelStart = trackedSelectionStart,
-            trackedSelEnd = trackedSelectionEnd,
+            trackedSelStart = effectiveSelStart,
+            trackedSelEnd = effectiveSelEnd,
             isRepeat = isRepeat,
         )
         return when (action) {
@@ -363,22 +434,30 @@ class InputController(
             }
             DeleteAction.ClearSelection -> {
                 selected?.let { rememberDeletion(it.toString()) }
+                clearExpectedSelectionEcho()
+                trackedCandidatesStart = -1
+                trackedCandidatesEnd = -1
                 connection.commitText("", 1)
-                if (trackedSelectionStart >= 0 && trackedSelectionEnd >= 0) {
-                    val collapsed = min(trackedSelectionStart, trackedSelectionEnd)
+                if (effectiveSelStart >= 0 && effectiveSelEnd >= 0 && effectiveSelStart != effectiveSelEnd) {
+                    val collapsed = min(effectiveSelStart, effectiveSelEnd)
                     trackedSelectionStart = collapsed
                     trackedSelectionEnd = collapsed
+                } else {
+                    resetSelection()
                 }
                 true
             }
             is DeleteAction.DeleteCluster -> {
                 val removed = before?.toString()?.takeLast(action.utf16Length)
                 if (removed != null && removed.isNotEmpty()) rememberDeletion(removed)
+                clearExpectedSelectionEcho()
+                trackedCandidatesStart = -1
+                trackedCandidatesEnd = -1
                 val deleted = connection.deleteSurroundingText(action.utf16Length, 0) ||
                     connection.deleteSurroundingTextInCodePoints(action.codePoints, 0)
                 if (deleted) {
-                    if (trackedSelectionStart >= 0 && trackedSelectionStart == trackedSelectionEnd) {
-                        trackedSelectionStart = (trackedSelectionStart - action.utf16Length).coerceAtLeast(0)
+                    if (effectiveSelStart >= 0 && effectiveSelStart == effectiveSelEnd) {
+                        trackedSelectionStart = (effectiveSelStart - action.utf16Length).coerceAtLeast(0)
                         trackedSelectionEnd = trackedSelectionStart
                     }
                 } else {
@@ -388,6 +467,7 @@ class InputController(
                 true
             }
             DeleteAction.CompatDeleteOnce -> {
+                clearExpectedSelectionEcho()
                 // Safe AOSP LatinIME compatibility ping for custom editors/wrappers
                 // that observe deleteSurroundingText(1, 0) at index 0, without
                 // leaking a raw KEYCODE_DEL event or starting key repeat.
@@ -647,6 +727,7 @@ class InputController(
         if (direction == 0) return false
         val connection = ic ?: return false
         if (isRawKeyInput(editorInfo)) {
+            resetSelection()
             sendDpadKey(connection, direction)
             return true
         }
@@ -656,6 +737,9 @@ class InputController(
             CursorMoveAction.ClampAtBoundary -> false
             is CursorMoveAction.SetSelection -> {
                 if (connection.setSelection(action.index, action.index)) {
+                    clearExpectedSelectionEcho()
+                    trackedCandidatesStart = -1
+                    trackedCandidatesEnd = -1
                     trackedSelectionStart = action.index
                     trackedSelectionEnd = action.index
                     true
@@ -800,6 +884,8 @@ class InputController(
     internal data class DeleteContext(
         val selected: CharSequence?,
         val before: CharSequence?,
+        val absStart: Int = -1,
+        val absEnd: Int = -1,
     )
 
     companion object {
@@ -1015,20 +1101,33 @@ class InputController(
             return limit
         }
 
-        /** Extracts (selected, before) from a single API 31+ SurroundingText payload, or null if bounds are unknown. */
+        /** Extracts (selected, before, absStart, absEnd) from a single API 31+ SurroundingText payload, or null if bounds are unknown. */
         internal fun extractSurroundingForDelete(
             text: CharSequence,
             selectionStart: Int,
             selectionEnd: Int,
+            offset: Int = -1,
         ): DeleteContext? {
             if (selectionStart < 0 || selectionEnd < 0) return null
             val length = text.length
             val start = min(selectionStart, selectionEnd).coerceIn(0, length)
             val end = max(selectionStart, selectionEnd).coerceIn(0, length)
+            val absStart = if (offset >= 0) offset + start else -1
+            val absEnd = if (offset >= 0) offset + end else -1
             return if (end > start) {
-                DeleteContext(selected = text.subSequence(start, end), before = null)
+                DeleteContext(
+                    selected = text.subSequence(start, end),
+                    before = null,
+                    absStart = absStart,
+                    absEnd = absEnd,
+                )
             } else {
-                DeleteContext(selected = null, before = text.subSequence(0, start))
+                DeleteContext(
+                    selected = null,
+                    before = text.subSequence(0, start),
+                    absStart = absStart,
+                    absEnd = absEnd,
+                )
             }
         }
 

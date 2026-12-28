@@ -760,7 +760,7 @@ class InputControllerTest {
         } as InputConnection
 
         val controller = InputController(connectionProvider = { connection })
-        controller.replaceWithComposing(text = "ni hao", existingText = "64426")
+        assertFalse(controller.tryReplaceWithComposing(text = "ni hao", existingText = "64426"))
         assertEquals("hello", buffer.toString())
         assertEquals(0, setComposingCalls)
 
@@ -770,6 +770,109 @@ class InputControllerTest {
         assertEquals(3, InputController.nextCommitChunkEnd(emoji, start = 2, maxChunkSize = 1))
     }
 
+
+
+    @Test
+    fun extractSurroundingForDeletePreservesAbsoluteOffsetBounds() {
+        assertEquals(
+            InputController.DeleteContext(selected = null, before = "", absStart = 0, absEnd = 0),
+            InputController.extractSurroundingForDelete("", selectionStart = 0, selectionEnd = 0, offset = 0),
+        )
+        assertEquals(
+            InputController.DeleteContext(selected = null, before = "", absStart = 12, absEnd = 12),
+            InputController.extractSurroundingForDelete("abc", selectionStart = 0, selectionEnd = 0, offset = 12),
+        )
+        assertEquals(
+            InputController.DeleteContext(selected = "ll", before = null, absStart = 12, absEnd = 14),
+            InputController.extractSurroundingForDelete("hello", selectionStart = 4, selectionEnd = 2, offset = 10),
+        )
+    }
+
+    @Test
+    fun expectedSelectionEchoMatchesSingleRefreshedCommitAndRejectsMismatches() {
+        val connection = Proxy.newProxyInstance(
+            InputConnection::class.java.classLoader,
+            arrayOf(InputConnection::class.java),
+        ) { _, method, _ ->
+            method.name == "commitText"
+        } as InputConnection
+        val controller = InputController(connectionProvider = { connection })
+
+        // Establish known cursor at [5, 5], commit "a", and arm after refresh completes.
+        controller.onSelectionChanged(5, 5)
+        controller.commit("a")
+        // Not armed yet until post-commit refresh finishes.
+        assertFalse(controller.consumeExpectedSelectionEcho(6, 6, -1, -1))
+
+        controller.onSelectionChanged(6, 6)
+        controller.commit("b")
+        controller.armCommitSelectionEcho()
+        // Exact non-composing echo matches once and immediately clears expectation.
+        assertTrue(controller.consumeExpectedSelectionEcho(7, 7, -1, -1))
+        assertFalse(controller.consumeExpectedSelectionEcho(7, 7, -1, -1))
+
+        // Cursor tap elsewhere (or InputFilter length mismatch) does not match.
+        controller.onSelectionChanged(7, 7)
+        controller.commit("c")
+        controller.armCommitSelectionEcho()
+        assertFalse(controller.consumeExpectedSelectionEcho(3, 3, -1, -1))
+
+        // Active composing span never matches non-composing commit echo.
+        controller.onSelectionChanged(3, 3)
+        controller.commit("d")
+        controller.armCommitSelectionEcho()
+        assertFalse(controller.consumeExpectedSelectionEcho(4, 4, 0, 4))
+    }
+
+    @Test
+    fun expectedSelectionEchoUsesComposingStartForChineseCommitAndClearsOnDeleteOrMove() {
+        val connection = Proxy.newProxyInstance(
+            InputConnection::class.java.classLoader,
+            arrayOf(InputConnection::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "commitText", "finishComposingText", "deleteSurroundingText", "setSelection" -> true
+                "getTextBeforeCursor" -> "hello"
+                "getTextAfterCursor" -> "world"
+                "getSelectedText" -> null
+                else -> false
+            }
+        } as InputConnection
+        val controller = InputController(connectionProvider = { connection })
+
+        // Chinese composing span [5, 10) with cursor at 10; committing "你好" (len 2) lands at 7, not 12.
+        controller.onSelectionChanged(10, 10, candidatesStart = 5, candidatesEnd = 10)
+        controller.commit("你好")
+        controller.armCommitSelectionEcho()
+        assertFalse(controller.consumeExpectedSelectionEcho(12, 12, -1, -1))
+
+        controller.onSelectionChanged(10, 10, candidatesStart = 5, candidatesEnd = 10)
+        controller.commit("你好")
+        controller.armCommitSelectionEcho()
+        assertTrue(controller.consumeExpectedSelectionEcho(7, 7, -1, -1))
+
+        // finishComposing() clears tracked composing span so subsequent commit uses cursor offset.
+        controller.onSelectionChanged(10, 10, candidatesStart = 5, candidatesEnd = 10)
+        controller.finishComposing()
+        controller.commit("!")
+        controller.armCommitSelectionEcho()
+        assertTrue(controller.consumeExpectedSelectionEcho(11, 11, -1, -1))
+
+        // delete() clears any unarmed expectedCommitSel so subsequent arm cannot match stale commit offset.
+        controller.onSelectionChanged(5, 5)
+        controller.commit("a")
+        controller.delete()
+        controller.armCommitSelectionEcho()
+        assertFalse(controller.consumeExpectedSelectionEcho(6, 6, -1, -1))
+
+        // moveCursor() clears any unarmed expectedCommitSel as well.
+        controller.onSelectionChanged(5, 5)
+        controller.commit("b")
+        controller.onSelectionChanged(5, 5)
+        assertTrue(controller.moveCursor(-1))
+        controller.armCommitSelectionEcho()
+        assertFalse(controller.consumeExpectedSelectionEcho(6, 6, -1, -1))
+    }
     @Test
     fun clearAllRecordsTheWipedTextSoUndoDeleteRestoresIt() {
         val buffer = StringBuilder("你好世界 hello")

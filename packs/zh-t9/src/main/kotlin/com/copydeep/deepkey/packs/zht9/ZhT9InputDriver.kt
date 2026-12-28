@@ -7,8 +7,6 @@ import com.copydeep.deepkey.core.spi.PackCustomEvent
 import com.copydeep.deepkey.core.spi.PackSurfaceState
 import com.copydeep.deepkey.ime.chinese.BaseChineseInputDriver
 import com.copydeep.deepkey.ime.chinese.ChineseDriverHost
-import com.copydeep.deepkey.ime.chinese.T9PunctSet
-import com.copydeep.deepkey.ime.chinese.T9PunctuationCycler
 
 /**
  * Input driver for [ZhT9Pack]: extends [BaseChineseInputDriver] with T9
@@ -86,6 +84,10 @@ class ZhT9InputDriver(
         get() = super.isComposing || punctCycler.isActive
 
     override fun onConfirmAuxiliaryTransient(): Boolean = punctCycler.confirm()
+
+    override fun onResetAuxiliaryTransient() {
+        punctCycler.reset()
+    }
 
     override fun onComposingStateChanged(state: ComposingState?) {
         host.updatePackState(

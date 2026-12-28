@@ -30,8 +30,8 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
-RIME_TAG = "1.18.0"
-RIME_COMMIT = "1c0a468e7fff2b2763400abe1e892ed66d08b00e"
+RIME_TAG = "1.19.0"
+RIME_COMMIT = "49c36d6d1b637962900ac0be4e9fc78b5c09ef33"
 # Dependencies pinned to librime's own submodule commits.
 DEPS: tuple[tuple[str, str], ...] = (
     ("leveldb", "bb74ef739973a70ca9f0d90788a1da89b788c0ad"),

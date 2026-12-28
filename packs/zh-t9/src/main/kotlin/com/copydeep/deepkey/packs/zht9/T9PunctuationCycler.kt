@@ -1,6 +1,4 @@
-package com.copydeep.deepkey.ime.chinese
-
-import com.copydeep.deepkey.core.model.T9PunctuationSpecs
+package com.copydeep.deepkey.packs.zht9
 
 /**
  * Punctuation sets supporting iOS 18 T9 tap-to-cycle composing input:
@@ -13,16 +11,16 @@ enum class T9PunctSet(
     val stripCandidates: List<String>,
 ) {
     CHINESE(
-        keyId = T9PunctuationSpecs.KEY_PUNCT_ZH,
-        cycle = T9PunctuationSpecs.ZH_PUNCT_CYCLE,
+        keyId = T9FlickSpec.KEY_PUNCT_ZH,
+        cycle = T9FlickSpec.ZH_PUNCT_CYCLE,
         stripCandidates = listOf(
             "。", "？", "！", "……", "～", "#", "：", "、", "“”",
             "；", "（", "）", "《", "》", "—", "·",
         ),
     ),
     NUMERIC(
-        keyId = T9PunctuationSpecs.KEY_PUNCT_NUM,
-        cycle = T9PunctuationSpecs.NUM_PUNCT_CYCLE,
+        keyId = T9FlickSpec.KEY_PUNCT_NUM,
+        cycle = T9FlickSpec.NUM_PUNCT_CYCLE,
         stripCandidates = listOf(
             ",", ":", "-", "/", "%", "¥", "$", "@", "#", "^",
             "_", "+", "=", "?",
@@ -176,6 +174,6 @@ class T9PunctuationCycler(
     }
 
     companion object {
-        const val DEFAULT_TIMEOUT_MS: Long = T9PunctuationSpecs.DEFAULT_CYCLE_TIMEOUT_MS
+        const val DEFAULT_TIMEOUT_MS: Long = T9FlickSpec.DEFAULT_CYCLE_TIMEOUT_MS
     }
 }

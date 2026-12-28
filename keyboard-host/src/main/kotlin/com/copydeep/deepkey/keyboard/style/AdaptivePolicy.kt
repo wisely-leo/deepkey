@@ -11,8 +11,8 @@ object AdaptivePolicy {
 
     /**
      * Compact portrait bottom margin (in reference pt) used automatically on
-     * 3-button / 2-button navigation devices, where Android already stacks the
-     * IME above the system navigation bar (~10dp on the reference phone).
+     * 3-button / 2-button navigation devices as the net gap above the system
+     * navigation bar strip (~10dp on the reference phone).
      */
     const val BUTTON_NAV_PORTRAIT_BOTTOM_AREA_PT = 12f
 
@@ -64,13 +64,13 @@ object AdaptivePolicy {
 
     /**
      * Background-only strip appended below the regular keyboard for the system
-     * navigation bar / gesture strip when the IME window draws edge-to-edge.
+     * navigation bar when the IME window draws edge-to-edge.
      *
      * 3-button / 2-button navigation keeps its compact bottom blank area (12pt
      * portrait / 14pt landscape) as the net gap *above* the bar, so the bar
-     * itself is added as a strip. Gesture navigation's larger bottom blank
-     * area was measured on iOS including the home indicator, so it absorbs the
-     * inset instead (see [resolvedBottomAreaHeightPx]).
+     * itself is added as a strip. Gesture navigation's bottom blank area was
+     * measured on iOS including the home indicator, so it absorbs the inset
+     * instead (see [resolvedBottomAreaHeightPx]).
      */
     fun navigationBarExtensionPx(insetPx: Int, isButtonNavigation: Boolean): Int =
         if (isButtonNavigation) insetPx.coerceAtLeast(0) else 0
@@ -81,10 +81,8 @@ object AdaptivePolicy {
      *
      * In 3-button / 2-button navigation the blank area is untouched and the
      * bar is added as [navigationBarExtensionPx]. In gesture navigation the
-     * inset is absorbed into the blank area (`max(bottom, inset)`): the regular
-     * gesture bottom area (80pt portrait / 14pt landscape) is designed to cover
-     * the whole bottom band, so it must not be stacked with the system strip a
-     * second time. The inset only backstops a user-shrunk blank area.
+     * inset is absorbed into the blank area (`max(bottom, inset)`), backstopping
+     * a user-shrunk blank area without stacking a second strip on top.
      */
     fun resolvedBottomAreaHeightPx(
         bottomAreaHeightPx: Float,
@@ -147,16 +145,115 @@ object AdaptivePolicy {
     const val MAX_LANDSCAPE_KEYBOARD_HEIGHT_RATIO = 0.50f
 
     /**
+     * Solved portrait vertical geometry shared by [PortraitStyle] and
+     * pack-specific portrait layouts (such as Chinese T9), keeping width-based
+     * scaling, display-height capping, key-height scaling, and DPI-immune bottom
+     * spacing governed by a single pure-JVM solver.
+     */
+    data class PortraitVerticalSolution(
+        val contentWidthPx: Float,
+        val scaleX: Float,
+        val baseKeyHeightPx: Float,
+        val keyHeightPx: Float,
+        val visualPtPx: Float,
+        val scaleY: Float,
+        val capFactor: Float,
+        val defaultBottomAreaPx: Float,
+        val bottomAreaHeightPx: Float,
+        val bottomExtensionPx: Int = 0,
+    )
+
+    /**
+     * Largest portrait key height (in physical px) for [displayHeightPx] given
+     * [totalRefHeightPt], [keyHeightPt], and [maxHeightRatio].
+     */
+    fun maxPortraitKeyHeightPx(
+        displayHeightPx: Float,
+        totalRefHeightPt: Float,
+        keyHeightPt: Float,
+        maxHeightRatio: Float,
+    ): Float {
+        val units = totalRefHeightPt / keyHeightPt
+        return displayHeightPx * maxHeightRatio / units
+    }
+
+    /**
      * Largest portrait key height (in physical px) for [displayHeightPx].
      * Vertical units are expressed in key heights using the reference candidate
      * bar, key area and bottom accessory.
      */
-    fun maxPortraitKeyHeightPx(displayHeightPx: Float): Float {
-        val units = (
-            KeyboardReference.SUGGESTION_BAR_HEIGHT_PT +
-                KeyboardReference.KEY_AREA_HEIGHT_PT +
-                KeyboardReference.BOTTOM_AREA_HEIGHT_PT
-            ) / KeyboardReference.KEY_HEIGHT_PT
-        return displayHeightPx * MAX_PORTRAIT_KEYBOARD_HEIGHT_RATIO / units
+    fun maxPortraitKeyHeightPx(displayHeightPx: Float): Float = maxPortraitKeyHeightPx(
+        displayHeightPx = displayHeightPx,
+        totalRefHeightPt = KeyboardReference.SUGGESTION_BAR_HEIGHT_PT +
+            KeyboardReference.KEY_AREA_HEIGHT_PT +
+            KeyboardReference.BOTTOM_AREA_HEIGHT_PT,
+        keyHeightPt = KeyboardReference.KEY_HEIGHT_PT,
+        maxHeightRatio = MAX_PORTRAIT_KEYBOARD_HEIGHT_RATIO,
+    )
+
+    /**
+     * Unified DPI-immune portrait vertical solver shared by QWERTY and T9 packs.
+     */
+    fun solvePortraitVertical(
+        environment: KeyboardEnvironment,
+        referenceWidthPt: Float,
+        keyHeightPt: Float,
+        totalRefHeightPt: Float,
+        maxHeightRatio: Float,
+        defaultGestureBottomPt: Float,
+    ): PortraitVerticalSolution {
+        val contentWidthPx = kotlin.math.max(environment.windowWidthPx, 1).toFloat()
+        val scaleX = contentWidthPx / referenceWidthPt
+        val widthBasedKeyHeightPx = keyHeightPt * contentWidthPx / referenceWidthPt
+        val maxKeyHeightPx = maxPortraitKeyHeightPx(
+            displayHeightPx = kotlin.math.max(environment.displayHeightPx, 1).toFloat(),
+            totalRefHeightPt = totalRefHeightPt,
+            keyHeightPt = keyHeightPt,
+            maxHeightRatio = maxHeightRatio,
+        )
+        val baseKeyHeightPx = kotlin.math.max(1f, kotlin.math.min(widthBasedKeyHeightPx, maxKeyHeightPx))
+        val capFactor = if (widthBasedKeyHeightPx > 0f) {
+            (baseKeyHeightPx / widthBasedKeyHeightPx).coerceIn(0f, 1f)
+        } else {
+            1f
+        }
+        val visualPtPx = baseKeyHeightPx / keyHeightPt
+        val keyHeightMultiplier = resolvePortraitKeyHeightScale(environment.portraitKeyHeightScale)
+        val keyHeightPx = baseKeyHeightPx * keyHeightMultiplier
+        val scaleY = visualPtPx * keyHeightMultiplier
+        val autoBottomPt = if (environment.isButtonNavigation) {
+            BUTTON_NAV_PORTRAIT_BOTTOM_AREA_PT
+        } else {
+            defaultGestureBottomPt
+        }
+        val defaultBottomAreaPx = autoBottomPt * visualPtPx
+        val userBottomAreaPx = resolveBottomAreaPx(
+            overridePt = environment.portraitBottomAreaPt,
+            defaultBottomPx = defaultBottomAreaPx,
+            visualPtPx = visualPtPx,
+            maxPt = MAX_PORTRAIT_BOTTOM_AREA_PT,
+        )
+        val insetPx = environment.navigationBarBottomInsetPx
+        val bottomAreaHeightPx = resolvedBottomAreaHeightPx(
+            bottomAreaHeightPx = userBottomAreaPx,
+            insetPx = insetPx,
+            isButtonNavigation = environment.isButtonNavigation,
+        )
+        val bottomExtensionPx = navigationBarExtensionPx(
+            insetPx = insetPx,
+            isButtonNavigation = environment.isButtonNavigation,
+        )
+        return PortraitVerticalSolution(
+            contentWidthPx = contentWidthPx,
+            scaleX = scaleX,
+            baseKeyHeightPx = baseKeyHeightPx,
+            keyHeightPx = keyHeightPx,
+            visualPtPx = visualPtPx,
+            scaleY = scaleY,
+            capFactor = capFactor,
+            defaultBottomAreaPx = defaultBottomAreaPx,
+            bottomAreaHeightPx = bottomAreaHeightPx,
+            bottomExtensionPx = bottomExtensionPx,
+        )
     }
 }

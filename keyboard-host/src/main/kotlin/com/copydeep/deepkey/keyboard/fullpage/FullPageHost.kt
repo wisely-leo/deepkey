@@ -104,6 +104,14 @@ class FullPageHost(
         }
     }
 
+    /** Releases active state and retained painter/layout caches for all pages on view detach. */
+    fun onDetached() {
+        activePageId = null
+        for (page in byId.values) {
+            page.onExit(detaching = true)
+        }
+    }
+
     /** Draws the active full page if any; returns `true` when it handled the frame. */
     fun drawActive(
         canvas: Canvas,

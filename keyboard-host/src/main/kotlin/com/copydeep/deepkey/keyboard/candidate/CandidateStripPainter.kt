@@ -33,6 +33,8 @@ internal class CandidateStripPainter(private val paints: KeyboardPaints) {
         fadeSnappedSlot: Int = -1,
         fadeProgress: Float = 1f,
         contentAlpha: Float = 1f,
+        preEllipsizedLabels: Array<String>? = null,
+        preEllipsizedPreviousLabels: Array<String>? = null,
     ) {
         val contentLeft = metrics.contentLeftPx
         val cellWidth = QuickTypeStripLayout.cellWidth(metrics.contentWidthPx)
@@ -107,54 +109,42 @@ internal class CandidateStripPainter(private val paints: KeyboardPaints) {
             val nextLabel = suggestions.getOrNull(i).orEmpty()
             val prevLabel = if (fading) previousSuggestions.getOrNull(i).orEmpty() else ""
             val animateSlot = fading && i != fadeSnappedSlot && prevLabel != nextLabel
+            val nextShown = preEllipsizedLabels?.getOrNull(i)
+                ?: if (nextLabel.isEmpty()) "" else KeyboardText.ellipsize(paints.text, nextLabel, maxCellTextWidth)
+            val prevShown = if (animateSlot) {
+                preEllipsizedPreviousLabels?.getOrNull(i)
+                    ?: if (prevLabel.isEmpty()) "" else KeyboardText.ellipsize(paints.text, prevLabel, maxCellTextWidth)
+            } else {
+                ""
+            }
             canvas.save()
             canvas.clipRect(left + inset, 0f, left + cellWidth - inset, barHeight)
             if (animateSlot) {
                 val prevStart = previousStartAlphas?.getOrNull(i)?.coerceIn(0f, 1f) ?: 1f
                 val outAlpha = ((1f - fadeProgress) * prevStart * alphaScale * 255f).roundToInt().coerceIn(0, 255)
                 val inAlpha = (fadeProgress * alphaScale * 255f).roundToInt().coerceIn(0, 255)
-                if (outAlpha > 0 && prevLabel.isNotEmpty()) {
-                    drawQuickTypeLabel(canvas, prevLabel, left, cellWidth, maxCellTextWidth, baseline, outAlpha)
+                if (outAlpha > 0 && prevShown.isNotEmpty()) {
+                    drawQuickTypeLabel(canvas, prevShown, left, cellWidth, baseline, outAlpha)
                 }
-                if (inAlpha > 0 && nextLabel.isNotEmpty()) {
-                    drawQuickTypeLabel(canvas, nextLabel, left, cellWidth, maxCellTextWidth, baseline, inAlpha)
+                if (inAlpha > 0 && nextShown.isNotEmpty()) {
+                    drawQuickTypeLabel(canvas, nextShown, left, cellWidth, baseline, inAlpha)
                 }
-            } else if (steadyAlpha > 0 && nextLabel.isNotEmpty()) {
-                drawQuickTypeLabel(canvas, nextLabel, left, cellWidth, maxCellTextWidth, baseline, steadyAlpha)
+            } else if (steadyAlpha > 0 && nextShown.isNotEmpty()) {
+                drawQuickTypeLabel(canvas, nextShown, left, cellWidth, baseline, steadyAlpha)
             }
             canvas.restore()
         }
         paints.text.alpha = 255
     }
 
-    private val quickTypeEllipsizeCache = HashMap<String, String>(16)
-    private var cachedQuickTypeTextSizePx = -1f
-    private var cachedQuickTypeMaxWidthPx = -1f
-
-    private fun ellipsizeQuickType(label: String, maxTextWidth: Float): String {
-        val textSize = paints.text.textSize
-        if (textSize != cachedQuickTypeTextSizePx || maxTextWidth != cachedQuickTypeMaxWidthPx) {
-            cachedQuickTypeTextSizePx = textSize
-            cachedQuickTypeMaxWidthPx = maxTextWidth
-            quickTypeEllipsizeCache.clear()
-        }
-        quickTypeEllipsizeCache[label]?.let { return it }
-        val ellipsized = KeyboardText.ellipsize(paints.text, label, maxTextWidth)
-        if (quickTypeEllipsizeCache.size >= 32) quickTypeEllipsizeCache.clear()
-        quickTypeEllipsizeCache[label] = ellipsized
-        return ellipsized
-    }
-
     private fun drawQuickTypeLabel(
         canvas: Canvas,
-        label: String,
+        shown: String,
         cellLeft: Float,
         cellWidth: Float,
-        maxTextWidth: Float,
         baseline: Float,
         alpha: Int,
     ) {
-        val shown = ellipsizeQuickType(label, maxTextWidth)
         if (shown.isEmpty()) return
         paints.text.alpha = alpha
         canvas.drawText(shown, cellLeft + cellWidth / 2f, baseline, paints.text)

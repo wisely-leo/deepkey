@@ -291,7 +291,7 @@ class FullPageMetricsTest {
     }
 
     @Test
-    fun fullPageCoversTheButtonNavigationBarStrip() {
+    fun fullPageCoversTheButtonNavigationBarStripWithoutInflatingBottomArea() {
         val insetPx = 120
         val base = KeyboardMetrics.compute(
             KeyboardEnvironment.synthetic(
@@ -317,7 +317,16 @@ class FullPageMetricsTest {
         assertEquals(insetPx, page.bottomExtensionPx)
         assertEquals(base.totalHeightPx + insetPx, extended.totalHeightPx)
         assertEquals(basePage.totalHeightPx + insetPx, page.totalHeightPx)
-        assertEquals(basePage.bottomAreaHeightPx + insetPx, page.bottomAreaHeightPx, 0.01f)
+        assertEquals(extended.totalHeightPx, page.totalHeightPx)
+        // Symmetry with KeyboardMetrics/T9Metrics: bottomAreaHeightPx stays the
+        // net gap above the bar, while totalHeightPx includes bottomExtensionPx.
+        assertEquals(basePage.bottomAreaHeightPx, page.bottomAreaHeightPx, 0.01f)
+        assertEquals(
+            page.totalHeightPx.toFloat(),
+            page.gridTopPx + page.gridHeightPx + page.controlBarHeightPx +
+                page.bottomAreaHeightPx + page.bottomExtensionPx,
+            1.0f,
+        )
         // Grid and control row keep matching the regular keyboard exactly.
         assertEquals(basePage.bottomAreaTopPx, page.bottomAreaTopPx, 0.01f)
         assertEquals(basePage.controlBarTopPx, page.controlBarTopPx, 0.01f)

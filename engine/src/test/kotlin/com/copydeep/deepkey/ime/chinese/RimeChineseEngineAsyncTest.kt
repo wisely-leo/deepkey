@@ -49,13 +49,15 @@ class RimeChineseEngineAsyncTest {
         val setInputCalls = ArrayList<String>()
         val selectSchemaCalls = ArrayList<String>()
         val menuCalls = ArrayList<String>()
+        val menuLimits = ArrayList<Int>()
         val selectCalls = ArrayList<Int>()
         var clearCalls = 0
         var destroyCalls = 0
+        var failSchemaId: String? = null
 
         override fun selectSchema(session: Long, schemaId: String): Boolean {
             selectSchemaCalls.add(schemaId)
-            return true
+            return schemaId != failSchemaId
         }
         override fun setOption(session: Long, option: String, value: Boolean) = Unit
 
@@ -72,6 +74,7 @@ class RimeChineseEngineAsyncTest {
             comments: Array<String?>?,
         ): Array<String> {
             menuCalls.add(currentInput)
+            menuLimits.add(limit)
             val rows = responses[currentInput].orEmpty().take(limit)
             spans[0] = 0
             return Array(rows.size) { i ->
@@ -775,5 +778,164 @@ class RimeChineseEngineAsyncTest {
         val state = engine.input('i')
         assertNotNull(state)
         assertEquals("sync fallback must populate real candidates on rejection", listOf("你", "拟"), state!!.candidates)
+    }
+
+    @Test
+    fun asyncConfigureAppliesSchemaOffMainThreadAndBeforeNextQuery() {
+        val worker = ManualExecutor()
+        val main = ManualExecutor()
+        val bridge = FakeNativeBridge(
+            mutableMapOf(
+                "64" to listOf(CandidateRow("你", 2, comment = "ni")),
+            ),
+        )
+        val engine = RimeChineseEngine(
+            session = 1L,
+            initialSchema = ChineseSchema.QWERTY,
+            initialFuzzyPinyin = true,
+            queryExecutor = worker,
+            mainExecutor = main,
+            bridge = bridge,
+        )
+
+        // Switching schema in async mode must not block on native selectSchema on main thread.
+        assertTrue(engine.configure(ChineseSchema.T9, fuzzyPinyin = false))
+        assertTrue(bridge.selectSchemaCalls.isEmpty())
+
+        // Even if typing immediately coalesces the eager schema task, the query applies the new schema first.
+        engine.input('6')
+        engine.input('4')
+        worker.drainAll()
+        main.drainAll()
+        assertEquals(listOf("t9_exact"), bridge.selectSchemaCalls)
+        assertEquals(listOf("你"), engine.composing?.candidates)
+    }
+
+    @Test
+    fun asyncTypingUsesInitialMenuLimitExpandsLazilyAndCommitUsesCompactLimit() {
+        val worker = ManualExecutor()
+        val main = ManualExecutor()
+        val delivered = ArrayList<ComposingState>()
+        val manyRows = List(60) { i -> CandidateRow("字$i", 2) }
+        val bridge = FakeNativeBridge(
+            mutableMapOf(
+                "ni" to manyRows,
+            ),
+        )
+        val engine = RimeChineseEngine(
+            session = 1L,
+            initialSchema = ChineseSchema.QWERTY,
+            queryExecutor = worker,
+            mainExecutor = main,
+            onAsyncStateUpdated = { delivered.add(it) },
+            bridge = bridge,
+        )
+
+        engine.input('n')
+        engine.input('i')
+        worker.drainAll()
+        main.drainAll()
+
+        assertEquals(listOf(RimeCandidatePipeline.INITIAL_MENU_LIMIT), bridge.menuLimits)
+        assertEquals(RimeCandidatePipeline.INITIAL_MENU_LIMIT, engine.composing?.candidates?.size)
+        assertTrue(engine.composing?.hasMoreCandidates == true)
+        assertEquals(listOf("ni"), bridge.setInputCalls)
+
+        // Expanding requests full MENU_LIMIT without redundant setInput on matching session.
+        engine.expandCandidates()
+        worker.drainAll()
+        main.drainAll()
+
+        assertEquals(
+            listOf(RimeCandidatePipeline.INITIAL_MENU_LIMIT, RimeCandidatePipeline.MENU_LIMIT),
+            bridge.menuLimits,
+        )
+        assertEquals(60, engine.composing?.candidates?.size)
+        assertFalse(engine.composing?.hasMoreCandidates == true)
+        assertEquals(listOf("ni"), bridge.setInputCalls)
+
+        // Second expand call is a no-op once full menu is loaded.
+        engine.expandCandidates()
+        assertEquals(0, worker.pendingCount)
+
+        // Immediate commit while query is in flight uses COMMIT_MENU_LIMIT (16).
+        engine.reset()
+        worker.drainAll()
+        bridge.menuLimits.clear()
+        engine.input('n')
+        engine.input('i')
+        assertEquals("字0", engine.commit())
+        assertEquals(listOf(RimeCandidatePipeline.COMMIT_MENU_LIMIT), bridge.menuLimits)
+    }
+
+    @Test
+    fun fallbackEnglishLexiconDoesNotUnfreezeDeleteRepeatCandidates() {
+        val worker = ManualExecutor()
+        val main = ManualExecutor()
+        val bridge = FakeNativeBridge(
+            mutableMapOf(
+                "nihao" to listOf(CandidateRow("你好", 5)),
+                "niha" to listOf(CandidateRow("你哈", 4)),
+            ),
+        )
+        val engine = RimeChineseEngine(
+            session = 1L,
+            initialSchema = ChineseSchema.QWERTY,
+            queryExecutor = worker,
+            mainExecutor = main,
+            bridge = bridge,
+        )
+
+        for (ch in "nihao") engine.input(ch)
+        worker.drainAll()
+        main.drainAll()
+        bridge.setInputCalls.clear()
+
+        // Enter deferred delete repeat; attaching English lexicon must NOT trigger a query.
+        engine.backspace(deferQuery = true)
+        engine.setFallbackEnglishLexicon(
+            com.copydeep.deepkey.ime.prediction.AssetLexicon.fromData(words = mapOf("niha" to 100L)),
+        )
+        assertEquals(0, worker.pendingCount)
+        assertTrue(bridge.setInputCalls.isEmpty())
+
+        // Calling expandCandidates() during deferred delete repeat must also be a no-op
+        // so flushing afterward delivers fresh candidates cleanly.
+        engine.expandCandidates()
+        assertEquals(0, worker.pendingCount)
+        engine.flushDeferredQuery()
+        worker.drainAll()
+        main.drainAll()
+        assertEquals(listOf("你哈"), engine.composing?.candidates)
+    }
+
+    @Test
+    fun failedSyncConfigureRollsBackDesiredSchemaId() {
+        val bridge = FakeNativeBridge(
+            mutableMapOf(
+                "ni" to listOf(CandidateRow("你", 2)),
+            ),
+        ).apply {
+            failSchemaId = "t9"
+        }
+        val engine = RimeChineseEngine(
+            session = 1L,
+            initialSchema = ChineseSchema.QWERTY,
+            initialFuzzyPinyin = true,
+            queryExecutor = null,
+            mainExecutor = null,
+            bridge = bridge,
+        )
+
+        assertFalse(engine.configure(ChineseSchema.T9, fuzzyPinyin = true))
+        assertEquals(ChineseSchema.QWERTY, engine.schema)
+
+        // Subsequent input must continue using the prior QWERTY schema rather than retrying failed "t9".
+        bridge.selectSchemaCalls.clear()
+        engine.input('n')
+        val state = engine.input('i')
+        assertNotNull(state)
+        assertEquals(listOf("你"), state!!.candidates)
+        assertTrue(bridge.selectSchemaCalls.isEmpty())
     }
 }

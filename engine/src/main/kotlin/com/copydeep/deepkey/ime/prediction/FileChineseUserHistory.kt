@@ -1,9 +1,10 @@
 package com.copydeep.deepkey.ime.prediction
 
+import com.copydeep.deepkey.ime.FileHistoryPersistence
+import com.copydeep.deepkey.ime.HistoryRetention
 import com.copydeep.deepkey.ime.StoragePaths
 import com.copydeep.deepkey.ime.saturatingAdd
 import java.io.File
-import java.io.IOException
 import java.util.concurrent.Executor
 
 /** Read-only view of locally learned Chinese starters and association pairs. */
@@ -63,7 +64,7 @@ class FileChineseUserHistory private constructor(
         readLoadedFromDisk = {
             val loadedStarters = HashMap<String, Record>()
             val loadedBigrams = HashMap<String, MutableMap<String, Record>>()
-            readInto(file, loadedStarters, loadedBigrams)
+            readInto(file, loadedStarters, loadedBigrams, fallbackTimestampSec = clockSeconds())
             if (loadedStarters.isEmpty() && loadedBigrams.isEmpty()) null else LoadedData(loadedStarters, loadedBigrams)
         },
         mergeLoadedLocked = ::mergeLoadedLocked,
@@ -88,20 +89,22 @@ class FileChineseUserHistory private constructor(
     override fun hasContinuations(head: String): Boolean =
         head.isNotEmpty() && !bigramsMap[head].isNullOrEmpty()
 
-    /** Selects the top-[limit] entries in [ENTRY_COMPARATOR] order without sorting the full map. */
+    /** Selects the top-[limit] entries ranked by time-decayed effective score without sorting the full map. */
     private fun topKEntries(
         map: Map<String, Record>,
         limit: Int,
     ): List<ChineseHistoryEntry> {
+        val now = clockSeconds()
         val cap = minOf(limit, map.size)
-        val top = ArrayList<Map.Entry<String, Record>>(cap)
-        for (entry in map.entries) {
-            top.insertTopK(cap, entry) { a, b -> ENTRY_COMPARATOR.compare(a, b) < 0 }
+        val top = ArrayList<ScoredEntry>(cap)
+        for ((text, rec) in map) {
+            val score = HistoryRetention.decayedScore(rec.count, rec.lastUsedSec, now, HALF_LIFE_SECONDS)
+            top.insertTopK(cap, ScoredEntry(text, rec, score), ::isBetterEntry)
         }
         return ArrayList<ChineseHistoryEntry>(top.size).apply {
             for (i in 0 until top.size) {
                 val e = top[i]
-                add(ChineseHistoryEntry(e.key, e.value.count))
+                add(ChineseHistoryEntry(e.text, e.record.count))
             }
         }
     }
@@ -171,28 +174,55 @@ class FileChineseUserHistory private constructor(
     }
 
     private fun prune() {
+        val now = clockSeconds()
         if (startersMap.size > MAX_STARTERS) {
-            val kept = startersMap.entries
-                .sortedWith(ENTRY_COMPARATOR)
-                .take(MAX_STARTERS)
-                .associate { it.key to it.value }
+            val scored = startersMap.entries.map { (text, rec) ->
+                ScoredEntry(
+                    text = text,
+                    record = rec,
+                    score = HistoryRetention.decayedScore(rec.count, rec.lastUsedSec, now, HALF_LIFE_SECONDS),
+                )
+            }
+            val kept = HistoryRetention.selectRetained(
+                items = scored,
+                maxEntries = MAX_STARTERS,
+                now = now,
+                graceWindow = GRACE_WINDOW_SECONDS,
+                lastUsedOf = { it.record.lastUsedSec },
+                scoreComparator = SCORED_ENTRY_COMPARATOR,
+                recencyComparator = RECENT_ENTRY_COMPARATOR,
+            )
             startersMap.clear()
-            startersMap.putAll(kept)
+            for (item in kept) {
+                startersMap[item.text] = item.record
+            }
         }
         val pairCount = bigramsMap.values.sumOf { it.size }
         if (pairCount > MAX_BIGRAMS) {
-            val kept = bigramsMap.entries
-                .flatMap { (previous, nexts) ->
-                    nexts.map { (next, rec) -> PairEntry(previous, next, rec) }
+            val scored = ArrayList<ScoredPair>(pairCount)
+            bigramsMap.forEach { (previous, nexts) ->
+                nexts.forEach { (next, rec) ->
+                    scored += ScoredPair(
+                        previous = previous,
+                        next = next,
+                        record = rec,
+                        score = HistoryRetention.decayedScore(rec.count, rec.lastUsedSec, now, HALF_LIFE_SECONDS),
+                    )
                 }
-                .sortedWith(PAIR_COMPARATOR)
-                .take(MAX_BIGRAMS)
-                .groupBy { it.previous }
-                .mapValues { (_, entries) ->
-                    entries.associate { it.next to it.record }.toMutableMap()
-                }
+            }
+            val kept = HistoryRetention.selectRetained(
+                items = scored,
+                maxEntries = MAX_BIGRAMS,
+                now = now,
+                graceWindow = GRACE_WINDOW_SECONDS,
+                lastUsedOf = { it.record.lastUsedSec },
+                scoreComparator = SCORED_PAIR_COMPARATOR,
+                recencyComparator = RECENT_PAIR_COMPARATOR,
+            )
             bigramsMap.clear()
-            bigramsMap.putAll(kept)
+            for (item in kept) {
+                bigramsMap.getOrPut(item.previous) { HashMap() }[item.next] = item.record
+            }
         }
     }
 
@@ -217,6 +247,19 @@ class FileChineseUserHistory private constructor(
         val record: Record,
     )
 
+    private data class ScoredEntry(
+        val text: String,
+        val record: Record,
+        val score: Double,
+    )
+
+    private data class ScoredPair(
+        val previous: String,
+        val next: String,
+        val record: Record,
+        val score: Double,
+    )
+
     companion object {
         private const val MAX_STARTERS = 500
         private const val MAX_BIGRAMS = 2000
@@ -224,6 +267,8 @@ class FileChineseUserHistory private constructor(
         private const val MAX_WORD_LEN = 4
         private const val SAVE_DELAY_SECONDS = 2L
         private const val SAVE_VERSION = 1
+        private const val HALF_LIFE_SECONDS = HistoryRetention.DEFAULT_HALF_LIFE_SECONDS
+        private const val GRACE_WINDOW_SECONDS = HistoryRetention.DEFAULT_GRACE_WINDOW_SECONDS
 
         private val ENTRY_COMPARATOR = compareByDescending<Map.Entry<String, Record>> { it.value.count }
             .thenByDescending { it.value.lastUsedSec }
@@ -233,6 +278,32 @@ class FileChineseUserHistory private constructor(
             .thenByDescending { it.record.lastUsedSec }
             .thenBy { it.previous }
             .thenBy { it.next }
+
+        private val SCORED_ENTRY_COMPARATOR = compareByDescending<ScoredEntry> { it.score }
+            .thenByDescending { it.record.lastUsedSec }
+            .thenBy { it.text }
+
+        private val RECENT_ENTRY_COMPARATOR = compareByDescending<ScoredEntry> { it.record.lastUsedSec }
+            .thenByDescending { it.score }
+            .thenBy { it.text }
+
+        private val SCORED_PAIR_COMPARATOR = compareByDescending<ScoredPair> { it.score }
+            .thenByDescending { it.record.lastUsedSec }
+            .thenBy { it.previous }
+            .thenBy { it.next }
+
+        private val RECENT_PAIR_COMPARATOR = compareByDescending<ScoredPair> { it.record.lastUsedSec }
+            .thenByDescending { it.score }
+            .thenBy { it.previous }
+            .thenBy { it.next }
+
+        private fun isBetterEntry(a: ScoredEntry, b: ScoredEntry): Boolean {
+            if (a.score != b.score) return a.score > b.score
+            if (a.record.lastUsedSec != b.record.lastUsedSec) {
+                return a.record.lastUsedSec > b.record.lastUsedSec
+            }
+            return a.text < b.text
+        }
 
         internal fun isLearnableWord(text: String): Boolean =
             text.isNotEmpty() &&
@@ -270,9 +341,9 @@ class FileChineseUserHistory private constructor(
             val starters = HashMap<String, Record>()
             val bigrams = HashMap<String, MutableMap<String, Record>>()
             return try {
-                readInto(file, starters, bigrams)
+                readInto(file, starters, bigrams, fallbackTimestampSec = 0L)
                 snapshotOf(starters, bigrams)
-            } catch (_: IOException) {
+            } catch (_: Throwable) {
                 ChineseHistorySnapshot.Empty
             }
         }
@@ -291,6 +362,7 @@ class FileChineseUserHistory private constructor(
             file: File,
             starters: MutableMap<String, Record>,
             bigrams: MutableMap<String, MutableMap<String, Record>>,
+            fallbackTimestampSec: Long = 0L,
         ) {
             file.bufferedReader(Charsets.UTF_8).use { reader ->
                 var firstLine = true
@@ -306,7 +378,8 @@ class FileChineseUserHistory private constructor(
                         "S" -> if (parts.size >= 3) {
                             val word = parts[1]
                             val count = parts[2].toIntOrNull() ?: return@forEachLine
-                            val ts = parts.getOrNull(3)?.toLongOrNull() ?: 0L
+                            val ts = parts.getOrNull(3)?.toLongOrNull()?.takeIf { it > 0L }
+                                ?: fallbackTimestampSec
                             if (count > 0 && isLearnableWord(word)) {
                                 starters[word] = mergeRecord(starters[word], Record(count, ts))
                             }
@@ -315,7 +388,8 @@ class FileChineseUserHistory private constructor(
                             val previous = parts[1]
                             val next = parts[2]
                             val count = parts[3].toIntOrNull() ?: return@forEachLine
-                            val ts = parts.getOrNull(4)?.toLongOrNull() ?: 0L
+                            val ts = parts.getOrNull(4)?.toLongOrNull()?.takeIf { it > 0L }
+                                ?: fallbackTimestampSec
                             if (count > 0 && isLearnableHead(previous) && isLearnableWord(next)) {
                                 val bucket = bigrams.getOrPut(previous) { HashMap() }
                                 bucket[next] = mergeRecord(bucket[next], Record(count, ts))

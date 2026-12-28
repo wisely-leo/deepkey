@@ -22,7 +22,9 @@ object StandardSymbolAccents {
         "'" to AccentRow(left = listOf("`", "‘", "’")),
         "%" to AccentRow(right = listOf("‰")),
         "=" to AccentRow(left = listOf("≈", "≠")),
-    )
+    ).mapValues { (base, row) ->
+        if (row.anchor.isEmpty()) row.copy(anchor = base) else row
+    }
 
     val chineseSymbols: Map<String, AccentRow> = mapOf(
         // numbers
@@ -74,9 +76,7 @@ object StandardSymbolAccents {
         "'" to AccentRow(anchor = "'", left = listOf("`", "‘", "’", "＇"), showWidthBadge = true),
     )
 
-    fun asciiForBase(base: String): AccentRow? = asciiSymbols[base]?.let {
-        if (it.anchor.isEmpty()) it.copy(anchor = base) else it
-    }
+    fun asciiForBase(base: String): AccentRow? = asciiSymbols[base]
 
     fun chineseForBase(base: String): AccentRow? = chineseSymbols[base]
 }

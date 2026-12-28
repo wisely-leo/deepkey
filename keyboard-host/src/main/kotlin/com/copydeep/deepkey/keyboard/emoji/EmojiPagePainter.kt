@@ -211,6 +211,7 @@ internal class EmojiPagePainter(private val paints: KeyboardPaints) {
         val fm = paints.fontMetrics
         val cellHalfW = cellW / 2f
         val cellHalfH = metrics.cellHeightPx / 2f
+        val hasFittedOverrides = fittedGlyphSizes.isNotEmpty()
 
         for (col in firstCol..lastCol) {
             val centerX = layout.cellCenterX(section, col, scrollPx)
@@ -224,7 +225,11 @@ internal class EmojiPagePainter(private val paints: KeyboardPaints) {
                 if (itemIndex >= section.emoji.size) break
                 val centerY = layout.cellCenterY(row)
                 val glyph = section.emoji[itemIndex]
-                val fittedSize = fittedGlyphSizes[glyph] ?: metrics.glyphSizePx
+                val fittedSize = if (hasFittedOverrides) {
+                    fittedGlyphSizes[glyph] ?: metrics.glyphSizePx
+                } else {
+                    metrics.glyphSizePx
+                }
                 if (fittedSize != metrics.glyphSizePx) {
                     paints.text.textSize = fittedSize
                     paints.text.getFontMetrics(fm)

@@ -30,7 +30,7 @@ internal class KeyGestureCoordinator<P : Any>(
 
     /** Handles the key part of ACTION_DOWN / ACTION_POINTER_DOWN. */
     fun onPointerDown(event: MotionEvent, index: Int) {
-        if (host.hasExclusiveModalGesture()) return
+        if (host.hasExclusiveModalGesture() || host.shift.isSliding) return
         host.clearQuickTypeFadeArm()
         val pointerId = event.getPointerId(index)
         val x = event.getX(index)
@@ -47,15 +47,25 @@ internal class KeyGestureCoordinator<P : Any>(
         }
         val switchTarget = host.switchTargetFor(key.key.type)
         if (switchTarget != null) {
+            host.shift.onNonShiftKeyAction()
             host.cancelCompetingGestures(
                 except = ModalGesture.PLANE_SWITCH,
                 keepPointerId = pointerId,
             )
             host.feedback(FeedbackPolicy.eventForKey(key.key))
-            host.planeSwitch.begin(pointerId, switchTarget, x, y)
+            host.planeSwitch.begin(
+                pointerId = pointerId,
+                targetPage = switchTarget,
+                x = x,
+                y = y,
+                originLeftPx = key.rect.left,
+                originTopPx = key.rect.top,
+                originRightPx = key.rect.right,
+                originBottomPx = key.rect.bottom,
+            )
             return
         }
-        // Disabled page-switch keys (e.g. T9 `拼音` in locked-numeric fields)
+        // Disabled page-switch keys (when a pack returns null from resolvePageSwitch)
         // must stay completely inert with no press highlight or feedback.
         if (key.key.type == KeyType.SWITCH_ALPHA ||
             key.key.type == KeyType.SWITCH_NUMBERS ||
@@ -72,6 +82,12 @@ internal class KeyGestureCoordinator<P : Any>(
         if (host.planeSwitch.isActive && pointerId != host.planeSwitch.activePointerId) {
             host.planeSwitch.onChordInteraction()
         }
+        if (key.key.type != KeyType.SHIFT) {
+            host.shift.onNonShiftKeyAction()
+            if (host.shift.isHeld) {
+                host.shift.onChordKeyDown()
+            }
+        }
         pressed.put(pointerId, key)
         pressedDownAt.put(pointerId, clock())
         if (!host.isGridLockedMode && GesturePolicy.isPlainSlideTarget(key.key.type)) {
@@ -85,7 +101,7 @@ internal class KeyGestureCoordinator<P : Any>(
             host.startLanguageMenu(pointerId, key, x, y)
         }
         if (key.key.type == KeyType.SHIFT) {
-            host.shift.onShiftDown(pointerId)
+            host.shift.onShiftDown(pointerId, x, y)
             host.armSyllableBreakHint(key.rect)
         }
         if (!host.isGridLockedMode) {
@@ -104,6 +120,7 @@ internal class KeyGestureCoordinator<P : Any>(
                 // Give the listener a chance to fetch the editor's cursor
                 // anchor while the long-press timer is still running.
                 host.onTrackpadPending()
+                host.onSpacePressed()
                 host.trackpad.start(pointerId, x, y)
             }
             else -> Unit
@@ -366,9 +383,11 @@ internal class KeyGestureCoordinator<P : Any>(
         slideCapablePointers.clear()
     }
 
-    private fun isKeyTypePressed(type: KeyType): Boolean {
+    private fun isKeyTypePressed(type: KeyType, excludePointerId: Int = -1): Boolean {
         for (i in 0 until pressed.size()) {
-            if (pressed.valueAt(i).key.type == type) return true
+            if (pressed.keyAt(i) != excludePointerId && pressed.valueAt(i).key.type == type) {
+                return true
+            }
         }
         return false
     }
@@ -491,9 +510,13 @@ internal class KeyGestureCoordinator<P : Any>(
     ) {
         if (from.key.type == KeyType.SHIFT) {
             host.disarmSyllableBreakHint()
-            host.shift.beginSlide(pointerId)
-            removePointer(pointerId)
-            handleShiftSlideMove(pointerId, x, y, to)
+            if (!host.shift.canBeginSlide(pointerId, x, y, host.moveSlopPx)) {
+                return
+            }
+            if (host.shift.beginSlide(pointerId)) {
+                removePointer(pointerId)
+                handleShiftSlideMove(pointerId, x, y, to)
+            }
             return
         }
         if (host.isGridLockedMode || GesturePolicy.isIsolatedActionKey(from.key.type)) {
@@ -521,9 +544,10 @@ internal class KeyGestureCoordinator<P : Any>(
             host.trackpad.cancel()
         }
         val type = target?.key?.type
-        val spaceOwnedByOther = type == KeyType.SPACE &&
-            host.trackpad.activePointerId >= 0 &&
-            host.trackpad.activePointerId != pointerId
+        val spaceOwnedByOther = type == KeyType.SPACE && (
+            (host.trackpad.activePointerId >= 0 && host.trackpad.activePointerId != pointerId) ||
+                isKeyTypePressed(KeyType.SPACE, excludePointerId = pointerId)
+            )
         if (target == null || type == null || !GesturePolicy.isPlainSlideTarget(type) || spaceOwnedByOther) {
             val hadSelection = pressed.get(pointerId) != null ||
                 pendingText.get(pointerId) != null ||
@@ -607,7 +631,11 @@ internal class KeyGestureCoordinator<P : Any>(
     ) {
         val current = pressed.get(pointerId)
         val type = target?.key?.type
-        if (target != null && type != null && GesturePolicy.isShiftSlideTarget(type)) {
+        val spaceOwnedByOther = type == KeyType.SPACE && (
+            (host.trackpad.activePointerId >= 0 && host.trackpad.activePointerId != pointerId) ||
+                isKeyTypePressed(KeyType.SPACE, excludePointerId = pointerId)
+            )
+        if (target != null && type != null && GesturePolicy.isShiftSlideTarget(type) && !spaceOwnedByOther) {
             if (current?.key?.id != target.key.id) {
                 pressed.put(pointerId, target)
                 if (type == KeyType.CHAR) {

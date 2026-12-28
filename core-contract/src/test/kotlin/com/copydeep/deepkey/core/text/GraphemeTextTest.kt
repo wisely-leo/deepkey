@@ -62,5 +62,11 @@ class GraphemeTextTest {
         assertEquals(1, GraphemeText.clusterCount("👨‍👩‍👧‍👦"))
         assertEquals(1, GraphemeText.clusterCount("🇨🇳"))
         assertEquals(5, GraphemeText.clusterCount("a😀中👨‍👩‍👧‍👦!"))
+        // UAX #29 GB3: CRLF is a single grapheme cluster in both ASCII fast-path and slow-path.
+        assertEquals(1, GraphemeText.clusterCount("\r\n"))
+        assertEquals(3, GraphemeText.clusterCount("a\r\nb"))
+        assertEquals(2, GraphemeText.clusterCount("\r\n\r\n"))
+        assertEquals(3, GraphemeText.clusterCount("a\r\n中"))
+        assertEquals(2, GraphemeText.clusterCount("\n\r"))
     }
 }
