@@ -40,7 +40,8 @@
     <string name="update_check_no_notes">No release notes were provided for this version.</string>
     <string name="update_check_open_failed">No browser is available to open the release page.</string>
     <string name="update_notes_current_title">What\'s New in This Version</string>
-    <string name="update_notes_unavailable">Couldn\'t load the release notes for this version.</string>
+    <string name="update_notes_loading">Loading…</string>
+    <string name="update_notes_unavailable">Couldn\'t load the release notes for this version. Check your network connection.</string>
     <string name="keyboards_setting_title">Keyboards</string>
     <string name="keyboards_badge_all">EN / QWERTY / 9-Key</string>
     <string name="keyboards_badge_qwerty">EN / QWERTY</string>

@@ -39,8 +39,6 @@ import io.github.wiselyleo.softui.BackdropView
 import io.github.wiselyleo.softui.Card
 import io.github.wiselyleo.softui.Row
 import io.github.wiselyleo.softui.SoftUi
-import java.io.IOException
-import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -63,6 +61,7 @@ class SetupActivity : AppLocaleActivity() {
     private lateinit var appLanguageSummary: TextView
     private lateinit var wallpaperSummary: TextView
     private lateinit var updateCheckValue: TextView
+    private lateinit var releaseNotesValue: TextView
     private lateinit var page: View
     private var wallpaper: Bitmap? = null
     /** 就地重建时的旧页面截图：盖在新页面上淡出，避免直接换页闪烁。 */
@@ -71,6 +70,8 @@ class SetupActivity : AppLocaleActivity() {
     private var restoreScrollY = -1
     @Volatile
     private var updateCheckInFlight = false
+    @Volatile
+    private var releaseNotesInFlight = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -300,10 +301,11 @@ class SetupActivity : AppLocaleActivity() {
             }
         }.apply { id = R.id.author_info }
 
+        releaseNotesValue = valueText().apply { id = R.id.current_release_notes_value }
         val releaseNotesRow = SoftUi.actionArrow(
             this,
             getString(R.string.update_notes_current_title),
-            null,
+            releaseNotesValue,
         ) {
             showCurrentVersionNotes()
         }.apply { id = R.id.current_release_notes_row }
@@ -649,14 +651,34 @@ class SetupActivity : AppLocaleActivity() {
         }
     }
 
-    /** 查看当前版本更新内容：读取内置的当前版本发布说明（随界面语言中 / 英切换）。 */
+    /** 查看当前版本更新内容：与检查更新同源，从 GitHub Releases 实时获取当前版本发布说明。 */
     private fun showCurrentVersionNotes() {
-        val markdown = loadCurrentReleaseNotes()
+        if (releaseNotesInFlight) return
+        releaseNotesInFlight = true
+        releaseNotesValue.setText(R.string.update_notes_loading)
+        val currentLabel = IosScreenChrome.appVersionName(this)
+        // 与检查更新共用常驻守护线程，网络请求不阻塞主线程。
+        updateCheckExecutor.execute {
+            val markdown = try {
+                UpdateChecker.fetchReleaseNotes(currentLabel)
+            } catch (_: Throwable) {
+                null
+            } finally {
+                releaseNotesInFlight = false
+            }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                releaseNotesValue.text = ""
+                showCurrentVersionNotesResult(currentLabel, markdown)
+            }
+        }
+    }
+
+    private fun showCurrentVersionNotesResult(currentLabel: String, markdown: String?) {
         if (markdown.isNullOrBlank()) {
             Toast.makeText(this, R.string.update_notes_unavailable, Toast.LENGTH_SHORT).show()
             return
         }
-        val currentLabel = IosScreenChrome.appVersionName(this)
         showManagedDialog {
             SoftUiDialogs.markdownViewer(
                 context = this,
@@ -664,22 +686,6 @@ class SetupActivity : AppLocaleActivity() {
                 subtitle = getString(R.string.update_check_current_version, currentLabel),
                 markdown = markdown,
             )
-        }
-    }
-
-    private fun loadCurrentReleaseNotes(): String? {
-        val locales = resources.configuration.locales
-        val locale = if (locales.isEmpty) Locale.getDefault() else locales[0]
-        val fileName = if (locale.language.equals("zh", ignoreCase = true)) {
-            "release-notes/current-zh.md"
-        } else {
-            "release-notes/current-en.md"
-        }
-        return try {
-            assets.open(fileName).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } catch (e: IOException) {
-            Log.w(TAG, "current release notes unavailable: $fileName", e)
-            null
         }
     }
 

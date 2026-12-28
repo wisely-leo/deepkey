@@ -6,14 +6,18 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Minimal GitHub Releases client used by the About section update check.
- * Reads the newest published release from the fork repository and exposes the
- * parsed build version plus its release notes.
+ * Minimal GitHub Releases client used by the About section update check and
+ * the current-version release-notes viewer. Reads published releases from the
+ * fork repository and exposes the parsed build version plus its release notes.
  */
 object UpdateChecker {
 
     private const val REPOSITORY = "wisely-leo/deepkey"
-    private const val RELEASES_API = "https://api.github.com/repos/$REPOSITORY/releases?per_page=10"
+
+    // 100 is GitHub's maximum page size: the latest-release check only reads the
+    // first entry, while the per-version notes lookup can still find releases
+    // that are no longer at the top of the list.
+    private const val RELEASES_API = "https://api.github.com/repos/$REPOSITORY/releases?per_page=100"
     private const val RELEASES_PAGE = "https://github.com/$REPOSITORY/releases"
     private const val TIMEOUT_MS = 8_000
 
@@ -28,7 +32,26 @@ object UpdateChecker {
      * Fetches the newest release. Returns null on network, HTTP, or parsing
      * failures; callers stay on the main thread and invoke this off-thread.
      */
-    fun fetchLatestRelease(): Release? {
+    fun fetchLatestRelease(): Release? = fetchReleases()?.firstOrNull()
+
+    /**
+     * Fetches the release notes for [versionLabel] (matched numerically, so
+     * `v1.5.0.1` and `1.5.0.1` are equivalent). Returns null when the request
+     * fails, the version has no published release, or its notes are blank.
+     */
+    fun fetchReleaseNotes(versionLabel: String): String? {
+        val releases = fetchReleases() ?: return null
+        return findReleaseForVersion(releases, versionLabel)
+            ?.notes
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Fetches every published release (newest first). Returns null on network,
+     * HTTP, or parsing failures; callers stay on the main thread and invoke
+     * this off-thread.
+     */
+    fun fetchReleases(): List<Release>? {
         val connection = try {
             (URL(RELEASES_API).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -43,9 +66,7 @@ object UpdateChecker {
         return try {
             if (connection.responseCode !in 200..299) return null
             val payload = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val releases = JSONArray(payload)
-            val latest = latestPublishableRelease(releases) ?: return null
-            parseRelease(latest)
+            parseReleases(JSONArray(payload))
         } catch (_: Exception) {
             null
         } finally {
@@ -54,11 +75,12 @@ object UpdateChecker {
     }
 
     /**
-     * Newest published, non-draft, non-prerelease entry (the API returns them
+     * Parses published, non-draft, non-prerelease entries (the API returns them
      * newest first). Drafts and prereleases are skipped so a staged release
      * never surfaces as an available update.
      */
-    private fun latestPublishableRelease(releases: JSONArray): JSONObject? {
+    private fun parseReleases(releases: JSONArray): List<Release> {
+        val parsed = ArrayList<Release>(releases.length())
         for (index in 0 until releases.length()) {
             val json = releases.optJSONObject(index) ?: continue
             val tag = optText(json, "tag_name").ifBlank { optText(json, "name") }
@@ -70,10 +92,26 @@ object UpdateChecker {
             ) {
                 continue
             }
-            return json
+            parseRelease(json)?.let(parsed::add)
         }
-        return null
+        return parsed
     }
+
+    /** Finds the release whose version matches [versionLabel]. */
+    fun findReleaseForVersion(releases: List<Release>, versionLabel: String): Release? {
+        val target = parseVersion(versionLabel) ?: return null
+        return releases.firstOrNull { sameVersion(it.versionParts, target) }
+    }
+
+    /** Numeric equality with missing components treated as zero. */
+    private fun sameVersion(a: List<Int>, b: List<Int>): Boolean {
+        val size = maxOf(a.size, b.size)
+        for (index in 0 until size) {
+            if (a.getOrElse(index) { 0 } != b.getOrElse(index) { 0 }) return false
+        }
+        return true
+    }
+
     private fun parseRelease(json: JSONObject): Release? {
         val tag = optText(json, "tag_name").ifBlank { optText(json, "name") }
         val parts = parseVersion(tag) ?: return null

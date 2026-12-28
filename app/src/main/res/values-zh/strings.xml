@@ -36,7 +36,8 @@
     <string name="update_check_no_notes">该版本未提供更新日志。</string>
     <string name="update_check_open_failed">没有可用的浏览器来打开发布页</string>
     <string name="update_notes_current_title">查看当前版本更新内容</string>
-    <string name="update_notes_unavailable">无法加载当前版本的更新内容</string>
+    <string name="update_notes_loading">获取中…</string>
+    <string name="update_notes_unavailable">无法获取当前版本的更新内容，请检查网络连接</string>
     <string name="keyboards_setting_title">键盘布局</string>
     <string name="keyboards_badge_all">英 / 全拼 / 九宫格</string>
     <string name="keyboards_badge_qwerty">英 / 全拼</string>

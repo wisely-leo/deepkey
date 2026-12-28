@@ -23,4 +23,34 @@ class UpdateCheckerTest {
         assertFalse(UpdateChecker.isNewer(listOf(1, 4, 0), listOf(1, 4, 0, 1)))
         assertFalse(UpdateChecker.isNewer(listOf(1, 4), listOf(1, 4, 0, 1)))
     }
+
+    @Test
+    fun findReleaseForVersionMatchesNormalizedVersion() {
+        val releases = listOf(
+            UpdateChecker.Release("1.5.0", listOf(1, 5, 0), "new", "https://example/1.5.0"),
+            UpdateChecker.Release("1.4.1.7", listOf(1, 4, 1, 7), "old", "https://example/1.4.1.7"),
+        )
+        assertEquals(
+            "1.5.0",
+            UpdateChecker.findReleaseForVersion(releases, "v1.5.0")?.versionLabel,
+        )
+        assertEquals(
+            "1.5.0",
+            UpdateChecker.findReleaseForVersion(releases, "1.5.0.0")?.versionLabel,
+        )
+        assertEquals(
+            "1.4.1.7",
+            UpdateChecker.findReleaseForVersion(releases, "release-1.4.1.7-fork")?.versionLabel,
+        )
+    }
+
+    @Test
+    fun findReleaseForVersionRejectsMissingOrUnparseableVersions() {
+        val releases = listOf(
+            UpdateChecker.Release("1.5.0", listOf(1, 5, 0), "new", "https://example/1.5.0"),
+        )
+        assertNull(UpdateChecker.findReleaseForVersion(releases, "1.4.1"))
+        assertNull(UpdateChecker.findReleaseForVersion(releases, "nightly"))
+        assertNull(UpdateChecker.findReleaseForVersion(emptyList(), "1.5.0"))
+    }
 }

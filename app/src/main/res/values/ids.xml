@@ -42,6 +42,7 @@
     <item name="wallpaper_summary" type="id" />
     <item name="author_info" type="id" />
     <item name="current_release_notes_row" type="id" />
+    <item name="current_release_notes_value" type="id" />
     <item name="check_update_row" type="id" />
     <item name="update_check_value" type="id" />
     <item name="open_source_credits" type="id" />
