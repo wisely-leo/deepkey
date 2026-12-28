@@ -238,6 +238,35 @@ object SoftUiDialogs {
     }
 
     /**
+     * Markdown 查看弹层（更新日志 / GitHub Release 说明）：渲染与面板滚动区
+     * 都由 SoftUi 官方 Markdown 能力负责（[SoftUi.markdownDialog]）。
+     */
+    fun markdownViewer(
+        context: Context,
+        title: CharSequence,
+        subtitle: CharSequence?,
+        markdown: CharSequence,
+        @StringRes actionRes: Int? = null,
+        onAction: (() -> Unit)? = null,
+    ): Panel {
+        SoftUi.initTheme(context)
+        val anchor = resolveAnchor(context) ?: return Panel()
+        val handle = SoftUi.markdownDialog(
+            anchor,
+            title.toString(),
+            subtitle?.toString(),
+            markdown.toString(),
+            context.getString(R.string.data_dialog_close),
+            actionRes?.let { context.getString(it) },
+            onAction?.let { callback -> Runnable { callback() } },
+        ) ?: return Panel()
+        handle.overlayView
+            .findViewWithTag<View>(SoftUi.TAG_DIALOG_MESSAGE)
+            ?.let { it.id = R.id.viewer_body }
+        return Panel(handle)
+    }
+
+    /**
      * 数据详情弹层：走 SoftUi 官方 infoDialog 外壳（标题 + 副标题 + 官方滚动内容区 +
      * 关闭 / 主操作按钮），正文由 [content] 填充到 `LinearLayout` 中。
      *

@@ -39,6 +39,8 @@ import io.github.wiselyleo.softui.BackdropView
 import io.github.wiselyleo.softui.Card
 import io.github.wiselyleo.softui.Row
 import io.github.wiselyleo.softui.SoftUi
+import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -298,6 +300,14 @@ class SetupActivity : AppLocaleActivity() {
             }
         }.apply { id = R.id.author_info }
 
+        val releaseNotesRow = SoftUi.actionArrow(
+            this,
+            getString(R.string.update_notes_current_title),
+            null,
+        ) {
+            showCurrentVersionNotes()
+        }.apply { id = R.id.current_release_notes_row }
+
         updateCheckValue = valueText().apply { id = R.id.update_check_value }
         val updateRow = SoftUi.actionArrow(
             this,
@@ -315,7 +325,10 @@ class SetupActivity : AppLocaleActivity() {
             startActivity(Intent(this, LicensesActivity::class.java))
         }.apply { id = R.id.open_source_credits }
 
-        SoftUi.stack(content, SoftUi.card(this, authorRow, updateRow, creditsRow))
+        SoftUi.stack(
+            content,
+            SoftUi.card(this, authorRow, releaseNotesRow, updateRow, creditsRow),
+        )
 
         // 三键导航底部占位（SoftUi 页面壳只处理状态栏 / IME）。
         val navHeight = SoftUi.navBarH(this)
@@ -625,14 +638,48 @@ class SetupActivity : AppLocaleActivity() {
         }
         val notes = release.notes.ifBlank { getString(R.string.update_check_no_notes) }
         showManagedDialog {
-            SoftUiDialogs.textViewer(
+            SoftUiDialogs.markdownViewer(
                 context = this,
                 title = getString(R.string.update_check_available_title, release.versionLabel),
                 subtitle = getString(R.string.update_check_current_version, currentLabel),
-                body = notes,
+                markdown = notes,
                 actionRes = R.string.update_check_download,
                 onAction = { openReleasePage(release.htmlUrl) },
             )
+        }
+    }
+
+    /** 查看当前版本更新内容：读取内置的当前版本发布说明（随界面语言中 / 英切换）。 */
+    private fun showCurrentVersionNotes() {
+        val markdown = loadCurrentReleaseNotes()
+        if (markdown.isNullOrBlank()) {
+            Toast.makeText(this, R.string.update_notes_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val currentLabel = IosScreenChrome.appVersionName(this)
+        showManagedDialog {
+            SoftUiDialogs.markdownViewer(
+                context = this,
+                title = getString(R.string.update_notes_current_title),
+                subtitle = getString(R.string.update_check_current_version, currentLabel),
+                markdown = markdown,
+            )
+        }
+    }
+
+    private fun loadCurrentReleaseNotes(): String? {
+        val locales = resources.configuration.locales
+        val locale = if (locales.isEmpty) Locale.getDefault() else locales[0]
+        val fileName = if (locale.language.equals("zh", ignoreCase = true)) {
+            "release-notes/current-zh.md"
+        } else {
+            "release-notes/current-en.md"
+        }
+        return try {
+            assets.open(fileName).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (e: IOException) {
+            Log.w(TAG, "current release notes unavailable: $fileName", e)
+            null
         }
     }
 
