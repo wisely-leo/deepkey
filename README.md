@@ -15,7 +15,7 @@
   <b>简体中文</b> · <a href="README_EN.md">English</a>
 </p>
 
-面向 Android 的极简、离线原生输入法（IME），基于 [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey) v1.4.1 的 fork。键盘延续 **iOS 18 经典扁平风格** 为视觉与交互基线，纯 Kotlin + Android Views 单 `Canvas` 自绘实现，无 Compose；应用界面改用内嵌 SoftUi，并加入全面屏布局、快捷粘贴、合成按键音等 fork 定制能力，仅面向常规直板手机。
+面向 Android 的极简、离线原生输入法（IME），基于 [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey) v1.5.0 的 fork。键盘延续 **iOS 18 经典扁平风格** 为视觉与交互基线，纯 Kotlin + Android Views 单 `Canvas` 自绘实现，无 Compose；应用界面改用内嵌 SoftUi，并加入全面屏布局、快捷粘贴、合成按键音等 fork 定制能力，仅面向常规直板手机。
 
 | 项目 | 说明 |
 |---|---|

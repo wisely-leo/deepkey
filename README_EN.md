@@ -15,7 +15,7 @@
   <a href="README.md">简体中文</a> · <b>English</b>
 </p>
 
-A minimalist, offline native Android Input Method Editor (IME), forked from [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey) v1.4.1. The keyboard keeps the classic **iOS 18 flat** style as its visual and interaction baseline, built with pure Kotlin and Android Views on a single custom `Canvas` — no Jetpack Compose; the app UI is rebuilt on vendored SoftUi and adds fork-specific features such as fullscreen layout, quick paste, and synthesized key sounds. Designed for standard slab phones.
+A minimalist, offline native Android Input Method Editor (IME), forked from [CopyDeep/deepkey](https://github.com/CopyDeep/deepkey) v1.5.0. The keyboard keeps the classic **iOS 18 flat** style as its visual and interaction baseline, built with pure Kotlin and Android Views on a single custom `Canvas` — no Jetpack Compose; the app UI is rebuilt on vendored SoftUi and adds fork-specific features such as fullscreen layout, quick paste, and synthesized key sounds. Designed for standard slab phones.
 
 | Item | Details |
 |---|---|
