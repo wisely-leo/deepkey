@@ -294,7 +294,6 @@ class SuggestionCoordinator private constructor(
                 return
             }
             val composingState = session?.chineseComposing
-            onComposingStateSynced(composingState)
             // A caret parked inside the pinyin swaps the list for the
             // candidates of the spelling before it.
             val composingCandidates = chineseCaretPreviewProvider() ?: composingState?.candidates

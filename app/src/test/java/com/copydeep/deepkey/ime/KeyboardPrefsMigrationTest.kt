@@ -20,7 +20,10 @@ class KeyboardPrefsMigrationTest {
         assertTrue(result.updatedValues.isEmpty())
         assertTrue(result.removedKeys.isEmpty())
         assertEquals(
-t            state,
+            mapOf<String, Any?>(
+                KeyboardPrefsMigration.KEY_SCHEMA_VERSION to KeyboardPrefsMigration.CURRENT_SCHEMA_VERSION,
+            ),
+            state,
         )
     }
 
@@ -185,7 +188,7 @@ t            state,
             targetVersion = 3,
             steps = steps,
         )
-t        assertEquals(KeyboardPackId.ZH_QWERTY.value, state[InputModeStore.KEY_INPUT_MODE])
+        assertEquals(KeyboardPackId.ZH_QWERTY.value, state[InputModeStore.KEY_INPUT_MODE])
         assertFalse("chinese_enabled" in state)
         assertFalse(KeyboardPrefsMigration.LEGACY_KEY_CHINESE_LAYOUT in state)
         assertFalse("deprecated_v3_key" in state)

@@ -24,8 +24,9 @@ class SpaceTrackpadDragTest {
 
         override fun setActive(active: Boolean) = Unit
 
-        override fun moveCursor(direction: Int) {
+        override fun moveCursor(direction: Int): Boolean {
             cursorMoves += direction
+            return true
         }
 
         override fun drag(x: Float, y: Float): Boolean {
@@ -84,8 +85,9 @@ class SpaceTrackpadDragTest {
 
             override fun setActive(active: Boolean) = Unit
 
-            override fun moveCursor(direction: Int) {
+            override fun moveCursor(direction: Int): Boolean {
                 steps += direction
+                return true
             }
 
             override fun feedback() = Unit

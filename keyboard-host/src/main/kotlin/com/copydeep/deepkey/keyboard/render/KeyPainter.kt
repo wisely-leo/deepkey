@@ -516,6 +516,8 @@ class KeyPainter(
             KeyType.SHIFT,
             KeyType.DELETE,
             KeyType.LANGUAGE,
+            KeyType.EMOJI,
+            KeyType.HIDE_KEYBOARD,
             -> Unit
         }
     }
@@ -847,15 +849,6 @@ class KeyPainter(
                 // balance against the denser dismiss-keyboard icon.
                 sizeScale = if (key.bareIcon) KeyIcons.FULLSCREEN_GLOBE_SCALE else 1f,
             )
-            KeyType.KAOMOJI -> {
-                // Kaomoji key face; matches Chinese QWERTY's exact typography across all modes.
-                paints.text.typeface = paints.typefaceKaomoji
-                paints.text.textSize = metrics.specialFontSizePx * tuning.typography.kaomojiSizeRatio
-                paints.text.color = theme.text
-                paints.text.alpha = contentAlpha
-                drawFittedCenteredText(canvas, key.label, rect, metrics.appearance.cap.labelInsetPx)
-                paints.text.alpha = 255
-            }
             KeyType.EMOJI -> KeyIcons.drawEmoji(
                 canvas = canvas,
                 rect = rect,

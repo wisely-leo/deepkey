@@ -31,13 +31,15 @@ internal object KeyboardLanguagesDialog {
                 isEnabled = { false },
                 onClick = { _, _ -> Unit },
             ),
-t                sectionTitleRes = R.string.keyboards_section_chinese,
+            chineseLayoutOption(
+                sectionTitleRes = R.string.keyboards_section_chinese,
                 titleRes = R.string.chinese_qwerty_keyboard_title,
                 layout = ChineseLayout.QWERTY,
                 settingsStore = settingsStore,
                 onChanged = onChanged,
             ),
-t                titleRes = R.string.chinese_t9_keyboard_title,
+            chineseLayoutOption(
+                titleRes = R.string.chinese_t9_keyboard_title,
                 layout = ChineseLayout.T9,
                 settingsStore = settingsStore,
                 onChanged = onChanged,

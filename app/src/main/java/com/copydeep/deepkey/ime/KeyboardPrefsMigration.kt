@@ -21,16 +21,10 @@ internal object KeyboardPrefsMigration {
 
     const val KEY_SCHEMA_VERSION = "prefs_schema_version"
     const val CURRENT_SCHEMA_VERSION = 2
-                // v1.2.x fork: boolean preview_cursor_enabled -> trackpad_drag_mode.
-                Rule.BooleanToString(
-                    oldKey = "preview_cursor_enabled",
-                    newKey = KeyboardSettingsStore.KEY_TRACKPAD_DRAG_MODE,
-                    whenTrue = TrackpadDragMode.PREVIEW.name,
-                    whenFalse = KeyboardSettings.DEFAULT_TRACKPAD_DRAG_MODE.name,
-                ),
-                Rule.RemoveKeys(
-                    keys = setOf("preview_cursor_enabled"),
-                ),
+
+    /** Legacy v1 single-select key migrated to [KeyboardSettingsStore.KEY_CHINESE_LAYOUTS] in v2. */
+    internal const val LEGACY_KEY_CHINESE_LAYOUT = "chinese_layout"
+    internal const val LEGACY_VALUE_CHINESE_NONE = "NONE"
 
     /** Legacy `InputMode` enum token -> generalized [KeyboardPackId] string value. */
     val PACK_ID_VALUE_ALIASES: Map<String, String> = mapOf(
@@ -104,10 +98,16 @@ internal object KeyboardPrefsMigration {
         Step(
             targetVersion = 2,
             rules = listOf(
-
-    /** Legacy v1 single-select key migrated to [KeyboardSettingsStore.KEY_CHINESE_LAYOUTS] in v2. */
-    internal const val LEGACY_KEY_CHINESE_LAYOUT = "chinese_layout"
-    internal const val LEGACY_VALUE_CHINESE_NONE = "NONE"
+                // v1.2.x fork: boolean preview_cursor_enabled -> trackpad_drag_mode.
+                Rule.BooleanToString(
+                    oldKey = "preview_cursor_enabled",
+                    newKey = KeyboardSettingsStore.KEY_TRACKPAD_DRAG_MODE,
+                    whenTrue = TrackpadDragMode.PREVIEW.name,
+                    whenFalse = KeyboardSettings.DEFAULT_TRACKPAD_DRAG_MODE.name,
+                ),
+                Rule.RemoveKeys(
+                    keys = setOf("preview_cursor_enabled"),
+                ),
                 // v1.4.x -> multi-select: single chinese_layout -> comma-separated chinese_layouts.
                 Rule.MapStringValue(
                     oldKey = LEGACY_KEY_CHINESE_LAYOUT,
