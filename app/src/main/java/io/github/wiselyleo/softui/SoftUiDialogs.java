@@ -263,32 +263,66 @@ final class SoftUiDialogs {
             if (isPressable(r)) applyPressFeedback(r, false, false, null);
         }
     }
+    /** 单选列表项禁用态的不透明度。 */
+    private static final float CHOICE_DISABLED_ALPHA = 0.38f;
     /** 单选列表对话框：点击一项即回传下标并关闭。 */
     public static void singleChoiceDialog(final View anchor, String title,
                                           final String[] items, final int checked,
                                           final IntCb onPick) {
         if (items == null || items.length == 0) return;
+        ChoiceOption[] options = new ChoiceOption[items.length];
+        for (int i = 0; i < items.length; i++) {
+            options[i] = new ChoiceOption(items[i], null, true);
+        }
+        singleChoiceDialog(anchor, title, null, options, checked, onPick);
+    }
+    /**
+     * 单选面板：点击一项即回传下标并关闭；支持面板副标题、逐项副标题与禁用态。
+     * 禁用项（{@code enabled=false}）置灰并忽略点击，选中下标仍由 {@code checked} 决定。
+     */
+    public static void singleChoiceDialog(final View anchor, String title,
+                                          final String subtitle,
+                                          final ChoiceOption[] options, final int checked,
+                                          final IntCb onPick) {
+        if (options == null || options.length == 0) return;
         showPanel(anchor, title, 10f, new PanelBuilder() {
             @Override public void build(ViewGroup host, final Context ctx,
                                         final LinearLayout inner, android.widget.FrameLayout panel,
                                         final Runnable dismiss) {
+                if (subtitle != null && subtitle.length() > 0) {
+                    TextView sub = text(ctx, subtitle, SUB_SIZE, TEXT_SECONDARY);
+                    sub.setGravity(Gravity.CENTER);
+                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                    slp.bottomMargin = dp(ctx, 10f);
+                    inner.addView(sub, slp);
+                }
                 final java.util.ArrayList<View> rows = new java.util.ArrayList<>();
-                for (int i = 0; i < items.length; i++) {
+                for (int i = 0; i < options.length; i++) {
                     final int idx = i;
+                    final ChoiceOption option = options[i];
                     final TextView mark = text(ctx, "", BODY_SIZE + 2f, ACCENT);
                     setCheckMark(mark, idx == checked);
-                    Row row = new Row(ctx, items[i] == null ? "" : items[i], mark, false);
-                    markPressable(row);
-                    row.setOnClickListener(v -> {
-                        dismiss.run();
-                        if (onPick != null) {
-                            try { onPick.run(idx); } catch (Throwable ignored) {}
-                        }
-                    });
+                    Row row = new Row(ctx, option.title == null ? "" : option.title, mark, false);
+                    if (option.subtitle != null && option.subtitle.length() > 0) {
+                        row.subtitle(option.subtitle);
+                    }
+                    if (option.enabled) {
+                        markPressable(row);
+                        row.setOnClickListener(v -> {
+                            dismiss.run();
+                            if (onPick != null) {
+                                try { onPick.run(idx); } catch (Throwable ignored) {}
+                            }
+                        });
+                        rows.add(row);
+                    } else {
+                        row.setAlpha(CHOICE_DISABLED_ALPHA);
+                    }
                     inner.addView(row, new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT));
-                    rows.add(row);
                 }
                 applyDialogRowsPressGroup(inner, rows);
             }

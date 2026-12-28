@@ -1051,10 +1051,34 @@ public final class SoftUi {
     public interface MultiCb {
         void onResult(boolean[] checked);
     }
+    /** 单选面板选项：标题 + 可选副标题；enabled=false 时置灰且不响应点击。 */
+    public static final class ChoiceOption {
+        public final String title;
+        public final String subtitle;
+        public final boolean enabled;
+        public ChoiceOption(String title) { this(title, null, true); }
+        public ChoiceOption(String title, String subtitle) { this(title, subtitle, true); }
+        public ChoiceOption(String title, String subtitle, boolean enabled) {
+            this.title = title;
+            this.subtitle = subtitle;
+            this.enabled = enabled;
+        }
+    }
     public static void singleChoiceDialog(final View anchor, String title,
                                           final String[] items, final int checked,
                                           final IntCb onPick) {
         SoftUiDialogs.singleChoiceDialog(anchor, title, items, checked, onPick);
+    }
+    public static void singleChoiceDialog(final View anchor, String title,
+                                          final ChoiceOption[] options, final int checked,
+                                          final IntCb onPick) {
+        SoftUiDialogs.singleChoiceDialog(anchor, title, null, options, checked, onPick);
+    }
+    /** 单选面板：支持面板副标题、逐项副标题与禁用态（禁用项置灰且不响应点击）。 */
+    public static void singleChoiceDialog(final View anchor, String title, String subtitle,
+                                          final ChoiceOption[] options, final int checked,
+                                          final IntCb onPick) {
+        SoftUiDialogs.singleChoiceDialog(anchor, title, subtitle, options, checked, onPick);
     }
     public static void multiChoiceDialog(final View anchor, String title,
                                          final String[] items, final boolean[] checked,
